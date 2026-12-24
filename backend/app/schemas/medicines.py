@@ -17,6 +17,7 @@ from ..models.medicine_reference import (
     MAX_PRODUCTS_PER_RECORD,
 )
 from ..models.medicines import MAX_PRODUCT_PROGRAMMES
+from .animals import BucketStr
 from .common import BoundedId, PostgresText, StrictBool, StrictInputModel, StrictInt
 from .health import (
     MAX_BULK_HEALTH_TARGETS,
@@ -26,6 +27,7 @@ from .health import (
     OmittedProductIn,
     SubstanceCode,
 )
+from .tick_checks import TickCheckAskOut, TickDrugOut
 
 MedicineKindStr = Literal["MEDICINE", "VACCINE"]
 WithdrawalRuleStr = Literal[
@@ -143,7 +145,10 @@ class MedicineProductOut(BaseModel):
 class MedicineSubstanceOut(BaseModel):
     """One substance of the reference: its classes, goat-table withdrawals
     (by route class, None for any form), goat dose by mouth and how it is
-    weighed (BAND, OWN_NEVER_ABOVE, OWN)."""
+    weighed (BAND, OWN_NEVER_ABOVE, OWN). medicine-fu-01: an antibiotic's
+    EMA AMEG category (``importance``), whether a record giving it needs the
+    vet's prescription (``prescription``), and its goat withdrawal floors by
+    route class (``floor_days``, ANY for any form)."""
 
     code: str
     classes: list[str]
@@ -151,6 +156,9 @@ class MedicineSubstanceOut(BaseModel):
     withdrawal_days: dict[str, int] = {}
     dose_mg_per_kg: float | None = None
     weighed_by: Literal["BAND", "OWN_NEVER_ABOVE", "OWN"] | None = None
+    importance: Literal["A", "B", "C", "D"] | None = None
+    prescription: bool = False
+    floor_days: dict[str, int] = {}
 
 
 class MedicineRulesOut(BaseModel):
@@ -189,6 +197,8 @@ class MedicineRegisterOut(BaseModel):
     rules: MedicineRulesOut
     pairs: list[MedicinePairRefOut]
     scours_pair_alternatives: list[str]
+    # medicine-fu-01: the farm's tick drug and the failures that set it.
+    tick_drug: TickDrugOut | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +235,11 @@ class MedicineCheckIn(StrictInputModel):
         default=None, min_length=1, max_length=MAX_OMITTED_PRODUCTS
     )
     alternatives_given: list[SubstanceCode] | None = Field(default=None, min_length=1, max_length=8)
+    # medicine-fu-01: the pen or batch of a bucket or batch check, so the tick
+    # question knows a check that already stands for this treatment (an older
+    # client sends neither: the question is then asked without that dedupe).
+    bucket: BucketStr | None = None
+    purchase_batch_id: BoundedId | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "MedicineCheckIn":
@@ -317,6 +332,23 @@ class MedicineDoseOut(BaseModel):
     note: str | None = None
 
 
+class PrescriptionAskOut(BaseModel):
+    """What the record's paperwork needs (medicine-fu-01; the write applies
+    the same rule): the paperwork substances given (an antibiotic, an NSAID,
+    a tick fever medicine, a refused drug already given), the reserve (AMEG
+    category B) antibiotics among them, the record's most restrictive AMEG
+    category, and whether only a culture result will do for a reserve drug
+    (``culture_reason`` CATEGORY_A: a third- or fourth-generation
+    cephalosporin with a beta-lactamase inhibitor; BAKRID_LOT: a male of a
+    Bakrid's lot within 42 days of it)."""
+
+    substances: list[str]
+    reserve: list[str] = []
+    category: Literal["A", "B", "C", "D"] | None = None
+    culture_only: bool = False
+    culture_reason: Literal["CATEGORY_A", "BAKRID_LOT"] | None = None
+
+
 class MedicineCheckOut(BaseModel):
     """What the record would apply (POST /api/health/events/medicine-check).
 
@@ -352,3 +384,10 @@ class MedicineCheckOut(BaseModel):
     notes: list[MedicineNoteOut] = []
     cautions: list[MedicineCautionOut] = []
     doses: list[MedicineDoseOut] = []
+    # medicine-fu-01: the paperwork the record needs (None: none, or a
+    # seller's dose), the tick question of a pen's or batch's acaricide
+    # treatment (None: not one), and the farm's tick drug when an acaricide
+    # is named.
+    prescription: PrescriptionAskOut | None = None
+    tick_check: TickCheckAskOut | None = None
+    tick_drug: TickDrugOut | None = None

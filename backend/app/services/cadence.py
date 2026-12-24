@@ -217,12 +217,71 @@ _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
 # carries a 'Record a treatment' link (api/_shared.task_treatment_record_url).
 # A plain duty, not a herd round: no programme, no list. Issued in its own
 # month only, like the worm checks it shares a handling with.
+#
+# medicine-fu-01 (OD-7, pa-27 part 2): a pen's treatment for ticks counts 5
+# goats' ticks before treating and leaves a recheck duty for days 5 to 7
+# (services/tick_checks); a recorded failure moves the farm's tick drug from
+# the pyrethroids to amitraz, then to the drug the vet names. The title then
+# names that drug ('amitraz only', 'vet's drug only'): the sweep stores the
+# variant (title_args.acaricide) when it issues the duty, reading the tick
+# state only then, and task_out shows the current variant on every PENDING
+# check (ectoparasite_check_display; no refresh pass). The withdrawal floors
+# of the acaricides and tick fever medicines live in the medicine register.
 ECTOPARASITE_CHECK_ROUND_KEY = "ectoparasite_check_round"
 _ECTOPARASITE_CHECK_TITLE = (
     "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
     "pyrethroid only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
     "late-pregnant does: spot only"
 )
+# The weather, health and spot-only clauses are the register's rules for any
+# acaricide (CAL-ECTOPARASITE; ICAR-CIRG 9-11 am); amitraz's own label limits
+# are in the acaricide procedure ('by its label').
+_ECTOPARASITE_CHECK_TITLE_AMITRAZ = (
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
+    "amitraz only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
+    "late-pregnant does: spot only"
+)
+_ECTOPARASITE_CHECK_TITLE_VET = (
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
+    "vet's drug only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
+    "late-pregnant does: spot only"
+)
+
+
+def ectoparasite_check_title(drug: str) -> tuple[str, str | None]:
+    """The external-parasite check's title template for the farm's tick drug
+    (PYRETHROID: the register's base title, byte for byte) and the
+    title_args.acaricide it stores (None for the base)."""
+    if drug == "AMITRAZ":
+        return _ECTOPARASITE_CHECK_TITLE_AMITRAZ, "AMITRAZ"
+    if drug == "VET":
+        return _ECTOPARASITE_CHECK_TITLE_VET, "VET"
+    return _ECTOPARASITE_CHECK_TITLE, None
+
+
+def ectoparasite_check_display(
+    task: Task, drug: str | None
+) -> tuple[str, dict[str, object]] | None:
+    """The title and args a PENDING external-parasite check shows in the
+    farm's current tick state (``drug``; None: not read), or None to show the
+    stored ones (another duty, a closed check, a row without its month)."""
+    if (
+        drug is None
+        or task.title_key != ECTOPARASITE_CHECK_ROUND_KEY
+        or task.status != TaskStatus.PENDING.value
+    ):
+        return None
+    month = task.title_args.get("month")
+    year = task.title_args.get("year")
+    if month is None or year is None:
+        return None
+    template, acaricide = ectoparasite_check_title(drug)
+    args = {key: value for key, value in task.title_args.items() if key != "acaricide"}
+    if acaricide is not None:
+        args["acaricide"] = acaricide
+    return template.format(month=month, year=year), args
+
+
 _CALENDAR_CHECKS: tuple[_CalendarRound, ...] = (
     (2, TaskCategory.SPRAYING, ECTOPARASITE_CHECK_ROUND_KEY, _ECTOPARASITE_CHECK_TITLE),
     (10, TaskCategory.SPRAYING, ECTOPARASITE_CHECK_ROUND_KEY, _ECTOPARASITE_CHECK_TITLE),
@@ -719,6 +778,21 @@ async def _ensure_calendar_checks(db: AsyncSession, farm_id: int, reference: dat
         ):
             continue
         month_name = _MONTH_NAMES[reference.month - 1]
+        args: dict[str, object] = {
+            "month": month_name,
+            "year": reference.year,
+            "due_date": reference.isoformat(),
+        }
+        if title_key == ECTOPARASITE_CHECK_ROUND_KEY:
+            # medicine-fu-01: the farm's tick drug, read only when the check
+            # is issued (a sweep that issues nothing reads no tick state).
+            from .tick_checks import farm_tick_drug_for
+
+            title_template, acaricide = ectoparasite_check_title(
+                await farm_tick_drug_for(db, farm_id)
+            )
+            if acaricide is not None:
+                args["acaricide"] = acaricide
         await _add_task(
             db,
             farm_id,
@@ -726,11 +800,7 @@ async def _ensure_calendar_checks(db: AsyncSession, farm_id: int, reference: dat
             reference,
             category,
             title_key=title_key,
-            title_args={
-                "month": month_name,
-                "year": reference.year,
-                "due_date": reference.isoformat(),
-            },
+            title_args=args,
         )
         created = True
     return created

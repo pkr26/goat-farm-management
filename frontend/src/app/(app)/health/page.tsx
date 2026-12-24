@@ -1076,6 +1076,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const wTemplateName = useWatch({ control, name: "schedule_template_name" });
   const wWithdrawalUntil = useWatch({ control, name: "withdrawal_until" });
   const wGivenBeforePurchase = useWatch({ control, name: "given_before_purchase" });
+  /** medicine-fu-01: 'Vet' names the prescribing vet of an antibiotic, a pain
+   *  and fever medicine or a tick fever medicine. */
+  const wVetName = useWatch({ control, name: "vet_name" });
   /** medicine-register: the medicine answers of this dialog session (the
    *  products picked from the farm's list, the course, the vet's authority,
    *  the dose day, the cautions answered and the goats left out), each
@@ -1206,6 +1209,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         : bulkPreview !== null
           ? bulkPreview.target_animal_ids
           : [],
+    // medicine-fu-01: the pen or batch a tick question is about, and the
+    // prescribing vet.
+    bucket: scope === "bucket" ? (wBucket ?? "") : "",
+    purchaseBatchId:
+      scope === "batch" && positiveIdString(wPurchaseBatchId ?? undefined) !== null
+        ? Number(wPurchaseBatchId)
+        : null,
+    vetName: (wVetName ?? "").trim(),
   };
   /** The answers that apply, before the vet's authority is matched to the
    *  check body it answered (the body never carries it). */
@@ -1344,6 +1355,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
           ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
           ...(medicineQuestion.sellerDose ? { given_before_purchase: true } : {}),
+          // medicine-fu-01: a pen's or batch's acaricide treatment asks the
+          // tick question about that pen or batch.
+          ...(scope === "bucket" && medicineQuestion.bucket
+            ? { bucket: medicineQuestion.bucket as MedicineCheckIn["bucket"] }
+            : {}),
+          ...(scope === "batch" && medicineQuestion.purchaseBatchId !== null
+            ? { purchase_batch_id: medicineQuestion.purchaseBatchId }
+            : {}),
           ...medicineRequestFields(medicineQuestion, medicinePreView, "check"),
         } as MedicineCheckIn)
       : null;
@@ -1454,13 +1473,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         checkFailed: medicineStatus === "error",
         backdatedDosing: false,
         doseDay: false,
+        vetName: medicineQuestion.vetName,
       }));
 
   /** medicine-register: the medicine fields of the write, from the answers
    *  that apply (the check's builder), sent only when used (an older record
-   *  body is unchanged). */
+   *  body is unchanged). medicine-fu-01: the prescription facts and the tick
+   *  answer only while the ready check asks for them. */
   function medicinePayload(): Partial<HealthEventIn> {
-    return medicineRequestFields(medicineQuestion, medicineCurrent, "write") as Partial<HealthEventIn>;
+    return medicineRequestFields(
+      medicineQuestion,
+      medicineCurrent,
+      "write",
+      medicineCheck ?? null,
+    ) as Partial<HealthEventIn>;
   }
 
   /** The last URL deep link hydrated into the dialog. Next can reuse this
@@ -2209,6 +2235,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setRecordError(null);
     const epoch = ++submissionEpoch.current;
     const stillOwnsFarm = captureFarmScope();
+    // medicine-fu-01: the recheck window of the tick question this write
+    // answers (the ready check's), for the toast after the save.
+    const tickRecheck =
+      payload.tick_check &&
+      (payload.tick_check.answer === "COUNTED" || payload.tick_check.answer === "NOT_COUNTED") &&
+      medicineCheck?.tick_check?.asked
+        ? { from: medicineCheck.tick_check.recheck_from, to: medicineCheck.tick_check.recheck_to }
+        : null;
     try {
       const response = await recordMutation.mutateAsync({ data: payload });
       const recordedCount = response.status === 201 ? response.data.length : 0;
@@ -2232,6 +2266,37 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               : t("health.toast.recordedForMany", { count: recordedCount }),
       );
       invalidateFarmData(queryClient);
+      // medicine-fu-01 (pa-22 part 4, P2 step 11): every goat this record
+      // keeps from sale is spray-marked until its 'Not for sale until' date;
+      // the toast stays until closed. A hold that has already ended, or none,
+      // shows no toast.
+      const holds = [
+        ...new Set(
+          (response.status === 201 && Array.isArray(response.data) ? response.data : [])
+            .map((row) => row.withdrawal_until)
+            .filter((until): until is string => typeof until === "string" && until >= farmToday()),
+        ),
+      ].sort();
+      if (holds.length > 0) {
+        const latest = holds[holds.length - 1] as string;
+        toast.warning(
+          holds.length === 1
+            ? t("health.medicine.toast.sprayMark", { date: formatDate(latest) })
+            : t("health.medicine.toast.sprayMarkMixed", { date: formatDate(latest) }),
+          { duration: Number.POSITIVE_INFINITY, closeButton: true },
+        );
+      }
+      // medicine-fu-01 (pa-27 part 2): a counted, or uncounted, pen tick
+      // treatment has its recheck on the vet's list.
+      if (tickRecheck !== null) {
+        toast.message(
+          t("health.medicine.toast.tickRecheckDue", {
+            from: formatDate(tickRecheck.from),
+            to: formatDate(tickRecheck.to),
+          }),
+          { duration: Number.POSITIVE_INFINITY, closeButton: true },
+        );
+      }
       // medicine-register: name the goats left out for their marks, with the
       // drug each mark names, so each is given its substitute and recorded
       // on her own; and the goats left out in the products-given editor, to
@@ -2319,9 +2384,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // server found under its locks: read the check again for the answers.
       if (
         err instanceof ApiError &&
-        ["MEDICINE_CAUTION", "PROHIBITED_MEDICINE", "MEDICINE_ALTERNATIVES", "WITHDRAWAL_BELOW_RULE"].includes(
-          err.reason ?? "",
-        )
+        [
+          "MEDICINE_CAUTION",
+          "PROHIBITED_MEDICINE",
+          "MEDICINE_ALTERNATIVES",
+          "WITHDRAWAL_BELOW_RULE",
+          // medicine-fu-01: the paperwork and the tick question.
+          "PRESCRIPTION_REQUIRED",
+          "TICK_CHECK_REQUIRED",
+          "TICK_CHECK_GOATS",
+          "TICK_RECHECK_WINDOW",
+        ].includes(err.reason ?? "")
       ) {
         void queryClient.invalidateQueries({ queryKey: ["medicine-check"] });
       }
@@ -4448,6 +4521,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 failureReason={medicineFailureReason}
                 rememberedAlternatives={medicineRemembered.alternatives}
                 rememberedProhibited={medicineRemembered.prohibited}
+                vetName={medicineQuestion.vetName}
               />
             ) : null}
             {recordError && (
@@ -4511,11 +4585,41 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   );
 }
 
+/** medicine-fu-01: a number as the log shows it (at most 3 decimals). */
+function logNumber(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(Number(Number(value).toFixed(3)));
+}
+
+/** medicine-fu-01 (pa-22 part 4): the dose a product link stored, as the
+ *  check showed it when the record was saved (null when it stored none). */
+function storedDoseLine(t: TFn, product: NonNullable<HealthEventOut["products"]>[number]): string | null {
+  if (product.dose_mg == null) return null;
+  const amount =
+    product.dose_ml != null
+      ? t("health.log.doseAmount", { ml: logNumber(product.dose_ml), mg: logNumber(product.dose_mg) })
+      : t("health.log.doseAmountMg", { mg: logNumber(product.dose_mg) });
+  const weighed = product.dose_weight_on ? formatDate(product.dose_weight_on) : "";
+  const basis =
+    product.dose_band_kg != null
+      ? t("health.log.doseBand", {
+          amount,
+          band: logNumber(product.dose_band_kg),
+          weight: logNumber(product.dose_weight_kg),
+          date: weighed,
+        })
+      : t("health.log.doseOwn", { amount, weight: logNumber(product.dose_weight_kg), date: weighed });
+  const dose = product.dose_dilute ? t("health.log.doseDiluted", { dose: basis }) : basis;
+  return t("health.log.dose", { product: product.name, dose });
+}
+
 /** medicine-register: a record's medicine facts in the log (the vet's
  *  authority for a shorter hold, a course, the day the doses were given, the
  *  toltrazuril heap, the products given and left out, a treatment that gave
  *  no medicine, and the cautions answered 'Given anyway'). An older record
- *  carries none and shows none. */
+ *  carries none and shows none. medicine-fu-01: the prescription (the vet
+ *  and its reference), a reserve antibiotic's justification, a dose given
+ *  without a recorded prescription or by the seller, and each product's
+ *  dose as shown when saved. */
 function MedicineLogLines({ event, className }: { event: HealthEventOut; className?: string }) {
   const t = useT();
   const given = (event.products ?? []).filter((product) => product.given);
@@ -4523,7 +4627,20 @@ function MedicineLogLines({ event, className }: { event: HealthEventOut; classNa
   const marks = (event.medicine_cautions ?? []).map((kind) =>
     t(`health.log.markKind.${kind}` as Parameters<typeof t>[0]),
   );
+  const justification =
+    event.reserve_justification_kind === "CULTURE" || event.reserve_justification_kind === "VET_REASON"
+      ? t(`health.log.justification.${event.reserve_justification_kind}`, {
+          text: event.reserve_justification ?? "",
+        })
+      : null;
   const lines = [
+    event.prescription_state === "PRESCRIBED" && event.prescription_ref
+      ? t("health.log.prescription", { vet: event.vet_name ?? "", ref: event.prescription_ref })
+      : null,
+    justification,
+    event.prescription_state === "MISSING" ? t("health.log.prescriptionMissing") : null,
+    event.prescription_state === "SELLER" ? t("health.log.prescriptionSeller") : null,
+    ...given.map((product) => storedDoseLine(t, product)),
     event.withdrawal_authority ? t("health.log.authority", { authority: event.withdrawal_authority }) : null,
     event.course_days ? t("health.log.course", { days: event.course_days }) : null,
     event.dosed_on ? t("health.log.dosedOn", { date: formatDate(event.dosed_on) }) : null,

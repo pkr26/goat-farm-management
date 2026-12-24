@@ -15,6 +15,11 @@
  * restriction that stays, and an expense left as booked. A record still
  * holding a medicine withdrawal needs the confirmation that the medicine
  * was not given. After the void it says what the server did.
+ *
+ * medicine-fu-01: a voided pen tick treatment voids its tick check, skips its
+ * recheck, re-treat and buy duties and may move the farm's tick drug back; a
+ * voided record given without its prescription skips the vet's review. The
+ * preview and the result say so.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -91,6 +96,53 @@ function UnaskedLines({
           })}
         </p>
       ))}
+    </>
+  );
+}
+
+const TICK_DRUG_LABEL = {
+  PYRETHROID: "tickCheck.drug.PYRETHROID",
+  AMITRAZ: "tickCheck.drug.AMITRAZ",
+  VET: "tickCheck.drug.VET",
+} as const;
+
+function tickDrugLabel(t: TFn, drug: string | null | undefined): string | null {
+  return drug === "PYRETHROID" || drug === "AMITRAZ" || drug === "VET" ? t(TICK_DRUG_LABEL[drug]) : null;
+}
+
+/** medicine-fu-01: what a void does to tick checks, their duties, the
+ *  farm's tick drug and a prescription review. */
+function TickVoidLines({
+  outcome,
+  t,
+}: {
+  outcome: Pick<
+    HealthEventVoidPreviewOut,
+    "tick_checks_voided" | "tick_duties_closed" | "prescription_reviews_closed" | "tick_drug_before" | "tick_drug_after"
+  >;
+  t: TFn;
+}) {
+  const checks = outcome.tick_checks_voided ?? [];
+  const duties = outcome.tick_duties_closed ?? [];
+  const reviews = outcome.prescription_reviews_closed ?? [];
+  const before = tickDrugLabel(t, outcome.tick_drug_before);
+  const after = tickDrugLabel(t, outcome.tick_drug_after);
+  return (
+    <>
+      {checks.length > 0 ? (
+        <p data-testid="health-void-tick-checks">{t("health.void.tickChecksVoided", { count: checks.length })}</p>
+      ) : null}
+      {duties.length > 0 ? (
+        <p data-testid="health-void-tick-duties">{t("health.void.tickDutiesClosed", { count: duties.length })}</p>
+      ) : null}
+      {before !== null && after !== null && outcome.tick_drug_before !== outcome.tick_drug_after ? (
+        <p data-testid="health-void-tick-drug" data-tone="info">
+          {t("health.void.tickDrug", { before, after })}
+        </p>
+      ) : null}
+      {reviews.length > 0 ? (
+        <p data-testid="health-void-prescription-reviews">{t("health.void.prescriptionReviewsClosed")}</p>
+      ) : null}
     </>
   );
 }
@@ -271,6 +323,7 @@ function VoidForm({
           ))}
           <UnaskedLines lines={result.unasked} language={language} t={t} />
           <VetCheckLines duties={result.vet_checks_closed ?? []} t={t} />
+          <TickVoidLines outcome={result} t={t} />
           {result.restriction_kept_animal_ids.length > 0 && (
             <p data-testid="health-void-restriction-kept">{t("health.void.restrictionStays")}</p>
           )}
@@ -396,6 +449,7 @@ function VoidForm({
                 t={t}
               />
               <VetCheckLines duties={preview.vet_checks_closed} t={t} />
+              <TickVoidLines outcome={preview} t={t} />
               {preview.restriction_kept_animal_ids.length > 0 && (
                 <p data-testid="health-void-restriction-kept">{t("health.void.restrictionStays")}</p>
               )}

@@ -210,7 +210,17 @@ def test_r5_the_revisions_frozen_literals_and_the_floor() -> None:
     module = _module(MIGRATION_FILE)
     previous = _module(PREVIOUS_FILE)
     assert module.down_revision == "d2f4a6c8e0b3"
-    assert module.STORED_CAUTION_KINDS == ref.STORED_CAUTION_KINDS
+    # medicine-fu-01: revision a1c3e5f7b9d2 widens the kinds again; this
+    # revision's literals are the reference less those four.
+    assert (
+        tuple(
+            kind
+            for kind in ref.STORED_CAUTION_KINDS
+            if kind
+            not in ("ACARICIDE_FAILED", "IMIDOCARB_SAME_DAY", "TICK_FEVER_PREGNANCY", "GOAT_FATAL")
+        )
+        == module.STORED_CAUTION_KINDS
+    )
     assert module.STORED_CAUTION_KINDS_BEFORE == previous.STORED_CAUTION_KINDS
     assert set(module.STORED_CAUTION_KINDS) - set(module.STORED_CAUTION_KINDS_BEFORE) == {
         "DOUBLE_DOSE"
@@ -422,7 +432,13 @@ async def test_r5_an_injection_and_a_wound_spray_of_one_drug_are_cautioned_and_m
         composition="Oxytetracycline 3.92% w/w spray",
         ingredients=[("oxytetracycline", None)],
     )
-    body: dict[str, Any] = {"type": "TREATMENT", "product_ids": [injection["id"], spray["id"]]}
+    body: dict[str, Any] = {
+        "type": "TREATMENT",
+        "product_ids": [injection["id"], spray["id"]],
+        # medicine-fu-01: an antibiotic names the vet and the prescription.
+        "vet_name": "Dr. Rao",
+        "prescription_ref": "RX-1",
+    }
     refused = await record(client, owner, expect=409, animal_id=goat, **body)
     assert kinds_of(refused) == ["DOUBLE_DOSE"]
     saved = await record(

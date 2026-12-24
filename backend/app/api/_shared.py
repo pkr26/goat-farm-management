@@ -48,8 +48,10 @@ from ..schemas.breeding import (
 )
 from ..schemas.health import HealthEventOut, HealthEventProductOut
 from ..schemas.tasks import TaskOut
+from ..services.cadence import ECTOPARASITE_CHECK_ROUND_KEY, ectoparasite_check_display
 from ..services.medicines import event_products
 from ..services.tasks import pending_release_displays, release_duty_display
+from ..services.tick_checks import FORM_LINKED_TITLE_KEYS, TICK_RECHECK_KEY, farm_tick_drug_for
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 
 # Display enrichment needs these loaded up front — async forbids lazy loads.
@@ -347,9 +349,13 @@ def task_requires_form(task: Task) -> bool:
     while no health record or withdrawal date was written). The
     linkage-derived half (a form link exists) covers every well-formed row;
     the category half covers a generated row that lost its link.
+    medicine-fu-01: a tick recheck duty (title_key tick_recheck) closes only
+    through its tick-check page, even a row that lost its check's id.
     """
-    return task_action_url(task) is not None or (
-        task.auto_generated and task.category in FORM_LINKED_TASK_CATEGORIES
+    return (
+        task_action_url(task) is not None
+        or (task.auto_generated and task.category in FORM_LINKED_TASK_CATEGORIES)
+        or task.title_key in FORM_LINKED_TITLE_KEYS
     )
 
 
@@ -372,6 +378,11 @@ def task_action_url(task: Task) -> str | None:
         if task.purchase_batch_id:
             params += f"&purchase_batch_id={task.purchase_batch_id}"
         return f"/health/new?{params}"
+    if task.category == TaskCategory.SPRAYING.value and task.title_key == TICK_RECHECK_KEY:
+        # medicine-fu-01: the tick recheck's page (its marked goats' recount).
+        check_id = (task.title_args or {}).get("check_id")
+        if isinstance(check_id, int) and not isinstance(check_id, bool):
+            return f"/health/tick-checks/{check_id}"
     return None
 
 
@@ -396,8 +407,11 @@ def task_treatment_record_url(task: Task) -> str | None:
     (a treatment), the day-28 coccidiosis litter check (a treatment linked to
     the anti-coccidial programme), the weaning parasite check (a drench) and
     the quarantine liver-tonic and AD3E duty (a vitamin, for its batch).
-    None for any other duty. quarantine-v2 adds its own keys here."""
-    if task.status != TaskStatus.PENDING.value:
+    None for any other duty. quarantine-v2 adds its own keys here.
+    medicine-fu-01: never on a duty that closes through its own form (a tick
+    recheck is a SPRAYING duty, but its page records the recount, not a
+    treatment)."""
+    if task.status != TaskStatus.PENDING.value or task_requires_form(task):
         return None
     record_type = _TREATMENT_DUTY_TYPES.get((task.category, None)) or _TREATMENT_DUTY_TYPES.get(
         (task.category, task.title_key)
@@ -459,13 +473,34 @@ async def release_displays(
     return await pending_release_displays(db, farm.id, tasks, today(farm.timezone))
 
 
-def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> TaskOut:
+async def display_tick_drug(db: AsyncSession, farm: Farm, tasks: Iterable[Task]) -> str | None:
+    """The farm's tick drug when a PENDING external-parasite check is among
+    ``tasks`` (medicine-fu-01: its title names the current drug), read once
+    for the page; None otherwise, reading nothing."""
+    if not any(
+        task.title_key == ECTOPARASITE_CHECK_ROUND_KEY and task.status == TaskStatus.PENDING.value
+        for task in tasks
+    ):
+        return None
+    return await farm_tick_drug_for(db, farm.id)
+
+
+def task_out(
+    task: Task,
+    release: QuarantineReleaseDisplay | None = None,
+    tick_drug: str | None = None,
+) -> TaskOut:
     """Out model + display enrichment. Callers must have loaded the
     assigned_role / assigned_user / animal relationships (TASK_LOADS), and
     pass a PENDING release duty's ``release`` display (release_displays) for
-    it to name its pens (services.tasks.release_duty_display)."""
+    it to name its pens (services.tasks.release_duty_display), and the farm's
+    tick drug (display_tick_drug) for a PENDING external-parasite check to
+    name it (services.cadence.ectoparasite_check_display)."""
     out = TaskOut.model_validate(task)
     out.title, out.title_args = release_duty_display(task, release)
+    shown = ectoparasite_check_display(task, tick_drug)
+    if shown is not None:
+        out.title, out.title_args = shown
     out.assigned_role_name = task.assigned_role.name if task.assigned_role else None
     out.assigned_user_name = assignee_label(task.assigned_user)
     out.animal_tag = task.animal.tag_number if task.animal else None
@@ -477,9 +512,12 @@ def task_out(task: Task, release: QuarantineReleaseDisplay | None = None) -> Tas
 
 
 async def tasks_out(db: AsyncSession, farm: Farm, tasks: Sequence[Task]) -> list[TaskOut]:
-    """task_out for a page of duties, their release pens read in one batch."""
+    """task_out for a page of duties, their release pens read in one batch
+    and the farm's tick drug once when a PENDING external-parasite check is
+    on the page."""
     displays = await release_displays(db, farm, tasks)
-    return [task_out(task, displays.get(task.id)) for task in tasks]
+    tick_drug = await display_tick_drug(db, farm, tasks)
+    return [task_out(task, displays.get(task.id), tick_drug) for task in tasks]
 
 
 def breeding_out(br: BreedingRecord) -> BreedingRecordOut:
@@ -616,7 +654,26 @@ async def with_event_products(
     for out in outs:
         out.products = [
             HealthEventProductOut(
-                product_id=link.product_id, name=link.name, position=link.position, given=link.given
+                product_id=link.product_id,
+                name=link.name,
+                position=link.position,
+                given=link.given,
+                # medicine-fu-01: the dose basis stored when the record was saved.
+                dose_weight_kg=float(link.dose.weight_kg) if link.dose else None,
+                dose_weight_on=link.dose.weight_on if link.dose else None,
+                dose_band_kg=(
+                    float(link.dose.band_kg)
+                    if link.dose is not None and link.dose.band_kg is not None
+                    else None
+                ),
+                dose_mg_per_kg=float(link.dose.mg_per_kg) if link.dose else None,
+                dose_mg=float(link.dose.mg) if link.dose else None,
+                dose_ml=(
+                    float(link.dose.ml)
+                    if link.dose is not None and link.dose.ml is not None
+                    else None
+                ),
+                dose_dilute=link.dose.dilute if link.dose else None,
             )
             for link in links.get(out.id, ())
         ]

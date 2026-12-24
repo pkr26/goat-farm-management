@@ -8,6 +8,7 @@ import type { MedicinePairRefOut } from './medicinePairRefOut';
 import type { MedicineProductOut } from './medicineProductOut';
 import type { MedicineRulesOut } from './medicineRulesOut';
 import type { MedicineSubstanceOut } from './medicineSubstanceOut';
+import type { TickDrugOut } from './tickDrugOut';
 
 /**
  * GET /api/health/medicines: the farm's products and the reference.
@@ -18,4 +19,5 @@ export interface MedicineRegisterOut {
   rules: MedicineRulesOut;
   pairs: MedicinePairRefOut[];
   scours_pair_alternatives: string[];
+  tick_drug?: TickDrugOut | null;
 }

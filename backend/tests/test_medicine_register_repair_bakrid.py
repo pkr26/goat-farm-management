@@ -133,12 +133,14 @@ async def test_m_b07_b08_every_hold_that_reaches_bakrid_is_cautioned(
     farm_id = int(owner["X-Farm-Id"])
     festival = today() + timedelta(days=20)
     patch_calendar(monkeypatch, festival)
+    # medicine-fu-01: ceftriaxone is now read as a cephalosporin; an unlisted
+    # ingredient is rifampicin's.
     vial = await register_product(
         client,
         owner,
-        "Ceftriaxone 1 g vial",
+        "Rifampicin 300 mg vial",
         route="IM",
-        composition="Ceftriaxone sodium 1 g",
+        composition="Rifampicin 300 mg",
         longest=30,
     )
     assert vial["hold"]["days"] == 45
@@ -187,6 +189,9 @@ async def test_m_b07_b08_every_hold_that_reaches_bakrid_is_cautioned(
         expected: dict[str, Any] = {"festival": festival.isoformat()}
         if is_typed:
             expected["hold"] = "typed"
+        # medicine-fu-01 (OD-16): the caution names the medicine's kind; none
+        # of these gives an antibiotic, and only a deworming is a drench.
+        expected["medicine"] = "DRENCH" if body["type"] == "DEWORMING" else "OTHER"
         assert caution["params"] == expected, label
         assert caution["animal_id"] == animal_id, label
         assert [item["kind"] for item in checked.json()["cautions"]] == [BAKRID], label
@@ -290,6 +295,9 @@ async def test_m_b10_the_neighbours_of_the_lot_raise_no_caution(
             product_name="Oxytetracycline",
             withdrawal_until=(festival - timedelta(days=1)).isoformat(),
             withdrawal_authority="Dr Rao, Rx 7",
+            # medicine-fu-01: an antibiotic names the vet and the prescription.
+            vet_name="Dr Rao",
+            prescription_ref="Rx 7",
         )
     ).json()
     assert lowered["medicine_cautions"] == []
@@ -307,7 +315,14 @@ async def test_m_b10_the_neighbours_of_the_lot_raise_no_caution(
     assert withdrawing not in await lot(farm_id, festival)
     (again,) = (
         await record(
-            client, owner, animal_id=withdrawing, type="TREATMENT", product_name="Meloxicam"
+            client,
+            owner,
+            animal_id=withdrawing,
+            type="TREATMENT",
+            product_name="Meloxicam",
+            # medicine-fu-01: an NSAID names the vet and the prescription.
+            vet_name="Dr Rao",
+            prescription_ref="Rx 8",
         )
     ).json()
     assert again["medicine_cautions"] == []
@@ -575,6 +590,8 @@ async def _lot_parity(
         expected: dict[str, Any] = {"festival": festival.isoformat()}
         if typed_hold:
             expected["hold"] = "typed"
+        # medicine-fu-01 (OD-16): the tonics give no antibiotic and no drench.
+        expected["medicine"] = "OTHER"
         assert cautions[0]["params"] == expected, body
 
 

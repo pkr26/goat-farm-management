@@ -266,7 +266,12 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // Voiding a health record re-books its expense and may issue a catch-up
     // round (hfu-09): the server REQUIRES the key. Its preview
     // (/void-preview) persists nothing and is not protected.
-    /^\/api\/health\/events\/\d+\/void$/.test(path)
+    /^\/api\/health\/events\/\d+\/void$/.test(path) ||
+    // medicine-fu-01: a tick recount closes the recheck duty and may record a
+    // failure (the farm's tick drug, a re-treat and a buy duty); its void
+    // reopens that. Both routes accept the key, so an ambiguous retry replays
+    // the first answer instead of a conflict.
+    /^\/api\/health\/tick-checks\/\d+\/recheck(\/void)?$/.test(path)
   );
 }
 

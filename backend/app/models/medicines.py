@@ -13,12 +13,13 @@ what she got (register Q18 keep-and-mark).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -153,7 +154,15 @@ class MedicineProductSubstance(Base):
 
 class HealthEventProduct(Base):
     """A registered product of one handling, on one goat's record: ``given``
-    false when that goat was left out of it (omitted_products)."""
+    false when that goat was left out of it (omitted_products).
+
+    medicine-fu-01 (pa-22 part 4): the dose basis the medicine check showed
+    for a given product, recomputed by the server when the record is saved
+    (services/medicines.doses_from_lines): the weight it was measured to and
+    its date, the 5-kg band's top weight when dosed by band, the dose in mg
+    per kg and in mg, the ml (None without a usable strength) and whether it
+    is diluted for a kid. All null when no dose line applied (a combination,
+    a typed name, a weight not from the dose day, a dose already given)."""
 
     __tablename__ = "health_event_products"
     __table_args__ = (
@@ -171,6 +180,21 @@ class HealthEventProduct(Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("position BETWEEN 1 AND 4", name="ck_health_event_products_position"),
+        CheckConstraint(
+            "(dose_weight_kg IS NULL) = (dose_weight_on IS NULL) AND "
+            "(dose_weight_kg IS NULL) = (dose_mg_per_kg IS NULL) AND "
+            "(dose_weight_kg IS NULL) = (dose_mg IS NULL) AND "
+            "(dose_weight_kg IS NULL) = (dose_dilute IS NULL) AND "
+            "(dose_band_kg IS NULL OR dose_mg IS NOT NULL) AND "
+            "(dose_ml IS NULL OR dose_mg IS NOT NULL) AND "
+            "(dose_weight_kg IS NULL OR dose_weight_kg > 0) AND "
+            "(dose_band_kg IS NULL OR dose_band_kg >= dose_weight_kg) AND "
+            "(dose_mg_per_kg IS NULL OR dose_mg_per_kg > 0) AND "
+            "(dose_mg IS NULL OR dose_mg > 0) AND "
+            "(dose_ml IS NULL OR dose_ml > 0) AND "
+            "(given OR dose_weight_kg IS NULL)",
+            name="ck_health_event_products_dose",
+        ),
         Index("ix_health_event_products_farm_product", "farm_id", "product_id"),
     )
 
@@ -179,3 +203,10 @@ class HealthEventProduct(Base):
     farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
     position: Mapped[int] = mapped_column(SmallInteger)
     given: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    dose_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    dose_weight_on: Mapped[date | None] = mapped_column(Date)
+    dose_band_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    dose_mg_per_kg: Mapped[Decimal | None] = mapped_column(Numeric(8, 3))
+    dose_mg: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
+    dose_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 1))
+    dose_dilute: Mapped[bool | None] = mapped_column(Boolean)

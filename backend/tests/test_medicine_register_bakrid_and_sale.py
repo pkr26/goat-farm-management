@@ -142,6 +142,9 @@ async def test_t35_the_bakrid_lot_withdrawal_caution(
         animal_id=today_male,
         type="TREATMENT",
         product_name="Oxytetracycline",
+        # medicine-fu-01: an antibiotic names the vet and the prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="RX-1",
     )
     assert again.status_code == 201, again.text
     voided = await client.post(

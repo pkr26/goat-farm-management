@@ -269,6 +269,33 @@ MEDICINE_ALTERNATIVES_REASON = "MEDICINE_ALTERNATIVES"
 # each figure as written, mg_per_ml: each one in mg per ml, aligned with
 # stated}.
 STRENGTH_MISMATCH_REASON = "STRENGTH_MISMATCH"
+# medicine-fu-01 (principles audit pa-22 parts 2-3). PRESCRIPTION_REQUIRED
+# (409): a row gives an antibiotic, NSAID or tick fever medicine without the
+# prescribing vet ('Vet') and the prescription's reference, or a reserve (AMEG
+# category B) antibiotic without a culture result or the vet's written reason,
+# or one that needs a culture result without it, and the record does not say
+# it was already given without that paperwork (prescription_missing);
+# {prescription_for, justification_for, culture_for: the reference codes each
+# is missing for, in the reference's order}.
+PRESCRIPTION_REQUIRED_REASON = "PRESCRIPTION_REQUIRED"
+# medicine-fu-01 (pa-27 part 2, OD-7). TICK_CHECK_REQUIRED (422): a pen's or
+# batch's acaricide treatment saved without the tick question's answer;
+# {substances: the acaricides}. TICK_CHECK_GOATS (422): the counted goats are
+# not exactly the asked number of this record's eligible goats (problem
+# TOO_FEW, NOT_ON_RECORD, LATE_PREGNANT, RECENTLY_TREATED), or a recheck's
+# goats are not the check's (NOT_MARKED: not one it marked or may pick;
+# MISSING: a marked goat left out of the recount; DEPARTED: a count sent for
+# a goat that left the herd); {problem, tags: the goats concerned}.
+# TICK_RECHECK_WINDOW (422): a tick answer on a record more than 7 days after
+# its treatment, or a recount outside the recheck window or after today;
+# {from, to: the window's ISO dates}. TICK_FAILURE_CONFIRM (409):
+# the recounts would record that the drug failed: confirm the counts and say
+# whether the pen was treated by the label; {efficacy_percent, ticks_before,
+# ticks_after}.
+TICK_CHECK_REQUIRED_REASON = "TICK_CHECK_REQUIRED"
+TICK_CHECK_GOATS_REASON = "TICK_CHECK_GOATS"
+TICK_RECHECK_WINDOW_REASON = "TICK_RECHECK_WINDOW"
+TICK_FAILURE_CONFIRM_REASON = "TICK_FAILURE_CONFIRM"
 
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]

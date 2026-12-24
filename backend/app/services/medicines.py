@@ -61,6 +61,7 @@ from ..models import (
     MedicineProduct,
     MedicineProductSubstance,
     Task,
+    TaskCategory,
     TaskStatus,
     User,
     VaccineTemplate,
@@ -72,6 +73,7 @@ from ..schemas.common import (
     MEDICINE_ALTERNATIVES_REASON,
     MEDICINE_CAUTION_REASON,
     MEDICINE_CONTENTS_MISMATCH_REASON,
+    PRESCRIPTION_REQUIRED_REASON,
     PROHIBITED_MEDICINE_REASON,
     STRENGTH_MISMATCH_REASON,
     WITHDRAWAL_BELOW_RULE_REASON,
@@ -80,6 +82,7 @@ from ..schemas.common import (
     standing_quota,
 )
 from ..utils import add_months, utcnow
+from ._common import _add_task
 from .bakrid_guard import (
     bakrid_catch_up_day,
     guarded_bakrid,
@@ -93,6 +96,7 @@ from .health import (
     ProgrammeSpec,
     record_programme_names,
 )
+from .tick_checks import TickFailure, farm_tick_failures, fit_tags
 
 # ---------------------------------------------------------------------------
 # Refusals (byte-pinned: lib/server-error-phrases.ts maps the reasons first)
@@ -198,6 +202,20 @@ MEDICINE_INGREDIENTS_DETAIL = (
     "A medicine is registered with its route and composition; a vaccine with neither "
     "ingredients nor strengths"
 )
+# medicine-fu-01 (pa-22 parts 2-3): the prescription rule's refusals.
+PRESCRIPTION_REQUIRED_DETAIL = (
+    "A record giving {names} needs the prescribing vet (vet_name), the prescription's number "
+    "or date (prescription_ref) and, for a reserve antibiotic, a culture result or the vet's "
+    "written reason (reserve_justification): if it was already given without them, send "
+    "prescription_missing"
+)
+PRESCRIPTION_MISSING_FLAG_DETAIL = (
+    "prescription_missing applies only to a record giving an antibiotic, NSAID or tick fever "
+    "medicine whose prescription is not recorded"
+)
+PRESCRIPTION_REVIEW_KEY = "prescription_review"
+# The tags a prescription review duty's args list (the rest are 'more').
+PRESCRIPTION_REVIEW_TAGS = 10
 
 # The anti-coccidial programme (health-07: a TREATMENT programme). The words
 # that make any other treatment a coccidiosis treatment are the reference's
@@ -1041,15 +1059,18 @@ async def medicine_cautions(
     *,
     event_type: str,
     exempt: bool = False,
+    route: str | None = None,
 ) -> list[MedicineCaution]:
     """Every acknowledgeable caution the record raises, read under the
     animal locks (I8): the cautions each row's GIVEN substances raise for its
     goat (a treatment, deworming, vitamin or footbath:
     ``_substance_cautions``), then the Bakrid lot's withdrawal for every
     written row whose hold reaches a Bakrid, whatever names its hold, a
-    vaccination's included (``_bakrid_cautions``, I20). ``exempt``: a
-    seller's dose, a banned drug already given or the empty batch-duty close
-    raises none; an exam is never cautioned (an owner decision)."""
+    vaccination's included (``_bakrid_cautions``, I20), worded by the
+    medicine (medicine-fu-01: ``route`` is the record's, record_route).
+    ``exempt``: a seller's dose, a banned drug already given or the empty
+    batch-duty close raises none; an exam is never cautioned (an owner
+    decision)."""
     if exempt or event_type not in ref.CAUTIONED_HOLD_EVENT_TYPES:
         return []
     by_id = {animal.id: animal for animal in animals}
@@ -1058,9 +1079,90 @@ async def medicine_cautions(
         cautions.extend(await _substance_cautions(db, farm_id, by_id, rows))
     cautions.extend(
         await _bakrid_cautions(
-            db, farm_id, [animal for animal in animals if animal.id in rows], rows
+            db,
+            farm_id,
+            [animal for animal in animals if animal.id in rows],
+            rows,
+            event_type=event_type,
+            route=route,
         )
     )
+    return cautions
+
+
+def record_route(resolved: ResolvedMedicines) -> str | None:
+    """The route a record's medicines were given by: the record's own, else
+    its registered products' when they share one route class."""
+    if resolved.inputs.route:
+        return resolved.inputs.route
+    classes = {ref.route_class(product.route) for product in resolved.products}
+    if resolved.products and len(classes) == 1:
+        return resolved.products[0].route
+    return None
+
+
+def acaricide_cautions(
+    every: Iterable[str], failures: Mapping[str, TickFailure]
+) -> list[MedicineCaution]:
+    """The record's acaricide product cautions in the farm's tick state
+    (medicine-fu-01, OD-7; ``failures``: farm_tick_failures):
+
+    * ORGANOPHOSPHATE for any organophosphate, in every state (the farm never
+      uses one: levamisole's toxicity rises with them);
+    * one ACARICIDE_FAILED for every given drug whose class failed on this
+      farm, naming each failure ('code:date') and the farm's next drug;
+    * NON_PYRETHROID_ACARICIDE for a non-pyrethroid acaricide that has not
+      failed: in the PYRETHROID state, and in the AMITRAZ state for classes
+      other than amitraz's (``farm_drug`` then names it); never in the VET
+      state, where the vet names the drug.
+
+    A single-code caution keeps ``substance``; ``substances`` lists every
+    code when there are more (product_cautions_apply marks each row giving
+    one)."""
+    given = set(every) & set(ref.ACARICIDES)
+    cautions: list[MedicineCaution] = []
+    organophosphates = ref.ordered(given & set(ref.ORGANOPHOSPHATES))
+    if organophosphates:
+        params: dict[str, str | int] = {"substance": organophosphates[0]}
+        if len(organophosphates) > 1:
+            params["substances"] = ",".join(organophosphates)
+        cautions.append(MedicineCaution("ORGANOPHOSPHATE", None, params))
+    drug = ref.farm_tick_drug(failures)
+    failed = ref.ordered(code for code in given if ref.classes_of([code]) & set(failures))
+    if failed:
+        failed_classes = ref.classes_of(failed)
+        classes = [
+            cls for cls in ref.ACARICIDE_CLASSES if cls in failures and cls in failed_classes
+        ]
+        cautions.append(
+            MedicineCaution(
+                "ACARICIDE_FAILED",
+                None,
+                {
+                    "substances": ",".join(failed),
+                    "failures": ",".join(
+                        f"{failures[cls].substance}:{failures[cls].on.isoformat()}"
+                        for cls in classes
+                    ),
+                    "next": drug,
+                },
+            )
+        )
+    if drug != "VET":
+        others = [
+            code
+            for code in ref.ordered(given & set(ref.NON_PYRETHROID_ACARICIDES))
+            if code not in ref.ORGANOPHOSPHATES
+            and code not in failed
+            and not (drug == "AMITRAZ" and code in ref.FORMAMIDINES)
+        ]
+        if others:
+            params = {"substance": others[0]}
+            if len(others) > 1:
+                params["substances"] = ",".join(others)
+            if drug != "PYRETHROID":
+                params["farm_drug"] = drug
+            cautions.append(MedicineCaution("NON_PYRETHROID_ACARICIDE", None, params))
     return cautions
 
 
@@ -1094,20 +1196,26 @@ async def _substance_cautions(
     if not giving:
         return []
     cautions: list[MedicineCaution] = []
-    # Product cautions: once for the record.
+    # Product cautions: once for the record. medicine-fu-01: the acaricides'
+    # follow the farm's tick state (read only when one is given), and
+    # tilmicosin's label forbids goats.
     every = {code for row in giving for code in row.substances}
-    for code in ref.ORGANOPHOSPHATES:
-        if code in every:
-            cautions.append(MedicineCaution("ORGANOPHOSPHATE", None, {"substance": code}))
-            break
-    for code in ref.FORMAMIDINES:
-        if code in every:
-            cautions.append(MedicineCaution("NON_PYRETHROID_ACARICIDE", None, {"substance": code}))
-            break
+    failures = await farm_tick_failures(db, farm_id) if every & set(ref.ACARICIDES) else {}
+    cautions.extend(acaricide_cautions(every, failures))
+    fatal = ref.ordered(every & set(ref.GOAT_FATAL_SUBSTANCES))
+    if fatal:
+        cautions.append(MedicineCaution("GOAT_FATAL", None, {"substances": ",".join(fatal)}))
     ids = [row.animal_id for row in giving if row.animal_id is not None]
     first = min(row.first_dose for row in giving)
     last = max(row.last_dose for row in giving)
-    watched = (*ref.SALICYLANILIDES, *ref.IMIDAZOTHIAZOLES, *ref.ORGANOPHOSPHATES)
+    # medicine-fu-01: imidocarb meets levamisole, tetramisole or an
+    # organophosphate on a dose day (IMIDOCARB_SAME_DAY), in either order.
+    watched = (
+        *ref.SALICYLANILIDES,
+        *ref.IMIDAZOTHIAZOLES,
+        *ref.ORGANOPHOSPHATES,
+        "imidocarb",
+    )
     span_slack = ref.MAX_COURSE_DAYS
     history = await _past_doses(
         db,
@@ -1128,7 +1236,8 @@ async def _substance_cautions(
         row
         for row in giving
         if row.animal_id is not None
-        and set(row.substances) & {"albendazole", *ref.IMIDAZOTHIAZOLES}
+        and set(row.substances)
+        & {"albendazole", *ref.IMIDAZOTHIAZOLES, *ref.TICK_FEVER_PREGNANCY_DRUGS}
     ]
     pregnancy_on: dict[date, dict[int, int]] = {}
     for day in sorted({row.last_dose for row in pregnant_rows}):
@@ -1225,7 +1334,56 @@ async def _substance_cautions(
         double = _double_dose(row, given, past)
         if double is not None:
             cautions.append(MedicineCaution("DOUBLE_DOSE", animal.id, double))
+        same_day = _imidocarb_same_day(given, span, past)
+        if same_day is not None:
+            cautions.append(MedicineCaution("IMIDOCARB_SAME_DAY", animal.id, same_day))
+        # medicine-fu-01: buparvaquone or imidocarb for a doe in an open
+        # pregnancy (read on the row's last dose day).
+        fever_drugs = ref.ordered(given & set(ref.TICK_FEVER_PREGNANCY_DRUGS))
+        gestation = pregnancy.get(animal.id)
+        if fever_drugs and animal.sex == "F" and gestation is not None:
+            cautions.append(
+                MedicineCaution(
+                    "TICK_FEVER_PREGNANCY",
+                    animal.id,
+                    {"substance": fever_drugs[0], "gestation_day": gestation},
+                )
+            )
     return cautions
+
+
+# The drugs that meet imidocarb on a dose day (IMIDOCARB_SAME_DAY): both block
+# cholinesterase (DAHD's 2025 guidelines name imidocarb a cholinesterase
+# inhibitor; MSD: levamisole's toxicity rises with organophosphates).
+_IMIDOCARB_PARTNERS: frozenset[str] = frozenset((*ref.IMIDAZOTHIAZOLES, *ref.ORGANOPHOSPHATES))
+
+
+def _imidocarb_same_day(
+    given: set[str], span: tuple[date, date], past: Sequence[_PastDose]
+) -> dict[str, str | int] | None:
+    """IMIDOCARB_SAME_DAY's params for one goat's row, or None: the row gives
+    imidocarb and a partner (levamisole, tetramisole or an organophosphate)
+    in the row or on a live record whose dose span meets this one (every
+    course day counts), or it gives a partner and such a record gave
+    imidocarb. ``with``: the partners involved; ``leave``: the partners of
+    this row ('Gave the rest' leaves them out; with none here the caution can
+    only be acknowledged)."""
+    in_row = ref.ordered(given & _IMIDOCARB_PARTNERS)
+    meeting = [dose for dose in past if ref.dose_span_gap(span, (dose.first, dose.last)) == 0]
+    if "imidocarb" in given:
+        partners = ref.ordered(
+            {*in_row, *(code for dose in meeting for code in dose.substances & _IMIDOCARB_PARTNERS)}
+        )
+    elif in_row and any("imidocarb" in dose.substances for dose in meeting):
+        partners = in_row
+    else:
+        return None
+    if not partners:
+        return None
+    params: dict[str, str | int] = {"with": ",".join(partners)}
+    if in_row:
+        params["leave"] = ",".join(in_row)
+    return params
 
 
 def _double_dose(
@@ -1302,6 +1460,9 @@ async def _bakrid_cautions(
     farm_id: int,
     animals: Sequence[Animal],
     rows: Mapping[int | None, RowFacts],
+    *,
+    event_type: str = "",
+    route: str | None = None,
 ) -> list[MedicineCaution]:
     """CAL-BAKRID A (I20): a male of a Bakrid's lot whose written row would
     take him out of it, whatever names the hold: judged from the row's
@@ -1310,7 +1471,9 @@ async def _bakrid_cautions(
     cautioned once, for the earliest such Bakrid whose lot (read before the
     write) holds him. ``hold`` is "typed" when the medicine's rule alone
     would not reach that Bakrid (the 'Withdrawal until' typed does). One lot
-    statement per Bakrid some male's row reaches; none otherwise."""
+    statement per Bakrid some male's row reaches; none otherwise.
+    medicine-fu-01 (OD-16): ``medicine`` words it by what the row gives
+    (ref.bakrid_medicine_kind: ANTIBIOTIC, DRENCH or OTHER)."""
     reached: dict[int, list[date]] = {}
     by_festival: dict[date, list[int]] = {}
     for animal in animals:
@@ -1342,6 +1505,7 @@ async def _bakrid_cautions(
         params: dict[str, str | int] = {"festival": lot_of.isoformat()}
         if row.rule_until is None or not withdrawal_runs_into_bakrid(row.rule_until, lot_of):
             params["hold"] = "typed"
+        params["medicine"] = ref.bakrid_medicine_kind(event_type, row.substances, route)
         cautions.append(MedicineCaution("BAKRID_WITHDRAWAL", animal.id, params))
     return cautions
 
@@ -1404,12 +1568,250 @@ def stored_cautions(
 def product_cautions_apply(
     cautions: Sequence[MedicineCaution], row: RowFacts
 ) -> list[MedicineCaution]:
-    """A product caution applies to a row that gave its substance."""
-    return [
-        caution
-        for caution in cautions
-        if caution.animal_id is None and str(caution.params.get("substance")) in row.substances
+    """A product caution applies to a row that gave one of its substances
+    (``substances``, a comma list, else ``substance``)."""
+    given = set(row.substances)
+    applying: list[MedicineCaution] = []
+    for caution in cautions:
+        if caution.animal_id is not None:
+            continue
+        listed = str(caution.params.get("substances") or caution.params.get("substance") or "")
+        if {code for code in listed.split(",") if code} & given:
+            applying.append(caution)
+    return applying
+
+
+# ---------------------------------------------------------------------------
+# Prescriptions (medicine-fu-01, pa-22 parts 2-3)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class PrescriptionFacts:
+    """The record's prescription fields (HealthEventIn), stripped."""
+
+    vet_name: str = ""
+    prescription_ref: str = ""
+    justification_kind: str | None = None
+    justification: str = ""
+    prescription_missing: bool = False
+
+
+@dataclass(frozen=True)
+class PrescriptionAsk:
+    """What the record's paperwork needs (MedicineCheckOut.prescription)."""
+
+    substances: tuple[str, ...]
+    reserve: tuple[str, ...]
+    category: str | None
+    culture_only: bool
+    culture_reason: str | None
+
+
+@dataclass(frozen=True)
+class PrescriptionOutcome:
+    """Each row's prescription state (None: no paperwork substance) and the
+    codes a refusal names (empty when nothing is refused)."""
+
+    states: Mapping[int | None, str | None]
+    prescription_for: tuple[str, ...] = ()
+    justification_for: tuple[str, ...] = ()
+    culture_for: tuple[str, ...] = ()
+    ask: PrescriptionAsk | None = None
+
+    @property
+    def refused(self) -> bool:
+        return bool(self.prescription_for or self.justification_for or self.culture_for)
+
+    @property
+    def missing(self) -> bool:
+        return any(state == "MISSING" for state in self.states.values())
+
+
+async def _bakrid_lot_reserve_males(
+    db: AsyncSession,
+    farm_id: int,
+    by_id: Mapping[int, Animal],
+    rows: Sequence[RowFacts],
+) -> set[int]:
+    """The males whose reserve-antibiotic row falls RESERVE_BAKRID_WINDOW_DAYS
+    or fewer days before the Bakrid (guarded_bakrid of the first dose day)
+    whose lot holds them: one statement per such Bakrid, none when no male
+    row gives a reserve drug."""
+    by_festival: dict[date, list[int]] = {}
+    for row in rows:
+        animal = by_id.get(row.animal_id) if row.animal_id is not None else None
+        if animal is None or animal.sex != "M":
+            continue
+        if ref.row_importance(row.substances) not in ("A", "B"):
+            continue
+        festival = guarded_bakrid(row.first_dose)
+        if festival is None or (festival - row.first_dose).days > ref.RESERVE_BAKRID_WINDOW_DAYS:
+            continue
+        by_festival.setdefault(festival, []).append(animal.id)
+    found: set[int] = set()
+    for festival, ids in sorted(by_festival.items()):
+        found |= set(
+            (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.farm_id == farm_id, Animal.id.in_(ids), qurbani_cohort(festival)
+                    )
+                )
+            ).scalars()
+        )
+    return found
+
+
+async def prescription_needs(
+    db: AsyncSession,
+    farm_id: int,
+    animals: Sequence[Animal],
+    rows: Mapping[int | None, RowFacts],
+    *,
+    seller: bool,
+    prohibited_given: bool,
+    facts: PrescriptionFacts,
+) -> PrescriptionOutcome:
+    """The prescription rule (C1), shared by the medicine check and the
+    write. A row giving a paperwork substance (an antibiotic, NSAID, tick
+    fever medicine or refused drug) is SELLER on a seller's dose; PRESCRIBED
+    with the vet's name and the prescription's reference and, for a reserve
+    (AMEG A or B) antibiotic, a justification (only a culture result for a
+    category A row or a male of a Bakrid's lot within
+    RESERVE_BAKRID_WINDOW_DAYS of it); else MISSING when it is a banned drug
+    already given or the record says the medicine was already given without
+    the paperwork (``prescription_missing``); else refused. The check reads
+    only ``ask`` (it never refuses)."""
+    by_id = {animal.id: animal for animal in animals}
+    needing = [row for row in rows.values() if set(row.substances) & set(ref.PAPERWORK_SUBSTANCES)]
+    states: dict[int | None, str | None] = {row.animal_id: None for row in rows.values()}
+    if not needing:
+        return PrescriptionOutcome(states)
+    if seller:
+        return PrescriptionOutcome({**states, **{row.animal_id: "SELLER" for row in needing}})
+    lot = await _bakrid_lot_reserve_males(db, farm_id, by_id, needing)
+    rx_ok = bool(facts.vet_name.strip() and facts.prescription_ref.strip())
+    prescription_for: set[str] = set()
+    justification_for: set[str] = set()
+    culture_for: set[str] = set()
+    categories: list[str] = []
+    culture_reasons: set[str] = set()
+    for row in needing:
+        need = set(row.substances) & set(ref.PAPERWORK_SUBSTANCES)
+        category = ref.row_importance(row.substances)
+        if category is not None:
+            categories.append(category)
+        reserve_codes = set(row.substances) & set(ref.RESERVE_CODES)
+        reserve = category in ("A", "B")
+        culture_only = category == "A" or (reserve and row.animal_id in lot)
+        if category == "A":
+            culture_reasons.add("CATEGORY_A")
+        elif culture_only:
+            culture_reasons.add("BAKRID_LOT")
+        justified = bool(facts.justification_kind and facts.justification.strip())
+        just_ok = not reserve or (
+            justified and (not culture_only or facts.justification_kind == "CULTURE")
+        )
+        if rx_ok and just_ok:
+            states[row.animal_id] = "PRESCRIBED"
+        elif prohibited_given or facts.prescription_missing:
+            states[row.animal_id] = "MISSING"
+        else:
+            if not rx_ok:
+                prescription_for |= need
+            if reserve and not just_ok:
+                (culture_for if culture_only else justification_for).update(reserve_codes)
+    order = {"D": 0, "C": 1, "B": 2, "A": 3}
+    ask = PrescriptionAsk(
+        substances=ref.ordered(
+            code for row in needing for code in row.substances if code in ref.PAPERWORK_SUBSTANCES
+        ),
+        reserve=ref.ordered(
+            code for row in needing for code in row.substances if code in ref.RESERVE_CODES
+        ),
+        category=max(categories, key=lambda item: order[item]) if categories else None,
+        culture_only=bool(culture_reasons),
+        culture_reason=(
+            "CATEGORY_A"
+            if "CATEGORY_A" in culture_reasons
+            else "BAKRID_LOT"
+            if culture_reasons
+            else None
+        ),
+    )
+    return PrescriptionOutcome(
+        states,
+        prescription_for=ref.ordered(prescription_for),
+        justification_for=ref.ordered(justification_for),
+        culture_for=ref.ordered(culture_for),
+        ask=ask,
+    )
+
+
+def prescription_refusal(outcome: PrescriptionOutcome) -> ReasonedHTTPException:
+    """409 PRESCRIPTION_REQUIRED {prescription_for, justification_for,
+    culture_for}."""
+    names = ref.ordered(
+        (*outcome.prescription_for, *outcome.justification_for, *outcome.culture_for)
+    )
+    return lifecycle_conflict(
+        detail=PRESCRIPTION_REQUIRED_DETAIL.format(names=", ".join(names)),
+        reason=PRESCRIPTION_REQUIRED_REASON,
+        params={
+            "prescription_for": list(outcome.prescription_for),
+            "justification_for": list(outcome.justification_for),
+            "culture_for": list(outcome.culture_for),
+        },
+    )
+
+
+async def add_prescription_review(
+    db: AsyncSession,
+    farm_id: int,
+    events: Sequence[HealthEvent],
+    *,
+    tags: Mapping[int, str],
+    due: date,
+) -> Task | None:
+    """One HEALTH_CHECK duty for the vet (C4) when the entry saved a row
+    MISSING its prescription (already given without it, or a banned drug
+    already given): it names the drugs, the dose day, the goats (a bounded
+    list) and the entry; it has no animal link, so a sale or death never
+    closes it, and it closes with Done once reviewed. None when no row is
+    MISSING."""
+    missing = [event for event in events if event.prescription_state == "MISSING"]
+    if not missing:
+        return None
+    drugs = ref.ordered(
+        code
+        for event in missing
+        for code in event.substances or ()
+        if code in ref.PAPERWORK_SUBSTANCES
+    )
+    dose_date = missing[0].dosed_on or missing[0].date
+    all_tags = [
+        tags.get(event.animal_id, "") if event.animal_id is not None else "" for event in missing
     ]
+    shown = all_tags[:PRESCRIPTION_REVIEW_TAGS]
+    title = fit_tags(
+        f"Prescription review: {', '.join(drugs)} given on {dose_date.isoformat()} to ",
+        all_tags,
+        " with no vet's prescription recorded",
+    )
+    return await _add_task(
+        db,
+        farm_id,
+        title,
+        due,
+        TaskCategory.HEALTH_CHECK,
+        title_key=PRESCRIPTION_REVIEW_KEY,
+        title_args={
+            "drugs": list(drugs),
+            "dose_date": dose_date.isoformat(),
+            "tags": shown,
+            "more": len(all_tags) - len(shown),
+            "entry_id": missing[0].entry_id,
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1738,6 +2140,46 @@ def dose_lines(
     return lines
 
 
+@dataclass(frozen=True)
+class ProductDose:
+    """The dose basis a given product's link stores (medicine-fu-01, pa-22
+    part 4): what the medicine check showed, recomputed at save time."""
+
+    weight_kg: Decimal
+    weight_on: date
+    band_kg: Decimal | None
+    mg_per_kg: Decimal
+    mg: Decimal
+    ml: Decimal | None
+    dilute: bool
+
+
+def doses_from_lines(lines: Iterable[DoseLine]) -> dict[tuple[int, int], ProductDose]:
+    """Each (animal, product) dose basis of the dose lines that dose: a line
+    with a note other than NO_STRENGTH (WEIGH_FIRST, BY_LABEL, FROM_LIST,
+    DOUBLE_DOSE, GIVEN_EARLIER, NO_ALBENDAZOLE) stores nothing, and a
+    NO_STRENGTH line its mg without an ml (an ml rounded to 0 is none)."""
+    out: dict[tuple[int, int], ProductDose] = {}
+    for line in lines:
+        if line.note not in (None, "NO_STRENGTH") or line.product_id is None:
+            continue
+        if line.substance is None or line.mg is None or line.weight_kg is None:
+            continue
+        rate = ref.dose_rate(line.substance)
+        if rate is None or line.weight_date is None or line.mg <= 0:
+            continue
+        out[(line.animal_id, line.product_id)] = ProductDose(
+            weight_kg=line.weight_kg,
+            weight_on=line.weight_date,
+            band_kg=line.band_kg,
+            mg_per_kg=rate,
+            mg=line.mg,
+            ml=line.ml if line.ml is not None and line.ml > 0 else None,
+            dilute=line.dilute,
+        )
+    return out
+
+
 # ---------------------------------------------------------------------------
 # The FMD carcass-blemish caution at a sale (CAL-BAKRID D, CAL-FMD)
 # ---------------------------------------------------------------------------
@@ -2047,14 +2489,17 @@ class EventProduct:
     name: str
     position: int
     given: bool
+    # medicine-fu-01: the dose basis stored when the record was saved.
+    dose: ProductDose | None = None
 
 
 async def event_products(
     db: AsyncSession, farm_id: int, event_ids: Sequence[int]
 ) -> dict[int, list[EventProduct]]:
-    """Each record's linked products, in position order: one IN statement
-    whatever the list's length (an empty list still runs it, so a page's
-    statement count never depends on how many records it shows)."""
+    """Each record's linked products, in position order, with the dose basis
+    stored for each (medicine-fu-01): one IN statement whatever the list's
+    length (an empty list still runs it, so a page's statement count never
+    depends on how many records it shows)."""
     rows = (
         await db.execute(
             select(
@@ -2063,6 +2508,13 @@ async def event_products(
                 MedicineProduct.name,
                 HealthEventProduct.position,
                 HealthEventProduct.given,
+                HealthEventProduct.dose_weight_kg,
+                HealthEventProduct.dose_weight_on,
+                HealthEventProduct.dose_band_kg,
+                HealthEventProduct.dose_mg_per_kg,
+                HealthEventProduct.dose_mg,
+                HealthEventProduct.dose_ml,
+                HealthEventProduct.dose_dilute,
             )
             .join(
                 MedicineProduct,
@@ -2079,9 +2531,35 @@ async def event_products(
         )
     ).all()
     out: dict[int, list[EventProduct]] = {}
-    for event_id, product_id, name, position, given in rows:
+    for (
+        event_id,
+        product_id,
+        name,
+        position,
+        given,
+        weight_kg,
+        weight_on,
+        band_kg,
+        mg_per_kg,
+        mg,
+        ml,
+        dilute,
+    ) in rows:
+        dose = (
+            ProductDose(
+                weight_kg=weight_kg,
+                weight_on=weight_on,
+                band_kg=band_kg,
+                mg_per_kg=mg_per_kg,
+                mg=mg,
+                ml=ml,
+                dilute=bool(dilute),
+            )
+            if weight_kg is not None and weight_on is not None and mg is not None
+            else None
+        )
         out.setdefault(int(event_id), []).append(
-            EventProduct(int(product_id), str(name), int(position), bool(given))
+            EventProduct(int(product_id), str(name), int(position), bool(given), dose)
         )
     return out
 

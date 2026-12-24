@@ -131,14 +131,26 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   tools, then wash your hands with soap.
 - **External parasites.** In early February and early October, and whenever a goat has them:
   Look over every goat for ticks, lice and mange (itching, crusts, hair loss). Treat only
-  the goats that have them and their pen-mates. Use a pyrethroid from the farm's list
-  (deltamethrin, cypermethrin or flumethrin), never an organophosphate. Before you dip or
-  spray a whole pen, dip 5 to 10 of its goats the day before and watch them. Treat on a dry,
-  mild morning between 9 and 11, never on a cold, cloudy, rainy or hot day, and never a
-  sick, weak, exhausted or thirsty goat. Never dip or fully spray a late-pregnant or kidding
-  doe: spot-treat her instead. Look over the quarantine pen last, after all the other pens,
-  with that pen's own boots and tools, then wash your hands with soap. Record each treated
-  goat, or the pen, as a Treatment with the product.
+  the goats that have them and their pen-mates. Use the farm's tick drug from the farm's
+  list: a pyrethroid (deltamethrin, cypermethrin or flumethrin) until a tick recheck shows
+  ticks survived one here; then amitraz by its label, with its gloves, apron and face
+  shield; if ticks survive amitraz too, the drug the vet names. Never an organophosphate,
+  and never an ivermectin injection for ticks (it counts as a drench). Before you dip or
+  spray a whole pen, dip 5 to 10 of its goats the day before and watch them; record them
+  that day on the pen's record, answering the tick question 'Test dip'. Ticks: on the
+  treatment day, before you treat, pick the 5 goats with the most ticks (all of them if you
+  treat fewer), never one dipped the day before and never a late-pregnant or kidding doe.
+  Note their ear tags and count the live adult ticks on each: ears, neck, inside the legs,
+  udder or scrotum, belly and under the tail. Wear gloves, and never crush a tick. Enter the
+  counts on the pen's record before you treat. Mix the drug fresh at the label's dilution
+  and wet each goat to the skin, its ears, neck, belly, inside the legs, udder or scrotum
+  and under the tail included. Treat on a dry, mild morning between 9 and 11, never on a
+  cold, cloudy, rainy or hot day, and never a sick, weak, exhausted or thirsty goat. Never
+  dip or fully spray a late-pregnant or kidding doe: spot-treat her instead. Look over the
+  quarantine pen last, after all the other pens, with that pen's own boots and tools, then
+  wash your hands with soap; count its goats' ticks last too. Record a pen's treatment on
+  the pen, and a goat treated alone on its own record, as a Treatment with the product. 5 to
+  7 days after a pen's treatment, do its tick recheck duty (see 'The tick recheck').
 - **Keep a week between a drench and a vaccine.** A drench (an ivermectin injection for
   mange counts) and a PPR, Goat Pox, FMD, HS or CCPP vaccine are kept at least a week apart,
   either way round, and never given on the same day. The review and the one-animal form
@@ -380,33 +392,50 @@ product is bought):
 coccidiosis medicine):
 
 1. Before you dose, open the record form: from the duty's Record button, from 'Record a
-   treatment' on a FAMACHA, external-parasite or litter check, or from Record health
-   event. Choose the type and pick each medicine you will give from the farm's list. If it
-   is not on the list, type its name: the app then keeps the goats from sale for at least
-   28 days and cannot check its marks or doses. Ask the owner or the vet to add it on the
-   Medicines page.
-2. A treatment that gave no medicine (a wound cleaned, a hoof trimmed): tick 'No medicine was
-   given'. Any other record that names no medicine keeps the goats from sale.
-3. A course given on several days: record it once, on its first day, with the number of days
-   in 'Days given'. If you record each day on its own, enter 1 each time.
-4. Review the pen, or open the goat, and read each goat's mark before you dose (see 'A goat
+   treatment' on a FAMACHA, external-parasite or litter check, or from Record health event.
+   Choose the type and pick each medicine you will give from the farm's list. If it is not
+   on the list, type its name: the app then keeps the goats from sale for at least 28 days
+   and cannot check its marks or doses. Ask the owner or the vet to add it on the Medicines
+   page.
+2. An antibiotic, a pain and fever medicine or a tick fever medicine is given only on the
+   vet's prescription: write the vet's name in 'Vet' (with the registration number if the
+   prescription shows it), the prescription's number or date in 'Prescription number or
+   date', the illness in 'Disease target' and the ml given in 'Dose'. A seller's antibiotic
+   from the arrival card: record it as a Treatment dated the purchase day, with the seller's
+   prescription if the card shows one.
+3. A reserve antibiotic (the form names it) also needs a lab culture result or the vet's
+   written reason, and only a culture result for a male in the Bakrid lot within 6 weeks of
+   Bakrid. If any of this paperwork is missing because the medicine was already given, tick
+   'Already given without this paperwork': the record is saved and the vet gets a duty to
+   review it.
+4. A treatment that gave no medicine (a wound cleaned, a hoof trimmed): tick 'No medicine
+   was given'. Any other record that names no medicine keeps the goats from sale.
+5. A course given on several days: record it once, on its first day, with the number of days
+   in 'Days given'. If you record each day on its own, enter 1 each time. A medicine given
+   every 2 or 3 days (a tick fever medicine): record each dose on the day you give it.
+6. Review the pen, or open the goat, and read each goat's mark before you dose (see 'A goat
    with a mark').
-5. Weigh each goat that gets levamisole or closantel on the day you dose it (a bought goat in
-   quarantine: its arrival weight). Give each goat the dose the app shows: levamisole and
+7. Weigh each goat that gets levamisole or closantel on the day you dose it (a bought goat
+   in quarantine: its arrival weight). Give each goat the dose the app shows: levamisole and
    closantel by its own weight, never more than shown; fenbendazole and ivermectin by the
    5-kg band shown; a kid under 2 months, every drug by its own weight. Dilute levamisole
    for kids so you can measure the dose.
-6. Give each by mouth by the goat's weight, one after the other, never mixed, and never
+8. Give each by mouth by the goat's weight, one after the other, never mixed, and never
    starve goats before drenching.
-7. On a pen or batch record, mark what each goat got: leave a medicine out on the row of a
+9. On a pen or batch record, mark what each goat got: leave a medicine out on the row of a
    goat that did not get it.
-8. Read 'Not for sale until'. Leave it, or enter a later date if the label or the vet says
-   longer. An earlier date needs the vet's name and prescription in 'Vet's authority'.
-9. If the record's date is before today, say when the doses were given: on that date, or
+10. Read 'Not for sale until'. Leave it, or enter a later date if the label or the vet says
+   longer. An earlier date needs the vet's name and prescription in 'Vet's authority'. (The
+   form fills 'Vet's authority' from the prescription: check it.)
+11. Spray-mark each goat the record keeps from sale, and keep it marked until its 'Not for
+   sale until' date: mark it again whenever the mark fades.
+12. If the record's date is before today, say when the doses were given: on that date, or
    today. Then save.
-10. A male marked 'Bakrid lot': treat him if he needs it. With this medicine he cannot be sold
-   for Bakrid and leaves the Bakrid lot; where a drench with a shorter hold will do, use
-   it, and tell the owner.
+13. A male marked 'Bakrid lot': treat him if he needs it. With this medicine he cannot be
+   sold for Bakrid and leaves the Bakrid lot, so tell the owner. A drench: where one with a
+   shorter hold will do, use it. An antibiotic: give the first-line antibiotic for the
+   illness, as the vet prescribed; never a reserve antibiotic, and never a switch to another
+   antibiotic, to shorten the hold.
 
 **A goat with a mark:**
 
@@ -424,9 +453,10 @@ coccidiosis medicine):
 
 1. Do not give it.
 2. Ask the vet for another medicine.
-3. If it was already given, tick 'It was already given': the goat is kept from any sale for 2
-   years.
-4. Tell the owner the same day.
+3. If it was already given, tick 'It was already given': the goat is kept from any sale for
+   2 years, and the vet gets a duty to review it unless you enter the vet's prescription.
+4. Tell the owner the same day. If a goat given a banned painkiller dies, bury it deep or
+   burn it: never leave it where vultures can feed.
 
 **After a coccidiosis medicine: the T heap:**
 
@@ -434,6 +464,23 @@ coccidiosis medicine):
    onto the marked T heap, not the main pit.
 2. The owner decides which field gets the T heap.
 3. No field gets that heap more than once in 3 years.
+
+**The tick recheck** (the vet's recheck duty, 5 to 7 days after a pen's tick treatment; its page opens from the duty):
+
+1. Between the dates the duty names (5 to 7 days after the treatment), catch each goat the
+   duty names, by its ear tag. A recheck whose duty names no goats (the ticks were not
+   counted before): pick the 5 goats of the pen with the most ticks now.
+2. Count its live adult ticks the same way: ears, neck, inside the legs, udder or scrotum,
+   belly and under the tail. Wear gloves, and never crush a tick.
+3. Count the quarantine pen's goats last, after all the other pens, with that pen's own
+   boots and tools, then wash your hands with soap.
+4. Enter each goat's count and the day you counted. A goat sold or dead is shown as such and
+   needs no count; leave a goat you cannot find empty (the app then cannot judge the drug).
+5. Save. The live ticks must be down by at least 9 in 10, from at least 20 counted before.
+   If not, the app asks you to check the counts and whether the pen was treated by the
+   label; then it records that the drug failed, gives the pen a duty to be treated again now
+   with the next drug (amitraz, then the drug the vet names), and the farm's next tick
+   treatments use it.
 
 **Selling or culling an animal** (the owner or the Farm Manager):
 

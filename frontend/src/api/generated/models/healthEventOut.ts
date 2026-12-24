@@ -52,4 +52,8 @@ export interface HealthEventOut {
   dosed_on?: string | null;
   no_medicine_given?: boolean;
   products?: HealthEventProductOut[];
+  prescription_ref?: string | null;
+  reserve_justification_kind?: string | null;
+  reserve_justification?: string | null;
+  prescription_state?: string | null;
 }

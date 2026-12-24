@@ -55,6 +55,7 @@ import {
 } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { resolveTaskTitle } from "@/lib/task-title";
+import { treatmentHintKey } from "@/lib/task-treatment";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { cn, safeAppPath } from "@/lib/utils";
 import { saveOfflineShift } from "@/lib/worker-offline-shift";
@@ -82,6 +83,9 @@ const RECORD_LABELS: Partial<Record<TaskOut["category"], MessageKey>> = {
   DEWORMING: "worker.recordDeworming",
   ULTRASOUND: "worker.recordScan",
   KIDDING_DUE: "worker.recordKidding",
+  // medicine-fu-01: the one spraying duty that closes through its page is
+  // the tick recheck (its goats' counts).
+  SPRAYING: "worker.recordTickCount",
 };
 
 function recordLabel(category: TaskOut["category"]): MessageKey {
@@ -280,7 +284,7 @@ export function DutyCard({
       </div>
       {treatmentPath !== null && !shownDone && !requiresForm ? (
         <p className="text-sm text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
-          {t("tasks.recordTreatmentHint")}
+          {t(treatmentHintKey(task))}
         </p>
       ) : null}
     </li>

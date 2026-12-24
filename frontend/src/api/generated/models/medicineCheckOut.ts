@@ -11,6 +11,9 @@ import type { MedicinePairOut } from './medicinePairOut';
 import type { MedicineProductRefOut } from './medicineProductRefOut';
 import type { MedicineRowHoldOut } from './medicineRowHoldOut';
 import type { MedicineWithdrawalOut } from './medicineWithdrawalOut';
+import type { PrescriptionAskOut } from './prescriptionAskOut';
+import type { TickCheckAskOut } from './tickCheckAskOut';
+import type { TickDrugOut } from './tickDrugOut';
 
 /**
  * What the record would apply (POST /api/health/events/medicine-check).
@@ -48,4 +51,7 @@ export interface MedicineCheckOut {
   notes?: MedicineNoteOut[];
   cautions?: MedicineCautionOut[];
   doses?: MedicineDoseOut[];
+  prescription?: PrescriptionAskOut | null;
+  tick_check?: TickCheckAskOut | null;
+  tick_drug?: TickDrugOut | null;
 }

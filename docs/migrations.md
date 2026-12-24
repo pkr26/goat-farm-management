@@ -280,6 +280,34 @@ transaction (NOT VALID, then validated; it cannot fail, since the narrower const
 every row). Rolling back logs how many records carry the mark, removes it from them (each
 record keeps its hold and its other marks) and restores the narrower list.
 
+## Antibiotic stewardship, India's animal-use bans, dose basis and tick checks (`a1c3e5f7b9d2`)
+
+medicine-fu-01 (principles audit pa-22 parts 1-4 and pa-27 parts 2 and 8; owner decisions
+OD-7 and OD-16). The medicine reference gains 24 recordable codes (more antibiotics with their
+EMA AMEG categories, the beta-lactamase inhibitors, fenvalerate, permethrin, fipronil and the
+tick fever medicines buparvaquone, diminazene and imidocarb) and 15 refused ones (India's
+animal-use bans: S.O. 4338(E) of 23 September 2025, and the vulture-safety NSAID bans), so the
+vocabulary checks widen (NOT VALID, then validated: they cannot fail), and
+`ck_health_events_medicine_cautions` widens to ACARICIDE_FAILED, IMIDOCARB_SAME_DAY,
+TICK_FEVER_PREGNANCY and GOAT_FATAL. `health_events` gains `prescription_ref`,
+`reserve_justification_kind`, `reserve_justification` and `prescription_state` with checks: a
+row giving an antibiotic, an NSAID, a tick fever medicine or a refused drug carries a state
+(PRESCRIBED, MISSING or SELLER) and no other row does; PRESCRIBED names the vet and the
+prescription; a reserve (category B) antibiotic's justification is kept only on its rows and
+required when prescribed; a category A combination is prescribed only on a culture result. A
+guarded data step marks an older such row SELLER when it is dated before its animal's purchase
+date and MISSING otherwise, logging the counts (the farm holds none). `health_event_products`
+gains the dose basis (weight and its date, band, mg per kg, mg, ml, dilute). Three tables:
+`tick_checks` (a pen's or batch's tick check of one acaricide treatment, with its recheck duty;
+the duty's key is ON DELETE SET NULL, since the terminal-duty purge deletes duties, beside a
+tenant key checked at commit), `tick_check_goats` (the marked goats, each tied to its own row
+of the record) and `tick_check_audit` (voided recheck results, append-only while their check
+exists). Grants come from `app.db_privileges` in the same transaction. Rolling back logs each
+loss and drops the tables, the dose columns and the prescription columns, removes the four new
+caution marks, deletes ingredient rows of the new codes and strips the new codes from records'
+substances; every `withdrawal_until` stays, and a newly refused drug recorded as already given
+keeps its PROHIBITED_GIVEN mark and 730-day hold.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

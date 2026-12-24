@@ -158,7 +158,8 @@ LEGAL_NAMES: tuple[str, ...] = (
     "Imizol",
     "Diminazene aceturate",
     "Buparvaquone",
-    "Nitazoxanide",
+    # medicine-fu-01: nitazoxanide (S.O. 4338(E), 2025) and ketoprofen
+    # (S.O. 3448(E), 2023) are banned for animal use in India: refused now.
     # Antibiotics.
     "Oxytetracycline",
     "Doxycycline",
@@ -190,7 +191,6 @@ LEGAL_NAMES: tuple[str, ...] = (
     # Pain, fever, allergy, hormones.
     "Meloxicam",
     "Flunixin",
-    "Ketoprofen",
     "Paracetamol",
     "Metamizole",
     "Dexamethasone",
@@ -270,6 +270,11 @@ def test_r2_the_class_stems() -> None:
         "nitrofuran": (("nifur", "nitrofur"), ()),
         "nitroimidazole": (("nidazol",), ()),
         "glycopeptide": ((), ("vancin", "planin")),
+        # medicine-fu-01: India's animal-use bans (S.O. 4338(E)) refuse the
+        # carbapenems and penems ("-penem") and the oxazolidinones ("-zolid")
+        # whole, each read only where its stem ends a word.
+        "carbapenem": ((), ("penem",)),
+        "oxazolidinone": ((), ("zolid",)),
     }
     # Only refused classes carry stems: a stem never adds a legal substance.
     for code in stems:
@@ -442,15 +447,23 @@ async def test_r2_words_that_carry_no_stem_never_refuse_a_legal_record(
             product_name="Oxytetracycline LA",
             route="IM",
             disease_target="Advancing foot rot",
+            # medicine-fu-01: an antibiotic names the vet and the prescription.
+            vet_name="Dr. Rao",
+            prescription_ref="RX-1",
         )
     ).json()
     assert event["substances"] == ["oxytetracycline"]
     assert event["withdrawal_until"] == (d + timedelta(days=28)).isoformat()
-    # A legal antiprotozoal nearest a stem registers.
-    product = await register_product(
-        client, owner, "Nitazox 500", composition="Nitazoxanide 500 mg"
+    # medicine-fu-01: nitazoxanide, the antiprotozoal nearest a stem, is now
+    # banned for animal use in India in its own right (S.O. 4338(E)).
+    await register_product(
+        client, owner, "Nitazox 500", composition="Nitazoxanide 500 mg", expect=422
     )
-    assert product["name"] == "Nitazox 500"
+    # A legal coccidiostat registers.
+    product = await register_product(
+        client, owner, "Diclazuril 2.5%", composition="Diclazuril 2.5% w/v"
+    )
+    assert product["name"] == "Diclazuril 2.5%"
 
 
 # ---------------------------------------------------------------------------

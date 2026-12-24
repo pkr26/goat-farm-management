@@ -4,13 +4,18 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { MedicineSubstanceOutFloorDays } from './medicineSubstanceOutFloorDays';
+import type { MedicineSubstanceOutImportance } from './medicineSubstanceOutImportance';
 import type { MedicineSubstanceOutWeighedBy } from './medicineSubstanceOutWeighedBy';
 import type { MedicineSubstanceOutWithdrawalDays } from './medicineSubstanceOutWithdrawalDays';
 
 /**
  * One substance of the reference: its classes, goat-table withdrawals
  * (by route class, None for any form), goat dose by mouth and how it is
- * weighed (BAND, OWN_NEVER_ABOVE, OWN).
+ * weighed (BAND, OWN_NEVER_ABOVE, OWN). medicine-fu-01: an antibiotic's
+ * EMA AMEG category (``importance``), whether a record giving it needs the
+ * vet's prescription (``prescription``), and its goat withdrawal floors by
+ * route class (``floor_days``, ANY for any form).
  */
 export interface MedicineSubstanceOut {
   code: string;
@@ -19,4 +24,7 @@ export interface MedicineSubstanceOut {
   withdrawal_days?: MedicineSubstanceOutWithdrawalDays;
   dose_mg_per_kg?: number | null;
   weighed_by?: MedicineSubstanceOutWeighedBy;
+  importance?: MedicineSubstanceOutImportance;
+  prescription?: boolean;
+  floor_days?: MedicineSubstanceOutFloorDays;
 }

@@ -57,7 +57,14 @@ def test_t01_the_withdrawal_table_is_the_registers_transcription() -> None:
 
 
 def test_t02_the_refused_list_is_fssais_and_never_dosed_or_held() -> None:
-    assert ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES == FSSAI_PROHIBITED
+    # medicine-fu-01: the register's FSSAI transcription, followed by India's
+    # animal-use bans (S.O. 4338(E) 2025 and the NSAID bans), a second
+    # transcribed constant.
+    assert ref.FSSAI_REFUSED_CODES == FSSAI_PROHIBITED
+    assert (
+        *FSSAI_PROHIBITED,
+        *ref.INDIA_ANIMAL_USE_BANS,
+    ) == ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES
     refused = set(ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES)
     assert not refused & {code for code, _route in ref.MEDICINE_MEAT_WITHDRAWAL_DAYS}
     assert not refused & set(ref.GOAT_DRENCH_DOSE_MG_PER_KG)
@@ -163,7 +170,14 @@ def test_t04_product_withdrawals() -> None:
     assert days(_medicine("ORAL", ["levamisole", "deltamethrin"])) == 28
     assert days(_medicine("ORAL", ["closantel", "ivermectin"])) == 56
     labelled = _medicine("TOPICAL", ["deltamethrin"], goat=7)
-    assert labelled is not None and (labelled.days, labelled.rule) == (7, "LABEL")
+    # medicine-fu-01: deltamethrin's goat floor (Butox Vet, 20 days) raises a
+    # shorter goat label; a floor never lowers one.
+    assert labelled is not None and (labelled.days, labelled.rule) == (20, "TABLE")
+    labelled_longer = _medicine("TOPICAL", ["deltamethrin"], goat=28)
+    assert labelled_longer is not None and (labelled_longer.days, labelled_longer.rule) == (
+        28,
+        "LABEL",
+    )
     # The 1.5x is rounded up in integers; closantel is never multiplied.
     assert ref.off_label_days(19) == 29 and ref.off_label_days(15) == 28
     assert days(_medicine("ORAL", ["closantel"], longest=56)) == 56
@@ -215,8 +229,15 @@ def test_t06_typed_and_unnamed_withdrawals() -> None:
 
 def test_t07_recognition() -> None:
     assert ref.recognized_substances("Dectomax pour-on") == ("doramectin",)
-    for text in ("Co-trimoxazole", "Sulpha-Trimethoprim tabs", "Septran"):
+    for text in ("Co-trimoxazole", "Septran"):
         assert ref.recognized_substances(text) == ("sulphamethoxazole",), text
+    # medicine-fu-01: trimethoprim is read as a sulphonamide (with
+    # sulphadimidine and its kin); the refused sulphamethoxazole is still read,
+    # so the product is still refused.
+    assert ref.recognized_substances("Sulpha-Trimethoprim tabs") == (
+        "sulphonamide",
+        "sulphamethoxazole",
+    )
     assert ref.recognized_substances("Pen-Strep") == ("streptomycin",)
     assert ref.recognized_substances("Dicrysticin-S") == ("streptomycin",)
     assert ref.recognized_substances("Penicillin-Streptomycin") == ("penicillin", "streptomycin")
@@ -249,8 +270,11 @@ def test_t07_recognition() -> None:
         ("Colistimethate sodium", "colistin"),
     ):
         assert ref.recognized_substances(text) == (code,), text
-    for text in ("Advancing foot rot", "Planing mill", "Nitazoxanide", "Nifedipine"):
+    for text in ("Advancing foot rot", "Planing mill", "Nifedipine"):
         assert ref.recognized_substances(text) == (), text
+    # medicine-fu-01: nitazoxanide is no nitroimidazole, but India bans it for
+    # animal use in its own right (S.O. 4338(E) of 23 September 2025).
+    assert ref.recognized_substances("Nitazoxanide") == ("nitazoxanide",)
 
 
 def test_t08_goat_doses_and_weights() -> None:

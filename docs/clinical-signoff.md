@@ -23,11 +23,12 @@ lines it completes. In the answers, EKD is a doe's expected kidding date, and A,
 are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
 October (their joinings start about 18 September, on 16 January and about 18 May).
 
-The values in the eight checked tables are compared with the code by
+The values in the ten checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
 a round's age gate or pens, a worm check's pen limits, a pre-kidding duty's date, a seeded
-ration's calcium:phosphorus, a bucket's intake figures or a medicine's goat withdrawal, dose
-or weighing change, that test fails until this page says the same.
+ration's calcium:phosphorus, a bucket's intake figures, a medicine's goat withdrawal, dose
+or weighing, a goat withdrawal floor, or an antibiotic's category or a medicine's
+prescription need change, that test fails until this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -167,7 +168,7 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `UNREGISTERED_MIN_WITHDRAWAL_DAYS` | `28` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
 | `ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS` | `116` | `backend/app/models/medicine_reference.py` | LITTER-CHECKS |
 | `PROHIBITED_GIVEN_HOLD_DAYS` | `730` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
-| `PROHIBITED_FOOD_ANIMAL_SUBSTANCES` | `nitrofuran, nitroimidazole, glycopeptide, chloramphenicol, colistin, streptomycin, dihydrostreptomycin, sulphamethoxazole, carbadox` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `PROHIBITED_FOOD_ANIMAL_SUBSTANCES` | `nitrofuran, nitroimidazole, glycopeptide, chloramphenicol, colistin, streptomycin, dihydrostreptomycin, sulphamethoxazole, carbadox, ureidopenicillin, ceftaroline, carbapenem, monobactam, lipopeptide, oxazolidinone, fidaxomicin, plazomicin, glycylcycline, antiviral, nitazoxanide, diclofenac, aceclofenac, ketoprofen, nimesulide` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
 | `FMD_BLEMISH_SALE_CAUTION_DAYS` | `60` | `backend/app/models/medicine_reference.py` | CAL-BAKRID, CAL-FMD |
 | `SALICYLANILIDES` | `closantel, rafoxanide, oxyclozanide, niclosamide` | `backend/app/models/medicine_reference.py` | Q18, CAL-DEWORMING |
 | `SALICYLANILIDE_REPEAT_MIN_DAYS` | `21` | `backend/app/models/medicine_reference.py` | Q18, CAL-DEWORMING |
@@ -187,6 +188,17 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `MAX_COURSE_DAYS` | `30` | `backend/app/models/medicine_reference.py` | CAL-BAKRID, LITTER-CHECKS |
 | `DOSED_ON_MAX_LAG_DAYS` | `30` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
 | `MAX_PRODUCTS_PER_RECORD` | `4` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `TICK_CHECK_GOATS` | `5` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_RECHECK_FROM_DAYS` | `5` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_RECHECK_TO_DAYS` | `7` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `ACARICIDE_MIN_EFFICACY_PERCENT` | `90` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_CHECK_MIN_TICKS_BEFORE` | `20` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_CHECK_RECENT_TREATMENT_DAYS` | `7` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_CHECK_SAME_TREATMENT_DAYS` | `1` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `SPOT_TREAT_ONLY_BUCKETS` | `PREGNANCY_LATE, DELIVERY` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `SPOT_TREAT_ONLY_FROM_GESTATION_DAY` | `100` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `TICK_COUNT_MAX` | `999` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
+| `RESERVE_BAKRID_WINDOW_DAYS` | `42` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` and `VACCINE_TEMPLATE_METADATA` in
@@ -384,6 +396,63 @@ sets a floor of its longest value.
 | enrofloxacin | ANTIBIOTIC | INJECTION | 14 | none | none |
 | cypermethrin | PYRETHROID | TOPICAL | 3 | none | none |
 <!-- /checked:medicines -->
+
+**Goat withdrawal floors** (`GOAT_WITHDRAWAL_FLOOR_DAYS` and `FLOOR_BASIS` in
+`backend/app/models/medicine_reference.py`; built by medicine-fu-01). A floor raises the hold
+of a registered product or a typed name giving the drug by that route (any route where the
+table says any) to at least its days; it never lowers a hold and never switches off the
+off-label term, so a cattle-only label keeps its longer hold.
+
+<!-- checked:withdrawal-floors -->
+| Substance | Classes | Route | Floor days | Basis |
+| --- | --- | --- | --- | --- |
+| deltamethrin | PYRETHROID | TOPICAL | 20 | Butox Vet goat label 20 |
+| amitraz | FORMAMIDINE | TOPICAL | 7 | Ashitraz goat label 7 (stricter than Extick 1) |
+| buparvaquone | TICK_FEVER | INJECTION | 63 | Butalex cattle 42 x 1.5 |
+| diminazene | TICK_FEVER | INJECTION | 21 | Diminacin RTU goat label 21 |
+| imidocarb | TICK_FEVER | INJECTION | 320 | Imizol cattle 213 x 1.5 |
+| aminoglycoside | ANTIBIOTIC | any | 548 | FARAD: gentamicin up to 18 months in cattle |
+| tilmicosin | ANTIBIOTIC | INJECTION | 105 | Micotil cattle 70 x 1.5 |
+<!-- /checked:withdrawal-floors -->
+
+**Prescriptions** (`PAPERWORK_SUBSTANCES`, `importance_of` and `RESERVE_CODES` in
+`backend/app/models/medicine_reference.py`; built by medicine-fu-01). Each antibiotic, pain
+and fever medicine and tick fever medicine a farm may give, with an antibiotic's category in
+the EMA's AMEG categorisation, and what a record giving it needs before it is saved as
+prescribed. A third- or fourth-generation cephalosporin given with a beta-lactamase
+inhibitor is category A, and a category A or B record for a male of a Bakrid's lot within
+`RESERVE_BAKRID_WINDOW_DAYS` of it needs a culture result; the refused drugs are on the
+constants table above.
+
+<!-- checked:prescriptions -->
+| Substance | Class | AMEG category | A record needs |
+| --- | --- | --- | --- |
+| oxytetracycline | ANTIBIOTIC | D | the vet and the prescription |
+| tylosin | ANTIBIOTIC | C | the vet and the prescription |
+| enrofloxacin | ANTIBIOTIC | B | the vet, the prescription and a culture result or the vet's written reason |
+| ceftiofur | ANTIBIOTIC | B | the vet, the prescription and a culture result or the vet's written reason |
+| penicillin | ANTIBIOTIC | D | the vet and the prescription |
+| amoxicillin | ANTIBIOTIC | D | the vet and the prescription |
+| ampicillin | ANTIBIOTIC | D | the vet and the prescription |
+| cloxacillin | ANTIBIOTIC | D | the vet and the prescription |
+| doxycycline | ANTIBIOTIC | D | the vet and the prescription |
+| chlortetracycline | ANTIBIOTIC | D | the vet and the prescription |
+| tetracycline | ANTIBIOTIC | D | the vet and the prescription |
+| florfenicol | ANTIBIOTIC | C | the vet and the prescription |
+| lincomycin | ANTIBIOTIC | C | the vet and the prescription |
+| tilmicosin | ANTIBIOTIC | C | the vet and the prescription |
+| tulathromycin | ANTIBIOTIC | C | the vet and the prescription |
+| aminoglycoside | ANTIBIOTIC | C | the vet and the prescription |
+| sulphonamide | ANTIBIOTIC | D | the vet and the prescription |
+| quinolone | ANTIBIOTIC | B | the vet, the prescription and a culture result or the vet's written reason |
+| cephalosporin | ANTIBIOTIC | B | the vet, the prescription and a culture result or the vet's written reason |
+| cefalexin | ANTIBIOTIC | C | the vet and the prescription |
+| meloxicam | NSAID | none | the vet and the prescription |
+| flunixin | NSAID | none | the vet and the prescription |
+| buparvaquone | TICK_FEVER | none | the vet and the prescription |
+| diminazene | TICK_FEVER | none | the vet and the prescription |
+| imidocarb | TICK_FEVER | none | the vet and the prescription |
+<!-- /checked:prescriptions -->
 
 ## Decisions
 
@@ -2077,7 +2146,23 @@ picking an acaricide shows the acaricide steps (a pen's record also the test dip
 goats the day before), an organophosphate or amitraz is cautioned (`ORGANOPHOSPHATE`,
 `NON_PYRETHROID_ACARICIDE`), and its withdrawal comes from the medicine register
 (cypermethrin on the skin from the checked medicines table, the others by their label). The
-check's duty carries a 'Record a treatment' link to the health record.
+check's duty carries a 'Record a treatment' link to the health record. Since medicine-fu-01
+a pen's or batch's acaricide treatment asks the tick question (`tick_check_ask` in
+`backend/app/services/tick_checks.py`): the live adult ticks on `TICK_CHECK_GOATS` goats
+counted before treating (never a late-pregnant or kidding doe, nor a goat given another
+acaricide within `TICK_CHECK_RECENT_TREATMENT_DAYS`), counted again between
+`TICK_RECHECK_FROM_DAYS` and `TICK_RECHECK_TO_DAYS` after it by the vet's recheck duty. A
+fall below `ACARICIDE_MIN_EFFICACY_PERCENT`, from at least `TICK_CHECK_MIN_TICKS_BEFORE`
+ticks and once the counts and the label application are confirmed, records the drug's
+class as failed (`tick_verdict`), gives the pen a duty to be treated again now, and moves
+the farm's tick drug from a pyrethroid to amitraz, then to the drug the vet names
+(`farm_tick_drug`): the cautions (`ACARICIDE_FAILED`, `NON_PYRETHROID_ACARICIDE`) and the
+check's title follow it, and an organophosphate stays cautioned in every state. A
+late-pregnant or kidding pen (`SPOT_TREAT_ONLY_BUCKETS`) is spot-treated and asks no count.
+Deltamethrin and amitraz on the skin hold at least their goat floors (the checked
+withdrawal-floors table). Cypermethrin's goat table value of 3 days on the skin, from a
+spray label, also holds a pour-on whose sheep label says 8 days: this contradiction is kept
+as the register states it and is put to the register's next review.
 
 **Answer.** Decided 2026-12-18: External-parasite checks on 1 Feb and 1 Oct replace the
 182-day spray: treat only infested goats and pen-mates with a pyrethroid in mild weather;
@@ -2120,7 +2205,16 @@ was given. A typed date may raise the hold; an earlier one needs the vet's autho
 (`withdrawal_authority`), and a database check refuses a shorter hold without it on every
 write. A drug banned for food animals (`PROHIBITED_FOOD_ANIMAL_SUBSTANCES`) is refused on
 every record but an exam; one already given is saved only with a
-`PROHIBITED_GIVEN_HOLD_DAYS` hold. Each banned class is refused whole: a nitrofuran,
+`PROHIBITED_GIVEN_HOLD_DAYS` hold. Since medicine-fu-01 that list also holds every drug
+India bans for animal use (`INDIA_ANIMAL_USE_BANS`: the human-reserve antimicrobials and
+antivirals and the banned pain medicines), refused the same way. An antibiotic, a pain and
+fever medicine or a tick fever medicine is saved as prescribed only with the vet's name and
+the prescription's reference, and a reserve antibiotic only with a culture result or the
+vet's written reason (the checked prescriptions table; `prescription_needs` in
+`backend/app/services/medicines.py`); without them it is refused unless it was already
+given, when it is saved as missing its prescription with a duty for the vet. The Bakrid
+caution words an antibiotic, a drench and any other medicine apart
+(`bakrid_medicine_kind`): it advises a shorter hold only for a drench. Each banned class is refused whole: a nitrofuran,
 nitroimidazole or glycopeptide the reference does not list by name is read by its class's
 name stem (nidazol, nifur or nitrofur anywhere in a written word, or a word ending vancin or
 planin). A vaccine holds only by a registered vaccine's label, or

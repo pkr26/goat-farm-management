@@ -9093,6 +9093,219 @@ FUNCTION_ORACLES[("app/api/health.py", "_record_event_mutation")] = tuple(
 )
 
 
+# medicine-fu-01 (pa-22, pa-27): antibiotic stewardship (the AMEG categories,
+# the prescription rule, India's animal-use bans, the dose basis), the goat
+# withdrawal floors, the tick count and its recheck, and the farm's tick drug.
+_MF_REF = "tests/test_medicine_fu_01_reference.py::"
+_MF_FLO = "tests/test_medicine_fu_01_floors.py::"
+_MF_RX = "tests/test_medicine_fu_01_prescriptions.py::"
+_MF_BAN = "tests/test_medicine_fu_01_bans.py::"
+_MF_BAK = "tests/test_medicine_fu_01_bakrid.py::"
+_MF_DOS = "tests/test_medicine_fu_01_doses.py::"
+_MF_FEV = "tests/test_medicine_fu_01_tick_fever.py::"
+_MF_ASK = "tests/test_medicine_fu_01_tick_ask.py::"
+_MF_RCK = "tests/test_medicine_fu_01_tick_recheck.py::"
+_MF_STA = "tests/test_medicine_fu_01_tick_state.py::"
+_MF_VOI = "tests/test_medicine_fu_01_tick_void.py::"
+_MF_TIT = "tests/test_medicine_fu_01_titles.py::"
+_TICK_CHECKS = "app/services/tick_checks.py"
+_MF_REFERENCE_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("importance_of", "row_importance"): (
+        _MF_REF + "test_t01_every_antibiotic_has_its_ameg_category_and_nothing_else_has_one",
+        _MF_REF + "test_t01_row_importance_is_the_most_restrictive_with_the_combination_rule",
+        _MF_RX + "test_t11_a_category_a_combination_needs_a_culture_result",
+    ),
+    ("floor_days",): (
+        _MF_FLO + "test_t03_the_floors_are_their_own_mapping",
+        _MF_FLO + "test_t03_registered_products",
+        _MF_FLO + "test_t03_typed_names",
+        _MF_FLO + "test_t03_no_hold_is_lower_than_before_this_cluster",
+        _MF_RX + "test_t24_typed_gentamicin_is_prescribed_and_held_548_days",
+    ),
+    ("bakrid_medicine_kind",): (
+        _MF_REF + "test_t06_the_bakrid_medicine_kind",
+        _MF_BAK + "test_t10_the_bakrid_caution_names_the_medicine_kind",
+    ),
+    ("tick_efficacy_percent", "tick_verdict"): (
+        _MF_REF + "test_t04_efficacy",
+        _MF_REF + "test_t04_counted_verdicts_in_order",
+        _MF_REF + "test_t04_unclear_reasons",
+        _MF_REF + "test_t04_a_recheck_without_before_counts_never_fails",
+        _MF_RCK + "test_t34_the_verdicts",
+    ),
+    ("acaricide_classes_of", "farm_tick_drug"): (
+        _MF_REF + "test_t05_the_farm_tick_drug",
+        _MF_STA + "test_t36_a_pyrethroid_failure_moves_the_farm_to_amitraz",
+        _MF_STA + "test_t37_both_tick_drugs_failed_and_amitraz_alone_failed",
+    ),
+}
+for _names, _oracles in _MF_REFERENCE_FUNCTIONS.items():
+    for _name in _names:
+        FUNCTION_ORACLES[(_MEDICINE_REFERENCE, _name)] = _oracles
+# The floors raise the existing withdrawal readers' holds.
+for _name in ("product_withdrawal", "unregistered_withdrawal"):
+    FUNCTION_ORACLES[(_MEDICINE_REFERENCE, _name)] = tuple(
+        sorted(
+            set(FUNCTION_ORACLES.get((_MEDICINE_REFERENCE, _name), ()))
+            | {
+                _MF_FLO + "test_t03_registered_products",
+                _MF_FLO + "test_t03_typed_names",
+                _MF_FLO + "test_t03_a_route_mismatched_amitraz_holds_at_least_28",
+                _MF_FLO + "test_t03_no_hold_is_lower_than_before_this_cluster",
+            }
+        )
+    )
+_MF_SERVICE_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("prescription_needs", "prescription_refusal", "_bakrid_lot_reserve_males"): (
+        _MF_RX + "test_t11_enrofloxacin_needs_a_justification",
+        _MF_RX + "test_t12_a_bakrid_lot_male_within_six_weeks_needs_a_culture_result",
+        _MF_RX + "test_t12_a_male_out_of_the_lot_and_a_female_need_only_the_vets_reason",
+        _MF_RX + "test_t13_an_antibiotic_record_needs_the_vet_and_the_prescription",
+        _MF_RX + "test_t14_the_escape_is_refused_when_nothing_lacks_paperwork",
+        _MF_RX + "test_t15_a_banned_drug_already_given_is_missing_unless_prescribed",
+        _MF_RX + "test_t16_a_sellers_dose_is_seller_with_no_ask_or_duty",
+    ),
+    ("add_prescription_review",): (
+        _MF_RX + "test_t14_the_escape_saves_the_dose_and_gives_the_vet_one_review_duty",
+        _MF_RX + "test_t14_a_replay_creates_no_second_duty_and_long_tags_fit",
+        _MF_BAN + "test_t20_diclofenac_already_given_holds_730_days_and_goes_to_the_vet",
+    ),
+    ("acaricide_cautions",): (
+        _MF_STA + "test_t05_organophosphates_are_cautioned_in_every_state",
+        _MF_STA + "test_t05_amitraz_by_state",
+        _MF_STA + "test_t05_one_failed_caution_for_every_failed_drug",
+        _MF_STA + "test_t05_fipronil_by_state",
+    ),
+    ("_imidocarb_same_day",): (
+        _MF_FEV + "test_t22_imidocarb_on_a_levamisole_day_in_either_order",
+        _MF_FEV + "test_t22_imidocarb_with_an_organophosphate_in_one_row",
+        _MF_FEV + "test_t22_two_days_apart_is_no_caution_but_a_course_day_is",
+    ),
+    ("doses_from_lines",): (
+        _MF_DOS + "test_t19_a_levamisole_record_stores_the_weight_and_mg_per_kg_used",
+        _MF_DOS + "test_t19_band_dilution_and_no_strength",
+        _MF_DOS + "test_t19_lines_without_a_dose_store_nothing",
+    ),
+}
+for _names, _oracles in _MF_SERVICE_FUNCTIONS.items():
+    for _name in _names:
+        FUNCTION_ORACLES[(_MEDICINE_SERVICE, _name)] = _oracles
+_MF_TICK_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("tick_check_ask", "_recent_acaricide_animals", "validate_tick_check"): (
+        _MF_ASK + "test_t30_a_pen_or_batch_acaricide_treatment_asks_the_tick_question",
+        _MF_ASK + "test_t30_no_question_off_a_pens_tick_treatment",
+        _MF_ASK + "test_t31_the_write_refuses_a_missing_or_wrong_tick_answer",
+        _MF_ASK + "test_t31_late_pregnant_and_recently_treated_goats_are_never_counted",
+        _MF_ASK + "test_t31_a_pen_of_three_counts_its_three",
+        _MF_ASK + "test_t33_a_second_set_of_the_same_pen_is_not_asked_again",
+        _MF_ASK + "test_t33_an_answer_sent_when_not_asked",
+    ),
+    ("create_tick_check", "fit_tags", "_pen_label"): (
+        _MF_ASK + "test_t32_a_counted_save_creates_the_check_its_goats_and_the_recheck_duty",
+        _MF_ASK + "test_t32_other_answers_and_long_tags",
+    ),
+    ("record_tick_recheck", "_judge", "_departed", "_retreated", "pickable_goats"): (
+        _MF_RCK + "test_t34_the_window_and_the_page_states",
+        _MF_RCK + "test_t34_access_follows_the_duty",
+        _MF_RCK + "test_t34_departed_uncounted_and_retreated_goats",
+        _MF_RCK + "test_t34_every_goat_gone_and_a_retreatment",
+        _MF_RCK + "test_t34_the_verdicts",
+        _MF_RCK + "test_t34_a_recheck_counted_only_after_never_fails",
+    ),
+    ("_failure_follow_ups", "_amitraz_on_list"): (
+        _MF_RCK + "test_t35_a_failure_re_treats_the_pen_and_the_owner_buys_amitraz",
+        _MF_RCK + "test_t35_no_buy_duty_with_amitraz_on_the_list_and_none_for_worked",
+    ),
+    ("farm_tick_failures", "tick_drug_of", "farm_tick_drug_for"): (
+        _MF_STA + "test_t36_a_pyrethroid_failure_moves_the_farm_to_amitraz",
+        _MF_STA + "test_t37_both_tick_drugs_failed_and_amitraz_alone_failed",
+        _MF_STA + "test_t38_a_failure_is_sticky_and_class_wide",
+    ),
+    ("void_tick_recheck",): (
+        _MF_VOI + "test_t39_the_owner_voids_a_failed_recheck",
+        _MF_VOI + "test_t39_a_replacement_is_judged_at_once",
+        _MF_VOI + "test_t39_who_may_void_and_what",
+    ),
+    ("plan_entry_tick_checks", "void_entry_tick_checks"): (
+        _MF_VOI + "test_t40_a_void_entry_voids_its_pending_check",
+        _MF_VOI + "test_t40_voiding_the_only_failure_reverts_the_drug_and_the_title",
+        _MF_VOI + "test_t40_an_unmarked_row_leaves_the_check_and_a_marked_row_voids_it",
+    ),
+    ("recheck_window", "check_tasks", "check_goat_rows", "check_audit"): (
+        _MF_RCK + "test_t34_the_window_and_the_page_states",
+        _MF_RCK + "test_t42_the_list_and_detail",
+    ),
+}
+for _names, _oracles in _MF_TICK_FUNCTIONS.items():
+    for _name in _names:
+        FUNCTION_ORACLES[(_TICK_CHECKS, _name)] = _oracles
+# medicine-fu-01 repair: a batch's tick duties carry no batch link, and a
+# failure after the release re-treats the pens its goats are in. Merged per
+# function (create_tick_check shares its tuple with fit_tags and _pen_label,
+# _failure_follow_ups with _amitraz_on_list: those keep theirs).
+_MF_BATCH = "tests/test_medicine_fu_01_batch_protocol.py::"
+_MF_IND = "tests/test_medicine_fu_01_independent.py::"
+_MF_LINK = "tests/test_task_batch_link_writers.py::"
+for _name, _extra in {
+    "create_tick_check": (
+        _MF_BATCH + "test_rb01_batch_tick_duties_name_the_batch_and_leave_the_protocol_alone",
+        _MF_BATCH + "test_rb02_every_answer_leaves_exactly_the_schedule_linked",
+        _MF_BATCH + "test_rb11_no_extra_batch_rows_after_every_tick_path",
+        _MF_IND
+        + "test_a_pending_batch_tick_recheck_neither_holds_the_release_nor_strands_the_duty",
+    ),
+    "_failure_follow_ups": (
+        _MF_BATCH + "test_rb01_batch_tick_duties_name_the_batch_and_leave_the_protocol_alone",
+        _MF_BATCH + "test_rb06_a_batch_retreat_is_skipped_by_the_manager_the_owner_and_the_tablet",
+        _MF_BATCH + "test_rb07_a_record_void_after_a_batch_failure_frees_the_release",
+        _MF_BATCH + "test_rb12_a_failure_after_the_release_re_treats_the_pens_the_goats_are_in",
+        _MF_IND + "test_a_voided_batch_recheck_leaves_no_retreat_duty_that_blocks_the_release",
+    ),
+    "_retreat_places": (
+        _MF_BATCH + "test_rb12_a_failure_after_the_release_re_treats_the_pens_the_goats_are_in",
+        _MF_BATCH + "test_rb12_a_late_pregnant_or_kidding_pen_is_never_re_treated_whole",
+        _MF_BATCH
+        + "test_rb12_a_goat_taken_out_before_the_verdict_gets_its_pen_and_the_batch_its_own",
+        _MF_IND + "test_a_batch_failure_counts_for_the_farm_and_its_retreat_names_the_batch",
+        _MF_RCK + "test_t35_a_failure_re_treats_the_pen_and_the_owner_buys_amitraz",
+    ),
+}.items():
+    FUNCTION_ORACLES[(_TICK_CHECKS, _name)] = tuple(
+        sorted(set(FUNCTION_ORACLES.get((_TICK_CHECKS, _name), ())) | set(_extra))
+    )
+FUNCTION_ORACLES[("app/services/_common.py", "_add_protocol_task")] = (
+    _MF_LINK + "test_rb08_only_the_protocol_writer_links_a_duty_to_its_batch",
+    _MF_LINK + "test_rb09_the_protocol_keys_are_every_schedules_keys_and_the_frontends",
+    _MF_BATCH + "test_rb11_no_extra_batch_rows_after_every_tick_path",
+    _MF_LINK + "test_rb10_every_batch_link_writer_is_the_protocol_writer_or_a_declared_copy",
+    "tests/test_mutation38_quarantine_overflow.py::"
+    "test_extra_legacy_batch_duty_refuses_quarantine_history_override",
+)
+FUNCTION_ORACLES[("app/services/purchases.py", "schedule_quarantine_tasks")] = (
+    _MF_LINK + "test_rb08_only_the_protocol_writer_links_a_duty_to_its_batch",
+    "tests/test_frontend_04_independent.py::"
+    "test_the_batch_dialog_schedule_names_its_batch_in_title_args",
+)
+for _name in ("QUARANTINE_PROTOCOL_TITLE_KEYS", "QUARANTINE_CONDITIONAL_TITLE_KEYS"):
+    ASSIGNMENT_ORACLES[("app/models/helpers.py", _name)] = (
+        _MF_LINK + "test_rb08_only_the_protocol_writer_links_a_duty_to_its_batch",
+        _MF_LINK + "test_rb09_the_protocol_keys_are_every_schedules_keys_and_the_frontends",
+    )
+for _name in ("ectoparasite_check_title", "ectoparasite_check_display"):
+    FUNCTION_ORACLES[("app/services/cadence.py", _name)] = (
+        _MF_TIT + "test_t41_the_base_title_is_unchanged_and_every_variant_fits",
+        _MF_TIT + "test_t41_the_cadence_issues_the_states_variant",
+        _MF_TIT + "test_t41_a_pending_check_shows_the_current_variant_and_a_done_one_as_stored",
+    )
+FUNCTION_ORACLES[("app/api/_shared.py", "task_treatment_record_url")] = (
+    *FUNCTION_ORACLES[("app/api/_shared.py", "task_treatment_record_url")],
+    _MF_TIT + "test_t52_the_check_the_retreat_and_a_manual_spraying_keep_record_a_treatment",
+)
+FUNCTION_ORACLES[("app/services/health_void.py", "_close_moot_prescription_reviews")] = (
+    _MF_VOI + "test_t40_voiding_the_last_missing_row_closes_the_review",
+)
+
+
 def select_staged_contracts(file: str, tree: ast.Module, line: int) -> list[str]:
     selected: set[str] = set()
     for node in ast.walk(tree):

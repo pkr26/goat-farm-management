@@ -97,6 +97,7 @@ from ..utils import today
 from ._shared import (
     TASK_LOADS,
     assignee_label,
+    display_tick_drug,
     release_displays,
     task_out,
     task_requires_form,
@@ -678,10 +679,13 @@ async def list_tasks(
     # animals-fu-01: the pending release duties on these pages name their
     # pens and exceptions from one batched read of their batches.
     releases = await release_displays(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
+    # medicine-fu-01: a PENDING external-parasite check names the farm's
+    # current tick drug (read once, only when one is on these pages).
+    tick_drug = await display_tick_drug(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
     return TaskTabsOut(
-        today=[task_out(t, releases.get(t.id)) for t in today_rows],
-        overdue=[task_out(t, releases.get(t.id)) for t in overdue_rows],
-        upcoming=[task_out(t, releases.get(t.id)) for t in upcoming_rows],
+        today=[task_out(t, releases.get(t.id), tick_drug) for t in today_rows],
+        overdue=[task_out(t, releases.get(t.id), tick_drug) for t in overdue_rows],
+        upcoming=[task_out(t, releases.get(t.id), tick_drug) for t in upcoming_rows],
         awaiting=[task_out(t) for t in awaiting],
         completed=[task_out(t) for t in completed],
         today_total=today_total,
@@ -1131,7 +1135,8 @@ async def skip(
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.recur_days is not None and task.due_date > today(farm.timezone):
             raise lifecycle_conflict(detail="This duty is not due yet")
-        # Every batch-linked generated row is an auditable quarantine gate.
+        # Every batch-linked generated row is an auditable quarantine gate
+        # (only services._common._add_protocol_task links a duty to its batch).
         # The final release accepts only DONE/VERIFIED prerequisites (or the
         # system's own closures) and the only reopening is the owner's
         # correction of an untouched protocol, so allowing a skip here would
@@ -1373,7 +1378,7 @@ async def reject(
         if not task.auto_generated:
             await _guard_manual_task_capacity_locked(db, farm)
         await reject_task(db, task, user, payload.note)
-        return task_out(task)
+        return task_out(task, None, await display_tick_drug(db, farm, [task]))
 
     return await execute_idempotent(
         db,

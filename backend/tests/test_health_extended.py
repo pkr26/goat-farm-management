@@ -3229,6 +3229,10 @@ async def test_health_event_with_cost_creates_expense_transaction(
         type="TREATMENT",
         product_name="Meloxicam",
         cost=150.0,
+        # medicine-fu-01 (pa-22): a pain and fever medicine needs the vet's
+        # prescription.
+        vet_name="Dr Rao",
+        prescription_ref="Rx 1",
     )
     fin = (await client.get("/api/finance", headers=headers)).json()
     vet_txns = [t for t in fin["transactions"] if t["category"] == "VET" and t["amount"] == 150.0]
@@ -3672,6 +3676,9 @@ async def test_treatment_follow_up_date_is_recordable(client: httpx.AsyncClient)
         next_due_date=iso(today() + timedelta(days=14)),
         schedule_template_name="Recheck course",
         next_due_authority="Dr. Rao",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 1",
     )
     assert events[0]["next_due_date"] == iso(today() + timedelta(days=14))
     assert events[0]["schedule_template_name"] == "Recheck course"

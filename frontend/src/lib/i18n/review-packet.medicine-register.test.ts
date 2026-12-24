@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import en, { type MessageKey } from "./en";
 import {
+  MEDICINE_FU_01_NEW_KEYS,
   NATIVE_REVIEW_EXTRA_KEYS,
   NATIVE_REVIEW_FLAGS,
   NATIVE_REVIEW_REFUSAL_KEYS,
@@ -75,8 +76,11 @@ const REFUSALS: readonly MessageKey[] = [
   // repair (round 5): a strength typed for a bolus, tablet or powder.
   "serverErrors.solidStrength",
 ];
+// medicine-fu-01 added keys to these families; review-packet.medicine-fu-01.test.ts
+// holds them to their own rows and flags.
+const LATER = new Set<string>(MEDICINE_FU_01_NEW_KEYS);
 const OWN: readonly MessageKey[] = [
-  ...CATALOG.filter((key) => FAMILIES.some((family) => key.startsWith(family))),
+  ...CATALOG.filter((key) => FAMILIES.some((family) => key.startsWith(family)) && !LATER.has(key)),
   ...SINGLES,
 ];
 

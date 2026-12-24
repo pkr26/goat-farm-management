@@ -32,6 +32,7 @@
 import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import type { MessageKey } from "@/lib/i18n/en";
 import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
 import { substanceLabel, substanceList } from "@/lib/medicines";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
@@ -99,6 +100,23 @@ function listParam(
   const value = params?.[name];
   return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
 }
+
+/** medicine-fu-01: a finite number parameter (a percentage or a count), or null. */
+function numberParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** medicine-fu-01: each TICK_CHECK_GOATS problem's sentence. */
+const TICK_CHECK_GOATS_KEYS: Readonly<Record<string, MessageKey>> = {
+  NOT_ON_RECORD: "serverErrors.tickCheckGoats.NOT_ON_RECORD",
+  LATE_PREGNANT: "serverErrors.tickCheckGoats.LATE_PREGNANT",
+  RECENTLY_TREATED: "serverErrors.tickCheckGoats.RECENTLY_TREATED",
+  TOO_FEW: "serverErrors.tickCheckGoats.TOO_FEW",
+  NOT_MARKED: "serverErrors.tickCheckGoats.NOT_MARKED",
+  MISSING: "serverErrors.tickCheckGoats.MISSING",
+  DEPARTED: "serverErrors.tickCheckGoats.DEPARTED",
+};
 
 /** The catalog sentence for a refusal's reason (frontend-02), or null when
  *  the reason is unknown or its parameters cannot fill the sentence: the
@@ -223,6 +241,60 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
         substance: substanceLabel(t, substance),
         typed,
         stated: stated.map((written, index) => `${written} (${mgPerMl[index]} mg/ml)`).join("; "),
+      });
+    }
+    // medicine-fu-01 (pa-22): the record's paperwork. Each list names the
+    // drugs short of one fact: the prescription (vet and reference), a reserve
+    // antibiotic's justification, or a culture result where only one will do.
+    case "PRESCRIPTION_REQUIRED": {
+      const prescriptionFor = listParam(params, "prescription_for");
+      const justificationFor = listParam(params, "justification_for");
+      const cultureFor = listParam(params, "culture_for");
+      if (prescriptionFor === null || justificationFor === null || cultureFor === null) return null;
+      const sentences = [
+        prescriptionFor.length > 0
+          ? t("serverErrors.prescriptionRequired", { drugs: substanceList(t, prescriptionFor) })
+          : null,
+        justificationFor.length > 0
+          ? t("serverErrors.justificationRequired", { drugs: substanceList(t, justificationFor) })
+          : null,
+        cultureFor.length > 0 ? t("serverErrors.cultureRequired", { drugs: substanceList(t, cultureFor) }) : null,
+      ].filter((sentence): sentence is string => sentence !== null);
+      return sentences.length > 0 ? sentences.join(" ") : null;
+    }
+    // medicine-fu-01 (pa-27 part 2): a pen's acaricide treatment with the
+    // tick question unanswered.
+    case "TICK_CHECK_REQUIRED": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.tickCheckRequired", { drugs: substanceList(t, substances) });
+    }
+    // medicine-fu-01: counted goats the record or the recheck may not count.
+    case "TICK_CHECK_GOATS": {
+      const problem = textParam(params, "problem");
+      const tags = listParam(params, "tags");
+      if (problem === null || tags === null) return null;
+      const key = TICK_CHECK_GOATS_KEYS[problem];
+      if (key === undefined) return null;
+      return t(key, { tags: tags.filter((tag) => tag.length > 0).join(", ") || "—" });
+    }
+    // medicine-fu-01: a recount dated outside the recheck window.
+    case "TICK_RECHECK_WINDOW": {
+      const from = dateParam(params, "from");
+      const to = dateParam(params, "to");
+      return from === null || to === null ? null : t("serverErrors.tickRecheckWindow", { from, to });
+    }
+    // medicine-fu-01: counts that would record a failure, before they are
+    // confirmed (the recheck page opens its confirmation for this one).
+    case "TICK_FAILURE_CONFIRM": {
+      const efficacy = numberParam(params, "efficacy_percent");
+      const before = numberParam(params, "ticks_before");
+      const after = numberParam(params, "ticks_after");
+      if (efficacy === null || before === null || after === null) return null;
+      return t("serverErrors.tickFailureConfirm", {
+        efficacy: String(Number(efficacy.toFixed(1))),
+        before,
+        after,
       });
     }
     // medicine-register: each group's codes joined with ",".

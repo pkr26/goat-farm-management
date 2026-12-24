@@ -385,6 +385,9 @@ async def test_a_short_follow_up_on_a_treatment_is_not_checked(
             "next_due_date": "2026-11-23",
             "schedule_template_name": "Vet treatment plan",
             "next_due_authority": VET,
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
     )
     assert resp.status_code == 201, resp.text

@@ -5,11 +5,13 @@
  * OpenAPI spec version: 2.0.0
  */
 import type { HealthEventInBucket } from './healthEventInBucket';
+import type { HealthEventInReserveJustificationKind } from './healthEventInReserveJustificationKind';
 import type { HealthEventInRoute } from './healthEventInRoute';
 import type { HealthEventInScope } from './healthEventInScope';
 import type { HealthEventInType } from './healthEventInType';
 import type { MedicineCautionAckIn } from './medicineCautionAckIn';
 import type { OmittedProductIn } from './omittedProductIn';
+import type { TickCheckIn } from './tickCheckIn';
 
 export interface HealthEventIn {
   scope?: HealthEventInScope;
@@ -56,5 +58,10 @@ export interface HealthEventIn {
   dosed_on?: string | null;
   no_medicine_given?: boolean;
   omitted_products?: OmittedProductIn[] | null;
-  alternatives_given?: ('fenbendazole' | 'albendazole' | 'triclabendazole' | 'levamisole' | 'tetramisole' | 'ivermectin' | 'moxidectin' | 'doramectin' | 'eprinomectin' | 'abamectin' | 'closantel' | 'rafoxanide' | 'oxyclozanide' | 'niclosamide' | 'toltrazuril' | 'amprolium' | 'cypermethrin' | 'deltamethrin' | 'flumethrin' | 'amitraz' | 'chlorpyrifos' | 'coumaphos' | 'diazinon' | 'dichlorvos' | 'malathion' | 'phoxim' | 'trichlorfon' | 'fenthion' | 'propetamphos' | 'ethion' | 'oxytetracycline' | 'tylosin' | 'enrofloxacin' | 'ceftiofur' | 'penicillin' | 'meloxicam' | 'flunixin')[] | null;
+  alternatives_given?: ('fenbendazole' | 'albendazole' | 'triclabendazole' | 'levamisole' | 'tetramisole' | 'ivermectin' | 'moxidectin' | 'doramectin' | 'eprinomectin' | 'abamectin' | 'closantel' | 'rafoxanide' | 'oxyclozanide' | 'niclosamide' | 'toltrazuril' | 'amprolium' | 'cypermethrin' | 'deltamethrin' | 'flumethrin' | 'fenvalerate' | 'permethrin' | 'amitraz' | 'fipronil' | 'chlorpyrifos' | 'coumaphos' | 'diazinon' | 'dichlorvos' | 'malathion' | 'phoxim' | 'trichlorfon' | 'fenthion' | 'propetamphos' | 'ethion' | 'oxytetracycline' | 'tylosin' | 'enrofloxacin' | 'ceftiofur' | 'penicillin' | 'amoxicillin' | 'ampicillin' | 'cloxacillin' | 'doxycycline' | 'chlortetracycline' | 'tetracycline' | 'florfenicol' | 'lincomycin' | 'tilmicosin' | 'tulathromycin' | 'aminoglycoside' | 'sulphonamide' | 'quinolone' | 'cephalosporin' | 'cefalexin' | 'clavulanate' | 'sulbactam' | 'tazobactam' | 'meloxicam' | 'flunixin' | 'buparvaquone' | 'diminazene' | 'imidocarb')[] | null;
+  prescription_ref?: string | null;
+  reserve_justification_kind?: HealthEventInReserveJustificationKind;
+  reserve_justification?: string | null;
+  prescription_missing?: boolean;
+  tick_check?: TickCheckIn | null;
 }

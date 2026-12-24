@@ -172,6 +172,28 @@ QUARANTINE_PROTOCOL = [
     (offset, category, title) for offset, category, _title_key, title in _QUARANTINE_PROTOCOL
 ]
 
+# Protocol steps a later protocol creates only on a result (quarantine-v2's
+# re-drench, its counts, the fluke doses). Empty until quarantine-v2 enrols
+# them; they are protocol steps, so they carry the batch link too.
+QUARANTINE_CONDITIONAL_TITLE_KEYS: frozenset[str] = frozenset()
+
+# The title keys of a purchase batch's quarantine protocol (medicine-fu-01
+# repair): the only generated duties services._common._add_protocol_task
+# links to their batch (Task.purchase_batch_id), the link the day-45 release,
+# the occupied-batch skip guard, batch_protocol_state and the protocol
+# closure read as "a step of this protocol". Legacy rows written before
+# title keys (b7c1d5e9f3a2) also carry the link with no key: they are
+# protocol steps too. A duty that is about a batch but not a step of its
+# protocol names the batch in its title_args instead (hfu-02's catch-up
+# round, medicine-fu-01's tick recheck and re-treat). Every version's table
+# and every conditional step belongs here, and in the frontend's
+# BATCH_DUTY_KEYS (tests/test_task_batch_link_writers.py, RB09, ties them).
+QUARANTINE_PROTOCOL_TITLE_KEYS: frozenset[str] = (
+    frozenset({title_key for _offset, _category, title_key, _title in _QUARANTINE_PROTOCOL})
+    | {QUARANTINE_RELEASE_MALES_TITLE_KEY}
+    | QUARANTINE_CONDITIONAL_TITLE_KEYS
+)
+
 # The release duty's text before its pens (animals-01-fu). The pens follow
 # from quarantine_release_phrase; a legacy title keeps whatever prefix it has.
 _RELEASE_STEP = "Day 45: 10% zinc sulfate footbath → "

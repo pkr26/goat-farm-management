@@ -53,6 +53,7 @@ import {
   type PermissionCheck,
 } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
+import { treatmentHintKey } from "@/lib/task-treatment";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { safeAppPath } from "@/lib/utils";
 
@@ -296,7 +297,7 @@ export function RowActions({
                 {t("tasks.recordTreatment")}
               </Link>
               <span className="text-xs text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
-                {t("tasks.recordTreatmentHint")}
+                {t(treatmentHintKey(task))}
               </span>
             </>
           ) : null}

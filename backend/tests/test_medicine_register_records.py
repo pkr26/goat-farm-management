@@ -48,7 +48,15 @@ async def test_t10_a_registered_label_fills_the_hold_and_links_the_product(
     )
     d = days_ago(3)
     resp = await record(
-        client, owner, animal_id=goat["id"], type="TREATMENT", date=d, product_ids=[oxy["id"]]
+        client,
+        owner,
+        animal_id=goat["id"],
+        type="TREATMENT",
+        date=d,
+        product_ids=[oxy["id"]],
+        # medicine-fu-01: an antibiotic names the vet and the prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="RX-1",
     )
     (event,) = resp.json()
     assert event["withdrawal_until"] == (d + timedelta(days=28)).isoformat()
@@ -56,8 +64,21 @@ async def test_t10_a_registered_label_fills_the_hold_and_links_the_product(
     assert event["withdrawal_rule"] == "LABEL"
     assert event["product_name"] == "Oxytetracycline LA 20%"
     assert event["substances"] == ["oxytetracycline"]
+    # medicine-fu-01: a link carries its dose basis (none for an injection).
     assert event["products"] == [
-        {"product_id": oxy["id"], "name": "Oxytetracycline LA 20%", "position": 1, "given": True}
+        {
+            "product_id": oxy["id"],
+            "name": "Oxytetracycline LA 20%",
+            "position": 1,
+            "given": True,
+            "dose_weight_kg": None,
+            "dose_weight_on": None,
+            "dose_band_kg": None,
+            "dose_mg_per_kg": None,
+            "dose_mg": None,
+            "dose_ml": None,
+            "dose_dilute": None,
+        }
     ]
     listed = (await client.get("/api/health/events", headers=owner)).json()["events"][0]
     assert listed["products"] == event["products"]

@@ -100,6 +100,9 @@ async def treatment(
             # medicine-register (CAL-BAKRID): these holds are typed shorter
             # than the goat table's 28 days, so they carry the vet's authority.
             "withdrawal_authority": "Dr. Rao, Rx 12",
+            # medicine-fu-01 (pa-22): the antibiotic's or NSAID's prescription.
+            "vet_name": "Dr. Rao",
+            "prescription_ref": "Rx 12",
         },
     )
     return json_int(event["id"])

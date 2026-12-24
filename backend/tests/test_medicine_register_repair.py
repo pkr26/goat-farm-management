@@ -113,6 +113,11 @@ async def pen_record(
     )
 
 
+# medicine-fu-01: a record giving an antibiotic names the prescribing vet and
+# the prescription; the records below that give one say so explicitly.
+RX: dict[str, Any] = {"vet_name": "Dr. Rao", "prescription_ref": "RX-1"}
+
+
 def omit(*pairs: tuple[int, int]) -> list[dict[str, int]]:
     return [{"animal_id": animal_id, "product_id": product_id} for animal_id, product_id in pairs]
 
@@ -404,6 +409,7 @@ async def test_m_b04_a_disease_target_never_refuses_a_legal_treatment(
             product_name="Oxytetracycline LA",
             route="IM",
             disease_target=target,
+            **RX,
         )
     ).json()
     assert event["substances"] == ["oxytetracycline"]
@@ -574,7 +580,8 @@ async def test_m_b15_every_kid_on_the_drench_keeps_a_coccidiosis_medicine(
             for n in range(8)
         ]
     )
-    drench: dict[str, Any] = {"type": "TREATMENT", "schedule_template_name": DRENCH}
+    # medicine-fu-01: the oxytetracycline sets name the vet and the prescription.
+    drench: dict[str, Any] = {"type": "TREATMENT", "schedule_template_name": DRENCH, **RX}
     # 1. Kid A left out of the only coccidiostat.
     one = await pen_record(
         client,
@@ -658,7 +665,8 @@ async def test_m_b16_every_goat_of_a_deworming_keeps_a_dewormer(
     tonic_x = await register_product(client, owner, "Tonic X")
     tonic_y = await register_product(client, owner, "Tonic Y")
     goats = sorted([(await make_goat(client, owner, f"RP-16-{n}"))["id"] for n in range(12)])
-    deworm: dict[str, Any] = {"type": "DEWORMING"}
+    # medicine-fu-01: the oxytetracycline sets name the vet and the prescription.
+    deworm: dict[str, Any] = {"type": "DEWORMING", **RX}
     cases: list[tuple[list[int], list[int], list[dict[str, int]], int, str | None]] = [
         (goats[0:2], [fen["id"], oxy["id"]], omit((goats[0], fen["id"])), 422, "omission"),
         (goats[0:2], [fen["id"], oxy["id"]], omit((goats[0], oxy["id"])), 201, None),
@@ -722,6 +730,7 @@ async def test_m_b17_omissions_outside_a_programme_and_the_coccidiosis_floor(
             disease_target="Coccidiosis",
             product_ids=[toltranil["id"], oxy["id"]],
             omitted_products=omit((kids[1], toltranil["id"])),
+            **RX,
         )
     )
     assert rows[kids[1]]["substances"] == ["oxytetracycline"]
@@ -912,6 +921,7 @@ async def test_m_b33_no_medicine_is_never_a_treatment_programmes_dose(
             type="TREATMENT",
             schedule_template_name="Fluke treatment",
             product_ids=[oxy["id"]],
+            **RX,
         )
     ).json()
     assert linked["withdrawal_until"] == plus(today(), 28)
@@ -928,6 +938,7 @@ async def test_m_b33_no_medicine_is_never_a_treatment_programmes_dose(
         schedule_template_name="Fluke treatment",
         product_ids=[oxy["id"], fen["id"]],
         omitted_products=omit((goats[1], oxy["id"])),
+        **RX,
     )
     # (3) The same three records on the anti-coccidial drench.
     refused = await record(
@@ -1022,6 +1033,7 @@ async def test_m_b38_other_schedule_names_stay_free_text(client: httpx.AsyncClie
                 type="TREATMENT",
                 schedule_template_name=name,
                 product_name="Oxytetracycline",
+                **RX,
             )
         ).json()
         assert event["schedule_template_name"] == name
@@ -1317,6 +1329,9 @@ async def test_m_b27_a_goat_left_out_of_the_organophosphate_carries_no_mark(
             product_ids=[op["id"], pyrethroid["id"]],
             omitted_products=omit((goats[0], op["id"])),
             medicine_cautions_acknowledged=[{"kind": "ORGANOPHOSPHATE", "animal_id": None}],
+            # medicine-fu-01: a pen's acaricide treatment answers the tick
+            # question (lice or mange here: NO_TICKS).
+            tick_check={"answer": "NO_TICKS"},
         )
     )
     assert rows[goats[0]]["medicine_cautions"] == []
@@ -1348,7 +1363,9 @@ async def test_m_b34_the_programme_rule_on_free_text_the_target_and_archived_nam
         ("Liver tonic", "Fenbendazole + Oxytetracycline", "Oxytetracycline + Nilzan")
     ):
         other = await make_goat(client, owner, f"RP-34-{n}")
-        await record(client, owner, animal_id=other["id"], type="DEWORMING", product_name=name)
+        await record(
+            client, owner, animal_id=other["id"], type="DEWORMING", product_name=name, **RX
+        )
     alternatives = "Fenbendazole or Oxytetracycline"
     refused = await record(
         client,
@@ -1435,6 +1452,7 @@ async def test_m_b37_a_sellers_card_naming_a_non_dewormer(client: httpx.AsyncCli
             date=purchase,
             product_name="Oxytetracycline LA",
             notes="Seller's card",
+            **RX,
         )
     ).json()
     assert treatment["withdrawal_until"] == plus(purchase, 28)
@@ -1943,6 +1961,7 @@ async def test_a_deworming_naming_an_antibiotic_and_its_dose_is_refused(
         animal_id=goats[2],
         type="DEWORMING",
         product_name="Oxytetracycline + నులిపురుగుల మందు",
+        **RX,
     )
 
 

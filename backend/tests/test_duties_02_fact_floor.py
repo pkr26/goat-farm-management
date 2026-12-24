@@ -129,6 +129,9 @@ async def _batch_record(
             "product_name": "Oxytetracycline LA",
             "disease_target": "Pinkeye",
             "date": on.isoformat(),
+            # medicine-fu-01 (pa-22): an antibiotic needs the vet's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=headers,
     )

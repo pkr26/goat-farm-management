@@ -92,6 +92,7 @@ import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import en, { type MessageKey } from "@/lib/i18n/en";
 import { translate, type Language } from "@/lib/i18n";
+import { substanceList } from "@/lib/medicines";
 
 /** The wire shape the backend contract adds to TaskOut. Optional throughout:
  * older payloads may omit these fields. */
@@ -401,11 +402,91 @@ function localizedArg(
   return String(value);
 }
 
+/** medicine-fu-01: the farm's next tick drug a re-treat duty names. */
+const TICK_NEXT_KEYS: Readonly<Record<string, MessageKey>> = {
+  PYRETHROID: "taskGen.tick_next.PYRETHROID",
+  AMITRAZ: "taskGen.tick_next.AMITRAZ",
+  VET: "taskGen.tick_next.VET",
+};
+
+/** medicine-fu-01: the external-parasite check's title in the farm's tick
+ *  state (title_args.acaricide; absent: the pyrethroid base title). */
+const ECTOPARASITE_VARIANTS: Readonly<Record<string, string>> = {
+  AMITRAZ: "ectoparasite_check_round_amitraz",
+  VET: "ectoparasite_check_round_vet",
+};
+
+/** medicine-fu-01: the tick and prescription duties' args the generic
+ *  interpolation would print raw (lists of tags or drug codes, the pen or
+ *  batch, the next drug), localized; undefined when a value has an
+ *  unexpected shape (the payload's own title then renders). */
+function medicineDutyArgs(
+  titleKey: string,
+  titleArgs: Record<string, unknown>,
+  language: Language,
+): Record<string, string> | undefined {
+  const tr = (key: MessageKey, params?: Record<string, string | number>) => translate(language, key, params);
+  const strings = (value: unknown): string[] | undefined =>
+    Array.isArray(value) && value.every((item) => typeof item === "string") ? (value as string[]) : undefined;
+  const out: Record<string, string> = {};
+  if ("tags" in titleArgs) {
+    const tags = strings(titleArgs.tags);
+    if (tags === undefined) return undefined;
+    const more = typeof titleArgs.more === "number" && titleArgs.more > 0 ? ` +${titleArgs.more}` : "";
+    out.tags = `${tags.filter((tag) => tag !== "").join(", ")}${more}`;
+  }
+  for (const name of ["failed", "drugs"] as const) {
+    if (!(name in titleArgs)) continue;
+    const codes = strings(titleArgs[name]);
+    if (codes === undefined) return undefined;
+    out[name] = substanceList(tr, codes);
+  }
+  if (titleKey === "tick_recheck" || titleKey === "tick_recheck_uncounted" || titleKey === "tick_retreat") {
+    const batch = batchIdText(titleArgs.batch);
+    const bucket = titleArgs.bucket;
+    if (batch !== undefined) out.pen = tr("tickCheck.batch", { id: batch });
+    else if (typeof bucket === "string" && bucket.trim() !== "") out.pen = enumLabel("bucket", bucket.trim(), language);
+    else return undefined;
+  }
+  if (titleKey === "tick_retreat") {
+    const next = typeof titleArgs.next === "string" ? TICK_NEXT_KEYS[titleArgs.next] : undefined;
+    if (next === undefined) return undefined;
+    out.next = tr(next);
+  }
+  return out;
+}
+
+const MEDICINE_DUTY_KEYS: ReadonlySet<string> = new Set([
+  "tick_recheck",
+  "tick_recheck_uncounted",
+  "tick_retreat",
+  "buy_tick_drug",
+  "prescription_review",
+]);
+
 export function resolveTaskTitle(task: TaskTitleSource, language: Language): string {
   let key = task.title_key ? `${TASKGEN_PREFIX}${task.title_key}` : null;
   // Unknown keys (a backend ahead of this catalog) render the payload's own
   // title — the fallback chain is te → en → never the raw key.
   if (!key || !(key in en)) return task.title;
+  // medicine-fu-01: the external-parasite check names the farm's tick drug;
+  // an acaricide this catalog does not know renders the payload's title.
+  if (task.title_key === "ectoparasite_check_round") {
+    const acaricide = task.title_args?.acaricide;
+    if (acaricide !== undefined && acaricide !== null) {
+      const variant = typeof acaricide === "string" ? ECTOPARASITE_VARIANTS[acaricide] : undefined;
+      if (variant === undefined) return task.title;
+      key = `${TASKGEN_PREFIX}${variant}`;
+    }
+  }
+  let medicineArgs: Record<string, string> | undefined;
+  if (task.title_key && MEDICINE_DUTY_KEYS.has(task.title_key)) {
+    medicineArgs = medicineDutyArgs(task.title_key, task.title_args ?? {}, language);
+    if (medicineArgs === undefined) return task.title;
+    if (task.title_key === "tick_recheck" && task.title_args?.counted === false) {
+      key = `${TASKGEN_PREFIX}tick_recheck_uncounted`;
+    }
+  }
   try {
     if (task.title_key === "kidding_watch" && Number(task.title_args?.days_before) === 0) {
       key = `${TASKGEN_PREFIX}kidding_watch_due`;
@@ -434,6 +515,7 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       }
       args[name] = localizedArg(name, value, language);
     }
+    if (medicineArgs !== undefined) Object.assign(args, medicineArgs);
     // animals-01-fu: a release names the pens its goats go to by sex
     // (animals-fu-01: or the one pen a batch nobody leaves by sex goes to).
     // A payload's own `bucket` (an older shape) still wins.

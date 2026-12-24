@@ -24,6 +24,7 @@ from .common import (
     StrictInt,
 )
 from .summaries import AnimalIdentityOut
+from .tick_checks import TickCheckIn, TickDrugStr
 
 # Mirrors models.HealthEventType (v1 coerced anything else to TREATMENT;
 # the JSON API rejects unknown types with 422 instead).
@@ -97,12 +98,24 @@ class MovementRestrictionClearIn(StrictInputModel):
 
 
 class HealthEventProductOut(BaseModel):
-    """A registered product linked to a record (medicine-register)."""
+    """A registered product linked to a record (medicine-register), and
+    (medicine-fu-01) the dose the medicine check showed for it when the
+    record was saved: the weight it was measured to and its date, the band's
+    top weight (by band), the dose in mg per kg and in mg, the ml (none
+    without a usable strength) and whether it is diluted for a kid. All null
+    when no dose line applied."""
 
     product_id: int
     name: str
     position: int
     given: bool
+    dose_weight_kg: float | None = None
+    dose_weight_on: dt.date | None = None
+    dose_band_kg: float | None = None
+    dose_mg_per_kg: float | None = None
+    dose_mg: float | None = None
+    dose_ml: float | None = None
+    dose_dilute: bool | None = None
 
 
 class HealthEventOut(BaseModel):
@@ -169,6 +182,14 @@ class HealthEventOut(BaseModel):
     dosed_on: dt.date | None = None
     no_medicine_given: bool = False
     products: list[HealthEventProductOut] = []
+    # medicine-fu-01: how the prescription of a row giving an antibiotic,
+    # NSAID, tick fever medicine or refused drug stands (PRESCRIBED, MISSING:
+    # already given without it, the vet reviews it, SELLER: a seller's dose),
+    # its number or date, and a reserve antibiotic's justification.
+    prescription_ref: str | None = None
+    reserve_justification_kind: str | None = None
+    reserve_justification: str | None = None
+    prescription_state: str | None = None
 
 
 class HealthEventMutationOut(RootModel[list[HealthEventOut]]):
@@ -762,7 +783,10 @@ SubstanceCode = Literal[
     "cypermethrin",
     "deltamethrin",
     "flumethrin",
+    "fenvalerate",
+    "permethrin",
     "amitraz",
+    "fipronil",
     "chlorpyrifos",
     "coumaphos",
     "diazinon",
@@ -778,8 +802,29 @@ SubstanceCode = Literal[
     "enrofloxacin",
     "ceftiofur",
     "penicillin",
+    "amoxicillin",
+    "ampicillin",
+    "cloxacillin",
+    "doxycycline",
+    "chlortetracycline",
+    "tetracycline",
+    "florfenicol",
+    "lincomycin",
+    "tilmicosin",
+    "tulathromycin",
+    "aminoglycoside",
+    "sulphonamide",
+    "quinolone",
+    "cephalosporin",
+    "cefalexin",
+    "clavulanate",
+    "sulbactam",
+    "tazobactam",
     "meloxicam",
     "flunixin",
+    "buparvaquone",
+    "diminazene",
+    "imidocarb",
 ]
 MedicineCautionKind = Literal[
     "SALICYLANILIDE_REPEAT",
@@ -791,7 +836,25 @@ MedicineCautionKind = Literal[
     "NON_PYRETHROID_ACARICIDE",
     "BAKRID_WITHDRAWAL",
     "DOUBLE_DOSE",
+    "ACARICIDE_FAILED",
+    "IMIDOCARB_SAME_DAY",
+    "TICK_FEVER_PREGNANCY",
+    "GOAT_FATAL",
 ]
+# medicine-fu-01: the prescription vocabularies (medicine_reference).
+PrescriptionStateStr = Literal["PRESCRIBED", "MISSING", "SELLER"]
+JustificationKindStr = Literal["CULTURE", "VET_REASON"]
+PRESCRIPTION_MISSING_SELLER_DETAIL = (
+    "prescription_missing does not apply to a seller's dose: a seller's dose needs no "
+    "prescription here"
+)
+TICK_CHECK_SCOPE_DETAIL = (
+    "tick_check applies only to a pen's or batch's treatment, not to a seller's dose or a "
+    "banned drug already given"
+)
+RESERVE_JUSTIFICATION_PAIR_DETAIL = (
+    "reserve_justification_kind and reserve_justification are sent together"
+)
 # Every caution kind for every animal of the largest batch, plus the record's
 # product cautions.
 MAX_MEDICINE_ACKNOWLEDGEMENTS = 8 * MAX_BULK_HEALTH_TARGETS + 8
@@ -944,6 +1007,39 @@ class HealthEventIn(StrictInputModel):
     alternatives_given: list["SubstanceCode"] | None = Field(
         default=None, min_length=1, max_length=8
     )
+    # medicine-fu-01 (pa-22 parts 2-3). A row giving an antibiotic, NSAID or
+    # tick fever medicine needs the prescribing vet (vet_name, the form's
+    # 'Vet') and the prescription's number or date; a reserve (AMEG category
+    # B) antibiotic also a culture result (CULTURE: the lab and its report
+    # reference) or the vet's written reason (VET_REASON), and only a culture
+    # result for a category A combination or a Bakrid-lot male within 42 days
+    # of Bakrid. Else 409 PRESCRIPTION_REQUIRED, unless prescription_missing
+    # says the medicine was already given without that paperwork: the record
+    # is then saved with its hold, its rows marked MISSING, and the vet gets a
+    # review duty. Stored only on rows that need them.
+    prescription_ref: PostgresText | None = Field(default=None, min_length=1, max_length=120)
+    reserve_justification_kind: "JustificationKindStr | None" = None
+    reserve_justification: PostgresText | None = Field(default=None, min_length=1, max_length=255)
+    prescription_missing: StrictBool = False
+    # medicine-fu-01 (pa-27 part 2, OD-7): the tick question of a pen's or
+    # batch's acaricide treatment (POST /medicine-check's tick_check says when
+    # it is asked): else 422 TICK_CHECK_REQUIRED.
+    tick_check: TickCheckIn | None = None
+
+    @model_validator(mode="after")
+    def _prescription_fields(self) -> "HealthEventIn":
+        if (self.reserve_justification_kind is None) != (self.reserve_justification is None):
+            raise ValueError(RESERVE_JUSTIFICATION_PAIR_DETAIL)
+        if self.prescription_missing and self.given_before_purchase:
+            raise ValueError(PRESCRIPTION_MISSING_SELLER_DETAIL)
+        if self.tick_check is not None and (
+            self.type != "TREATMENT"
+            or self.scope not in ("bucket", "batch")
+            or self.given_before_purchase
+            or self.prohibited_already_given
+        ):
+            raise ValueError(TICK_CHECK_SCOPE_DETAIL)
+        return self
 
     @model_validator(mode="after")
     def _medicine_fields(self) -> "HealthEventIn":
@@ -1171,6 +1267,16 @@ class HealthEventVoidOut(BaseModel):
     restriction_kept_animal_ids: list[int]
     # The entry's expense was voided and re-booked for its live records.
     ledger_adjusted: bool
+    # medicine-fu-01: the tick checks the void voided (a marked goat's row or
+    # every acaricide row of their entry), their pending recheck, re-treat
+    # and buy duties it skipped, the entry's prescription review duties it
+    # skipped (no record left without its prescription), and the farm's tick
+    # drug before and after.
+    tick_checks_voided: list[int] = Field(default_factory=list)
+    tick_duties_closed: list[int] = Field(default_factory=list)
+    prescription_reviews_closed: list[int] = Field(default_factory=list)
+    tick_drug_before: "TickDrugStr | None" = None
+    tick_drug_after: "TickDrugStr | None" = None
 
 
 class HealthEventVoidPreviewOut(BaseModel):
@@ -1192,3 +1298,8 @@ class HealthEventVoidPreviewOut(BaseModel):
     vet_checks_closed: list[HealthVoidClosedDutyOut]
     restriction_kept_animal_ids: list[int]
     ledger_adjusted: bool
+    tick_checks_voided: list[int] = Field(default_factory=list)
+    tick_duties_closed: list[int] = Field(default_factory=list)
+    prescription_reviews_closed: list[int] = Field(default_factory=list)
+    tick_drug_before: "TickDrugStr | None" = None
+    tick_drug_after: "TickDrugStr | None" = None

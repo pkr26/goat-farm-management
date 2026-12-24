@@ -495,6 +495,9 @@ async def test_lifetime_pnl_math_includes_only_provenance_scoped_money(
             "type": "TREATMENT",
             "product_name": "Oxytetracycline",
             "cost": 300.0,
+            # medicine-fu-01 (pa-22): an antibiotic needs the vet's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=owner,
     )

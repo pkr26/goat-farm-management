@@ -955,7 +955,13 @@ async def record_on_animal(
     if event_type in ("VACCINE", "DEWORMING"):
         body |= {"disease_target": component, "schedule_template_name": component}
     else:
-        body |= {"disease_target": component, "product_name": "Oxytetracycline LA"}
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        body |= {
+            "disease_target": component,
+            "product_name": "Oxytetracycline LA",
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
+        }
     return await client.post("/api/health/events", json=body, headers=headers)
 
 

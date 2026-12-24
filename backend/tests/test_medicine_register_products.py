@@ -17,6 +17,7 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db import get_engine, get_sessionmaker
+from app.models import medicine_reference as ref
 from app.utils import today
 
 from .conftest import login_and_rotate, owner_with_farm
@@ -125,6 +126,8 @@ async def test_t40_the_register(client: httpx.AsyncClient) -> None:
         "dihydrostreptomycin",
         "sulphamethoxazole",
         "carbadox",
+        # medicine-fu-01: India's animal-use bans, refused like the FSSAI list.
+        *ref.INDIA_ANIMAL_USE_BANS,
     }
     assert reference["rules"]["default_withdrawal_days"] == 28
 

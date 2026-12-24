@@ -188,6 +188,8 @@ export const server = setupServer(
       },
       pairs: [],
       scours_pair_alternatives: ["levamisole", "ivermectin"],
+      // medicine-fu-01: the farm's tick drug, no failure recorded.
+      tick_drug: { drug: "PYRETHROID", failures: [] },
     }),
   ),
   http.post("/api/health/events/medicine-check", () =>
@@ -200,7 +202,23 @@ export const server = setupServer(
       notes: [],
       pairs: [],
       rows: [],
+      // medicine-fu-01: no paperwork, no tick question, no tick drug line.
+      prescription: null,
+      tick_check: null,
+      tick_drug: null,
     }),
+  ),
+  // medicine-fu-01: the farm has no tick checks, unless a test says otherwise;
+  // a check, a recount and its void answer 404 until a test seeds one.
+  http.get("/api/health/tick-checks", () => HttpResponse.json({ checks: [], total: 0, limit: 50, offset: 0 })),
+  http.get("/api/health/tick-checks/:checkId", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
+  ),
+  http.post("/api/health/tick-checks/:checkId/recheck", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
+  ),
+  http.post("/api/health/tick-checks/:checkId/recheck/void", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
   ),
   http.get("/api/animals/:animalId/sale-check", () =>
     HttpResponse.json({ withdrawal_until: null, fmd_dose_date: null, fmd_caution_until: null }),

@@ -434,6 +434,9 @@ async def test_a_treatment_with_another_schedule_name_stays_free_text(
         schedule_template_name="Clinic re-check",
         next_due_date=(today() + timedelta(days=5)).isoformat(),
         next_due_authority="Vet's note",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr Rao",
+        prescription_ref="Rx 1",
     )
     async with get_sessionmaker()() as db:
         template_id = (

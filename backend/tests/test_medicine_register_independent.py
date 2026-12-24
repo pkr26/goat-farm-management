@@ -167,15 +167,16 @@ async def test_bakrid_caution_reaches_a_registered_product_of_unlisted_ingredien
     festival = today() + timedelta(days=20)
     patch_bakrid(monkeypatch, festival)
     male = await qurbani_male(client, owner, "IND-BK-R", festival)
-    # Registered from its label: ceftriaxone is no reference substance, so no
+    # Registered from its label: rifampicin is no reference substance, so no
     # ingredient is ticked; the label gives cattle 30 days, none for goats:
-    # the off-label term, 45 days.
+    # the off-label term, 45 days. (medicine-fu-01: ceftriaxone is now read
+    # as a cephalosporin; rifampicin stays unrecognised.)
     product = await register_product(
         client,
         owner,
-        "Ceftriaxone 1 g vial",
+        "Rifampicin 300 mg vial",
         route="IM",
-        composition="Ceftriaxone sodium 1 g",
+        composition="Rifampicin 300 mg",
         longest=30,
     )
     assert product["hold"]["days"] == 45
@@ -307,7 +308,15 @@ async def test_an_archived_medicines_name_keeps_its_label_hold(client: httpx.Asy
     d = days_ago(2)
     (event,) = (
         await record(
-            client, owner, animal_id=goat["id"], type="TREATMENT", date=d, product_name="OXY la"
+            client,
+            owner,
+            animal_id=goat["id"],
+            type="TREATMENT",
+            date=d,
+            product_name="OXY la",
+            # medicine-fu-01: an antibiotic names the vet and the prescription.
+            vet_name="Dr. Rao",
+            prescription_ref="RX-1",
         )
     ).json()
     assert event["products"] == []
@@ -738,9 +747,34 @@ async def test_t75_the_products_are_listed_on_the_profile_and_the_void(
         omitted_products=[{"animal_id": goats[0], "product_id": clos["id"]}],
     )
     by_goat = {event["animal_id"]: event for event in saved.json()}
+    # medicine-fu-01: each link carries its dose basis (none here: the goats
+    # have no weight, and the left-out goat got no closantel).
+    no_dose = dict.fromkeys(
+        (
+            "dose_weight_kg",
+            "dose_weight_on",
+            "dose_band_kg",
+            "dose_mg_per_kg",
+            "dose_mg",
+            "dose_ml",
+            "dose_dilute",
+        )
+    )
     expected = [
-        {"product_id": clos["id"], "name": "Closantel 5%", "position": 1, "given": False},
-        {"product_id": fen["id"], "name": "Fenbendazole 2.5%", "position": 2, "given": True},
+        {
+            "product_id": clos["id"],
+            "name": "Closantel 5%",
+            "position": 1,
+            "given": False,
+            **no_dose,
+        },
+        {
+            "product_id": fen["id"],
+            "name": "Fenbendazole 2.5%",
+            "position": 2,
+            "given": True,
+            **no_dose,
+        },
     ]
     assert by_goat[goats[0]]["products"] == expected
     profile = await client.get(f"/api/animals/{goats[0]}", headers=owner)
@@ -973,6 +1007,9 @@ async def test_a_disease_target_never_reads_as_a_banned_drug_across_its_words(
         product_name="Oxytetracycline LA",
         route="IM",
         disease_target=target,
+        # medicine-fu-01: an antibiotic names the vet and the prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="RX-1",
     )
     assert resp.status_code == 201, resp.text
     (event,) = resp.json()
@@ -1135,6 +1172,9 @@ async def test_r2_a_course_carries_a_registered_hold_into_bakrid(
             product_ids=[oxy["id"]],
             course_days=3,
             medicine_cautions_acknowledged=[{"kind": BAKRID, "animal_id": male}],
+            # medicine-fu-01: an antibiotic names the vet and the prescription.
+            vet_name="Dr. Rao",
+            prescription_ref="RX-1",
         )
     ).json()
     assert event["withdrawal_until"] == (today() + timedelta(days=30)).isoformat()
@@ -2411,7 +2451,16 @@ async def test_r6_a_registered_medicine_recorded_with_no_route_holds_its_own_hol
     for goat, extra in cases:
         (event,) = (
             await record(
-                client, owner, animal_id=goat, type=event_type, product_ids=[product["id"]], **extra
+                client,
+                owner,
+                animal_id=goat,
+                type=event_type,
+                product_ids=[product["id"]],
+                # medicine-fu-01: an antibiotic names the vet and the
+                # prescription (stored only on a row that needs them).
+                vet_name="Dr. Rao",
+                prescription_ref="RX-1",
+                **extra,
             )
         ).json()
         assert event["withdrawal_until"] == (today() + timedelta(days=days)).isoformat(), extra
@@ -2966,7 +3015,11 @@ async def test_r7_every_one_goat_record_holds_and_cautions_as_the_register_says(
             check = await client.post(
                 CHECK, json=_jsonable({**body, "animal_ids": [goat]}), headers=owner
             )
-            write_body = _jsonable({**body, "animal_id": goat})
+            # medicine-fu-01: every write names the prescribing vet and the
+            # prescription (stored only on a row that needs them).
+            write_body = _jsonable(
+                {**body, "animal_id": goat, "vet_name": "Dr. Rao", "prescription_ref": "RX-1"}
+            )
             first = await client.post("/api/health/events", json=write_body, headers=owner)
             if refused:
                 if check.status_code != 422 or first.status_code != 422:

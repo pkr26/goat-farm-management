@@ -72,6 +72,33 @@ follow-up on the sign-off page):
   takes no strength in mg per ml, and a drug dosed never above the dose
   shown takes its label's highest stated figure (a salt's over its base's),
   so the ml shown is never above either reading.
+
+medicine-fu-01 (principles audit of 22 December 2026, pa-22 parts 1-4 and
+pa-27 parts 2 and 8; owner decisions OD-7 and OD-16):
+
+- every antibiotic carries its EMA AMEG category (``Substance.importance``:
+  A avoid, B restrict, C caution, D prudence); a row's category follows its
+  combination (``row_importance``: an aminopenicillin with a beta-lactamase
+  inhibitor is C, a third- or fourth-generation cephalosporin with one is
+  A), and a category B row needs a culture result or the vet's written
+  reason (services/medicines.prescription_needs);
+- an antibiotic, a pain and fever medicine (NSAID), a tick fever medicine
+  and a banned drug recorded as already given need the prescribing vet and
+  the prescription's reference (``PAPERWORK_SUBSTANCES``);
+- India's animal-use antimicrobial and NSAID bans are refused like the
+  register's FSSAI list (``INDIA_ANIMAL_USE_BANS``, appended after
+  ``FSSAI_REFUSED_CODES``, the register's transcription);
+- goat withdrawals from the labels of the acaricides and tick fever
+  medicines, and the research floors for aminoglycosides and tilmicosin, are
+  floors (``GOAT_WITHDRAWAL_FLOOR_DAYS``), never goat-table values: they can
+  only raise a hold, so a product whose label gives goats no value keeps the
+  off-label term;
+- a pen's acaricide treatment counts five goats' ticks before treating, and
+  a recheck five to seven days later decides whether the drug worked
+  (``tick_verdict``); a recorded failure moves the farm's tick drug from the
+  pyrethroids to amitraz, then to the drug the vet names (``farm_tick_drug``);
+- the Bakrid caution is worded by the medicine (``bakrid_medicine_kind``):
+  a drench may be swapped for one with a shorter hold, an antibiotic never.
 """
 
 from __future__ import annotations
@@ -85,6 +112,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from .constants import MAX_WITHDRAWAL_DAYS
+from .species import GOAT_PROFILE
 
 # ---------------------------------------------------------------------------
 # Classes (the substance reference's class tags)
@@ -99,9 +127,24 @@ ORGANOPHOSPHATE = "ORGANOPHOSPHATE"
 FORMAMIDINE = "FORMAMIDINE"
 ANTIBIOTIC = "ANTIBIOTIC"
 NSAID = "NSAID"
-# Register CAL-BAKRID C: refused for a food animal (FSSAI 2024, colistin 2019).
+# medicine-fu-01 (pa-27 part 8): the tick fever (theileriosis, babesiosis,
+# anaplasmosis) medicines DAHD's treatment guidelines name: buparvaquone,
+# diminazene and imidocarb, given by the blood smear or PCR result.
+TICK_FEVER = "TICK_FEVER"
+# medicine-fu-01 (pa-22 part 2): clavulanate, sulbactam and tazobactam change
+# their partner's AMEG category (row_importance), and give no hold of their
+# own beyond the record's.
+BETA_LACTAMASE_INHIBITOR = "BETA_LACTAMASE_INHIBITOR"
+# medicine-fu-01: fipronil, an acaricide DAHD lists for ticks; not the farm's
+# tick drug in any state.
+PHENYLPYRAZOLE = "PHENYLPYRAZOLE"
+# Register CAL-BAKRID C: refused for a food animal (FSSAI 2024, colistin 2019),
+# and (medicine-fu-01) India's animal-use bans of 2006-2025.
 PROHIBITED = "PROHIBITED"
 
+# The classes in their stated order: the medicine-register classes, then the
+# three medicine-fu-01 added, and PROHIBITED always last (the Medicines page
+# and lib/medicines.ts CLASSES list them in this order).
 SUBSTANCE_CLASSES: tuple[str, ...] = (
     BENZIMIDAZOLE,
     IMIDAZOTHIAZOLE,
@@ -113,8 +156,18 @@ SUBSTANCE_CLASSES: tuple[str, ...] = (
     FORMAMIDINE,
     ANTIBIOTIC,
     NSAID,
+    TICK_FEVER,
+    BETA_LACTAMASE_INHIBITOR,
+    PHENYLPYRAZOLE,
     PROHIBITED,
 )
+# EMA AMEG categories (EMA/CVMP/CHMP/682198/2017, the 2019 categorisation):
+# A "Avoid" (not authorised for food animals in the EU), B "Restrict" (the
+# critically important antibiotics: only when no category C or D antibiotic
+# could be clinically effective, based on susceptibility testing wherever
+# possible), C "Caution" and D "Prudence".
+AmegCategory = Literal["A", "B", "C", "D"]
+_AMEG_ORDER: Mapping[str, int] = {"D": 0, "C": 1, "B": 2, "A": 3}
 
 
 @dataclass(frozen=True)
@@ -146,6 +199,10 @@ class Substance:
     # where it ends a written word (telavancin, ramoplanin). Register
     # CAL-BAKRID C refuses the whole class, not only the members it names.
     suffix_stems: tuple[str, ...] = ()
+    # medicine-fu-01: an antibiotic's EMA AMEG category (A avoid, B restrict,
+    # C caution, D prudence); None for every other substance. A row's
+    # category follows its combination (row_importance).
+    importance: AmegCategory | None = None
 
     @property
     def substring_aliases(self) -> tuple[str, ...]:
@@ -193,12 +250,23 @@ SUBSTANCES: tuple[Substance, ...] = (
     # Coccidiostats (LITTER-CHECKS).
     Substance("toltrazuril", (COCCIDIOSTAT,), ("baycox", "toltranil")),
     Substance("amprolium", (COCCIDIOSTAT,)),
-    # Pyrethroids: the only acaricides the farm uses (CAL-ECTOPARASITE).
+    # Pyrethroids: the farm's first tick drug (CAL-ECTOPARASITE), until a
+    # tick recheck records that ticks survived one (medicine-fu-01, OD-7:
+    # farm_tick_drug). Fenvalerate is among DAHD's common acaricides;
+    # permethrin is read as a whole word only ("Cypermethrin" holds its
+    # letters).
     Substance("cypermethrin", (PYRETHROID,), (), ("tikkil",)),
     Substance("deltamethrin", (PYRETHROID,), (), ("butox",)),
     Substance("flumethrin", (PYRETHROID,)),
-    # Formamidine acaricide: not a pyrethroid, cautioned.
+    Substance("fenvalerate", (PYRETHROID,)),
+    Substance("permethrin", (PYRETHROID,), word_only=True),
+    # Formamidine acaricide: the farm's tick drug once ticks survived a
+    # pyrethroid here (OD-7), by its label; cautioned while the pyrethroids
+    # still work.
     Substance("amitraz", (FORMAMIDINE,)),
+    # Phenylpyrazole acaricide (DAHD: fipronil for ticks): never the farm's
+    # tick drug, cautioned.
+    Substance("fipronil", (PHENYLPYRAZOLE,)),
     # Organophosphates: not used (levamisole toxicity rises with them, MSD).
     Substance("chlorpyrifos", (ORGANOPHOSPHATE,)),
     Substance("coumaphos", (ORGANOPHOSPHATE,)),
@@ -211,14 +279,141 @@ SUBSTANCES: tuple[Substance, ...] = (
     Substance("propetamphos", (ORGANOPHOSPHATE,)),
     # A whole word only: "methionine" is not ethion.
     Substance("ethion", (ORGANOPHOSPHATE,), word_only=True),
-    # Antibiotics and NSAIDs with goat-table values (CAL-BAKRID B).
-    Substance("oxytetracycline", (ANTIBIOTIC,)),
-    Substance("tylosin", (ANTIBIOTIC,), ("tylmasin",), ("tylan",)),
-    Substance("enrofloxacin", (ANTIBIOTIC,), ("gyroflox",)),
-    Substance("ceftiofur", (ANTIBIOTIC,)),
-    Substance("penicillin", (ANTIBIOTIC,)),
+    # Antibiotics and NSAIDs with goat-table values (CAL-BAKRID B), each
+    # antibiotic with its EMA AMEG category (medicine-fu-01, pa-22 part 2).
+    Substance("oxytetracycline", (ANTIBIOTIC,), word_aliases=("terramycin",), importance="D"),
+    Substance("tylosin", (ANTIBIOTIC,), ("tylmasin",), ("tylan",), importance="C"),
+    Substance("enrofloxacin", (ANTIBIOTIC,), ("gyroflox",), importance="B"),
+    # A third-generation cephalosporin (AMEG B; A with an inhibitor).
+    Substance("ceftiofur", (ANTIBIOTIC,), importance="B"),
+    Substance("penicillin", (ANTIBIOTIC,), importance="D"),
+    # medicine-fu-01: the antibiotics of DAHD's Standard Veterinary Treatment
+    # Guidelines (2025, Annexure 7) and the common Indian quinolones,
+    # cephalosporins, aminoglycosides, sulphonamides and tetracyclines, with
+    # no goat-table value: the register's "other antibiotics without a goat
+    # label 28" (and a floor for aminoglycosides and tilmicosin). The group
+    # codes (aminoglycoside, sulphonamide, quinolone, cephalosporin, cefalexin)
+    # carry their members' names as aliases: an owner review item, like every
+    # alias list. Aminopenicillins and anti-staphylococcal penicillins are D,
+    # C with a beta-lactamase inhibitor (row_importance).
+    Substance("amoxicillin", (ANTIBIOTIC,), ("amoxycillin",), importance="D"),
+    Substance("ampicillin", (ANTIBIOTIC,), importance="D"),
+    Substance("cloxacillin", (ANTIBIOTIC,), importance="D"),
+    Substance("doxycycline", (ANTIBIOTIC,), importance="D"),
+    Substance("chlortetracycline", (ANTIBIOTIC,), importance="D"),
+    # A whole word only: "Oxytetracycline" and "Chlortetracycline" hold its
+    # letters.
+    Substance("tetracycline", (ANTIBIOTIC,), word_only=True, importance="D"),
+    # Amphenicols, lincosamides and macrolides: C.
+    Substance("florfenicol", (ANTIBIOTIC,), importance="C"),
+    Substance("lincomycin", (ANTIBIOTIC,), importance="C"),
+    # Its label forbids goats: injected, it has killed goats (Micotil 300 UK
+    # SPC); cautioned GOAT_FATAL (services/medicines) and floored at 105 days.
+    Substance("tilmicosin", (ANTIBIOTIC,), importance="C"),
+    Substance("tulathromycin", (ANTIBIOTIC,), importance="C"),
+    # Aminoglycosides other than streptomycin and dihydrostreptomycin (FSSAI)
+    # and plazomicin (S.O. 4338(E)), which are refused: C, floored at 548
+    # days (FARAD: gentamicin residues in cattle kidney up to 18 months).
+    Substance(
+        "aminoglycoside",
+        (ANTIBIOTIC,),
+        ("gentamicin", "gentamycin", "amikacin", "neomycin", "kanamycin"),
+        importance="C",
+    ),
+    # Sulphonamides other than sulphamethoxazole (FSSAI: co-trimoxazole and
+    # sulpha-trimethoprim are refused as sulphamethoxazole), with
+    # trimethoprim: D.
+    Substance(
+        "sulphonamide",
+        (ANTIBIOTIC,),
+        (
+            "sulfonamide",
+            "sulphadimidine",
+            "sulfadimidine",
+            "sulphadiazine",
+            "sulfadiazine",
+            "sulphadoxine",
+            "sulfadoxine",
+            "sulphadimethoxine",
+            "sulfadimethoxine",
+            "sulphamethazine",
+            "sulfamethazine",
+            "sulphamerazine",
+            "sulfamerazine",
+            "sulphaquinoxaline",
+            "sulfaquinoxaline",
+            "sulphaguanidine",
+            "sulfaguanidine",
+            "trimethoprim",
+        ),
+        importance="D",
+    ),
+    # Quinolones other than enrofloxacin: B. Ofloxacin is read as a whole
+    # word only ("Enrofloxacin", "Levofloxacin" and "Danofloxacin" hold its
+    # letters).
+    Substance(
+        "quinolone",
+        (ANTIBIOTIC,),
+        (
+            "marbofloxacin",
+            "ciprofloxacin",
+            "norfloxacin",
+            "levofloxacin",
+            "danofloxacin",
+            "pefloxacin",
+            "moxifloxacin",
+            "sparfloxacin",
+            "difloxacin",
+            "orbifloxacin",
+            "pradofloxacin",
+            "sarafloxacin",
+            "gatifloxacin",
+            "flumequine",
+        ),
+        ("ofloxacin",),
+        importance="B",
+    ),
+    # Third- and fourth-generation cephalosporins other than ceftiofur: B (A
+    # with a beta-lactamase inhibitor). Ceftaroline, ceftobiprole and
+    # cefiderocol are refused (S.O. 4338(E)).
+    Substance(
+        "cephalosporin",
+        (ANTIBIOTIC,),
+        (
+            "ceftriaxone",
+            "cefotaxime",
+            "cefoperazone",
+            "cefquinome",
+            "cefixime",
+            "ceftazidime",
+            "cefepime",
+            "cefpodoxime",
+            "ceftizoxime",
+            "cefdinir",
+            "cefovecin",
+        ),
+        importance="B",
+    ),
+    # First- and second-generation cephalosporins: C.
+    Substance(
+        "cefalexin",
+        (ANTIBIOTIC,),
+        ("cephalexin", "cefadroxil", "cefazolin", "cefuroxime"),
+        importance="C",
+    ),
+    # Beta-lactamase inhibitors: no category of their own; they change their
+    # partner's (row_importance).
+    Substance("clavulanate", (BETA_LACTAMASE_INHIBITOR,), ("clavulanic",)),
+    Substance("sulbactam", (BETA_LACTAMASE_INHIBITOR,)),
+    Substance("tazobactam", (BETA_LACTAMASE_INHIBITOR,)),
     Substance("meloxicam", (NSAID,)),
     Substance("flunixin", (NSAID,)),
+    # medicine-fu-01 (pa-27 part 8): the tick fever medicines, given only on
+    # the vet's prescription by the blood smear or PCR result, each holding
+    # its floor (GOAT_WITHDRAWAL_FLOOR_DAYS). Trade names are whole words.
+    Substance("buparvaquone", (TICK_FEVER,), word_aliases=("butalex",)),
+    Substance("diminazene", (TICK_FEVER,), ("diminazine",), ("berenil",)),
+    Substance("imidocarb", (TICK_FEVER,), word_aliases=("imizol",)),
     # Refused for a food animal (CAL-BAKRID C), keyed as the register's
     # FSSAI list names them. The three classes are refused whole: a member
     # is read by its class's name stem, so a generic name the aliases do not
@@ -296,13 +491,129 @@ SUBSTANCES: tuple[Substance, ...] = (
         ("septran", "bactrim"),
     ),
     Substance("carbadox", (PROHIBITED,)),
+    # medicine-fu-01: India's animal-use bans, refused like the FSSAI list
+    # (the register's FSSAI transcription predates or misses them; an owner
+    # review item, like the aliases). Gazette of India S.O. 4338(E) of 23
+    # September 2025 (sections 10A and 26A of the Drugs and Cosmetics Act
+    # 1940) bans for animal use the antimicrobials of human medicine's last
+    # resort: ureidopenicillins, ceftaroline and ceftobiprole, siderophore
+    # cephalosporins, carbapenems and penems, monobactams, glycopeptides
+    # (refused above), lipopeptides (read as daptomycin-type, as AMEG
+    # category A means them; colistin is refused above), oxazolidinones,
+    # fidaxomicin, plazomicin, glycylcyclines, eravacycline and omadacycline,
+    # eighteen antivirals and nitazoxanide.
+    Substance("ureidopenicillin", (PROHIBITED,), ("piperacillin", "azlocillin", "mezlocillin")),
+    Substance("ceftaroline", (PROHIBITED,), ("ceftobiprole", "cefiderocol")),
+    Substance(
+        "carbapenem",
+        (PROHIBITED,),
+        (
+            "meropenem",
+            "imipenem",
+            "ertapenem",
+            "doripenem",
+            "biapenem",
+            "tebipenem",
+            "panipenem",
+            "faropenem",
+            "sulopenem",
+        ),
+        # The INN stem "-penem" (carbapenems and penems), read only where it
+        # ends a written word.
+        suffix_stems=("penem",),
+    ),
+    Substance("monobactam", (PROHIBITED,), ("aztreonam", "carumonam", "tigemonam")),
+    Substance("lipopeptide", (PROHIBITED,), ("daptomycin", "surotomycin")),
+    Substance(
+        "oxazolidinone",
+        (PROHIBITED,),
+        (
+            "linezolid",
+            "tedizolid",
+            "contezolid",
+            "sutezolid",
+            "radezolid",
+            "eperezolid",
+            "posizolid",
+        ),
+        # The INN stem "-zolid", read only where it ends a written word
+        # ("Furazolidone", a nitrofuran, holds its letters mid-word).
+        suffix_stems=("zolid",),
+    ),
+    Substance("fidaxomicin", (PROHIBITED,)),
+    Substance("plazomicin", (PROHIBITED,)),
+    Substance("glycylcycline", (PROHIBITED,), ("tigecycline", "eravacycline", "omadacycline")),
+    Substance(
+        "antiviral",
+        (PROHIBITED,),
+        (
+            "amantadine",
+            "rimantadine",
+            "baloxavir",
+            "celgosivir",
+            "favipiravir",
+            "galidesivir",
+            "lactimidomycin",
+            "laninamivir",
+            "methisazone",
+            "metisazone",
+            "molnupiravir",
+            "oseltamivir",
+            "peramivir",
+            "ribavirin",
+            "triazavirin",
+            "umifenovir",
+            "zanamivir",
+        ),
+    ),
+    Substance("nitazoxanide", (PROHIBITED,), ("tizoxanide",)),
+    # NSAIDs banned for animal use to protect India's vultures: diclofenac
+    # (2006), ketoprofen and aceclofenac (S.O. 3448(E), 2023), nimesulide
+    # (notified December 2024, in force January 2025).
+    Substance("diclofenac", (PROHIBITED,)),
+    Substance("aceclofenac", (PROHIBITED,)),
+    Substance("ketoprofen", (PROHIBITED,)),
+    Substance("nimesulide", (PROHIBITED,)),
 )
 
 SUBSTANCE_BY_CODE: Mapping[str, Substance] = {item.code: item for item in SUBSTANCES}
 ALL_SUBSTANCES: tuple[str, ...] = tuple(item.code for item in SUBSTANCES)
+# The register's FSSAI list (CAL-BAKRID C), as the register transcribes it
+# (tests/test_signoff_answers_independent.FSSAI_PROHIBITED).
+FSSAI_REFUSED_CODES: tuple[str, ...] = (
+    "nitrofuran",
+    "nitroimidazole",
+    "glycopeptide",
+    "chloramphenicol",
+    "colistin",
+    "streptomycin",
+    "dihydrostreptomycin",
+    "sulphamethoxazole",
+    "carbadox",
+)
+# medicine-fu-01: India's animal-use bans, after the FSSAI codes (above).
+INDIA_ANIMAL_USE_BANS: tuple[str, ...] = (
+    "ureidopenicillin",
+    "ceftaroline",
+    "carbapenem",
+    "monobactam",
+    "lipopeptide",
+    "oxazolidinone",
+    "fidaxomicin",
+    "plazomicin",
+    "glycylcycline",
+    "antiviral",
+    "nitazoxanide",
+    "diclofenac",
+    "aceclofenac",
+    "ketoprofen",
+    "nimesulide",
+)
 PROHIBITED_FOOD_ANIMAL_SUBSTANCES: tuple[str, ...] = tuple(
     item.code for item in SUBSTANCES if PROHIBITED in item.classes
 )
+if (*FSSAI_REFUSED_CODES, *INDIA_ANIMAL_USE_BANS) != PROHIBITED_FOOD_ANIMAL_SUBSTANCES:
+    raise RuntimeError("the refused list is the FSSAI codes followed by India's bans")
 # What a product's ingredient list may hold: every substance but the refused.
 RECORDABLE_SUBSTANCES: tuple[str, ...] = tuple(
     code for code in ALL_SUBSTANCES if code not in PROHIBITED_FOOD_ANIMAL_SUBSTANCES
@@ -321,10 +632,69 @@ COCCIDIOSTATS = _of_class(COCCIDIOSTAT)
 PYRETHROIDS = _of_class(PYRETHROID)
 ORGANOPHOSPHATES = _of_class(ORGANOPHOSPHATE)
 FORMAMIDINES = _of_class(FORMAMIDINE)
+PHENYLPYRAZOLES = _of_class(PHENYLPYRAZOLE)
 # CAL-ECTOPARASITE: "synthetic pyrethroids only ... no organophosphates";
-# amitraz (a formamidine) is not a pyrethroid either.
-NON_PYRETHROID_ACARICIDES: tuple[str, ...] = (*ORGANOPHOSPHATES, *FORMAMIDINES)
+# amitraz (a formamidine) and fipronil (a phenylpyrazole) are not pyrethroids
+# either. medicine-fu-01 (OD-7): the pyrethroids stay the farm's tick drug
+# until a tick recheck records that ticks survived one; then amitraz by its
+# label, then the drug the vet names (farm_tick_drug). Organophosphates are
+# never the farm's (levamisole's toxicity rises with them).
+NON_PYRETHROID_ACARICIDES: tuple[str, ...] = (*ORGANOPHOSPHATES, *FORMAMIDINES, *PHENYLPYRAZOLES)
 ACARICIDES: tuple[str, ...] = (*PYRETHROIDS, *NON_PYRETHROID_ACARICIDES)
+# The acaricide classes a tick check records, and a failure fails, whole.
+ACARICIDE_CLASSES: tuple[str, ...] = (PYRETHROID, FORMAMIDINE, ORGANOPHOSPHATE, PHENYLPYRAZOLE)
+# medicine-fu-01 (pa-22): the antibiotics, NSAIDs, tick fever medicines and
+# beta-lactamase inhibitors.
+ANTIBIOTICS = _of_class(ANTIBIOTIC)
+NSAIDS = _of_class(NSAID)
+TICK_FEVER_DRUGS = _of_class(TICK_FEVER)
+BETA_LACTAMASE_INHIBITORS = _of_class(BETA_LACTAMASE_INHIBITOR)
+# AMEG: an aminopenicillin with a beta-lactamase inhibitor is C, and a
+# third- or fourth-generation cephalosporin with one is A.
+AMINOPENICILLINS: tuple[str, ...] = ("amoxicillin", "ampicillin")
+CEPHALOSPORINS_3RD_4TH: tuple[str, ...] = ("ceftiofur", "cephalosporin")
+# The reserve antibiotics: AMEG category B (a row with one needs a culture
+# result or the vet's written reason).
+RESERVE_CODES: tuple[str, ...] = tuple(item.code for item in SUBSTANCES if item.importance == "B")
+# The substances a record gives only on the vet's prescription (pa-22 part 3):
+# every antibiotic, NSAID and tick fever medicine, and a banned drug recorded
+# as already given (its prescription, when there was one, is kept).
+PAPERWORK_SUBSTANCES: tuple[str, ...] = (
+    *ANTIBIOTICS,
+    *NSAIDS,
+    *TICK_FEVER_DRUGS,
+    *PROHIBITED_FOOD_ANIMAL_SUBSTANCES,
+)
+
+
+def importance_of(code: str) -> AmegCategory | None:
+    """An antibiotic's EMA AMEG category (A-D); None for any other code."""
+    item = SUBSTANCE_BY_CODE.get(code)
+    return item.importance if item is not None else None
+
+
+def row_importance(codes: Iterable[str]) -> AmegCategory | None:
+    """The AMEG category of one goat's row: the most restrictive of its
+    antibiotics (A over B over C over D), where a beta-lactamase inhibitor on
+    the row makes an aminopenicillin C and ceftiofur or another third- or
+    fourth-generation cephalosporin A (the AMEG categorisation's
+    combinations). None when the row gives no antibiotic."""
+    given = set(codes)
+    inhibited = bool(given & set(BETA_LACTAMASE_INHIBITORS))
+    worst: AmegCategory | None = None
+    for code in given:
+        category = importance_of(code)
+        if category is None:
+            continue
+        if inhibited and code in AMINOPENICILLINS:
+            category = "C"
+        if inhibited and code in CEPHALOSPORINS_3RD_4TH:
+            category = "A"
+        if worst is None or _AMEG_ORDER[category] > _AMEG_ORDER[worst]:
+            worst = category
+    return worst
+
+
 # The drench groups (CAL-DEWORMING: "two unrelated groups").
 ANTHELMINTIC_CLASSES: tuple[str, ...] = (
     BENZIMIDAZOLE,
@@ -424,6 +794,60 @@ PROHIBITED_GIVEN_HOLD_DAYS = MAX_WITHDRAWAL_DAYS
 # Labels state at most a year; the bound keeps every computed hold inside the
 # 730-day ceiling (3 x 365 // 2 = 548, plus the dose-day lag and a course).
 MAX_LABEL_WITHDRAWAL_DAYS = 365
+
+# medicine-fu-01 (pa-27 part 8, and the research floors for aminoglycosides
+# and tilmicosin): goat withdrawals from the labels, kept apart from the goat
+# table. Each is one more candidate of a product's or a typed name's hold, so
+# it can only raise one; it never makes a substance "tabled", so a product
+# whose label gives goats no value keeps the off-label term
+# (product_withdrawal): a cattle-only deltamethrin pour-on still holds
+# max(28, 1.5 x its longest label), not 20. Keyed (substance, route class);
+# None is any form. Off its route a floor holds at its longest value. The
+# register's value for cypermethrin (3 days, the goat table) is unchanged;
+# that it also holds pour-ons whose sheep labels say 8 days is a documented
+# contradiction for the register's next revision. Flumethrin has no goat
+# label: the off-label rule applies, and no floor.
+GOAT_WITHDRAWAL_FLOOR_DAYS: Mapping[tuple[str, RouteClass | None], int] = {
+    # Butox Vet (MSD Animal Health India), deltamethrin 1.25% for goats: 20.
+    ("deltamethrin", "TOPICAL"): 20,
+    # Ashitraz and the EU amitraz 12.5% labels for goats: 7 (stricter than
+    # Extick's 1).
+    ("amitraz", "TOPICAL"): 7,
+    # Butalex: cattle 42 days, no goat value: 42 x 1.5 = 63.
+    ("buparvaquone", "INJECTION"): 63,
+    # Diminacin RTU for goats: 21.
+    ("diminazene", "INJECTION"): 21,
+    # Imizol: cattle 213 days, no goat value: 213 x 1.5 = 320 (beside a
+    # 224-day liver residue).
+    ("imidocarb", "INJECTION"): 320,
+    # FARAD (via AVMA JAVMA News, 2001): gentamicin residues in cattle
+    # kidney for up to 18 months.
+    ("aminoglycoside", None): 548,
+    # Micotil: cattle 70 days, no goat value: 70 x 1.5 = 105.
+    ("tilmicosin", "INJECTION"): 105,
+}
+# Each floor's basis, as the sign-off page states it (its withdrawal-floors
+# table is compared with these and GOAT_WITHDRAWAL_FLOOR_DAYS).
+FLOOR_BASIS: Mapping[tuple[str, RouteClass | None], str] = {
+    ("deltamethrin", "TOPICAL"): "Butox Vet goat label 20",
+    ("amitraz", "TOPICAL"): "Ashitraz goat label 7 (stricter than Extick 1)",
+    ("buparvaquone", "INJECTION"): "Butalex cattle 42 x 1.5",
+    ("diminazene", "INJECTION"): "Diminacin RTU goat label 21",
+    ("imidocarb", "INJECTION"): "Imizol cattle 213 x 1.5",
+    ("aminoglycoside", None): "FARAD: gentamicin up to 18 months in cattle",
+    ("tilmicosin", "INJECTION"): "Micotil cattle 70 x 1.5",
+}
+# medicine-fu-01 (pa-22 part 2; Batey et al. 2024: "Ceftiofur use cannot be
+# justified to take advantage of NIL or very short WHP"): a reserve (AMEG A or
+# B) antibiotic for a male of a Bakrid's lot needs a culture result when that
+# Bakrid is this many days or fewer after the first dose day: the longest
+# goat-table hold of a category C or D antibiotic (tylosin injection's 42, six
+# weeks), the window in which a reserve drug's shorter hold could tempt.
+RESERVE_BAKRID_WINDOW_DAYS = max(
+    days
+    for (code, _route), days in MEDICINE_MEAT_WITHDRAWAL_DAYS.items()
+    if importance_of(code) in ("C", "D")
+)
 
 # ---------------------------------------------------------------------------
 # Courses, the dose day and the toltrazuril manure heap
@@ -562,9 +986,32 @@ ACKNOWLEDGEABLE_CAUTION_KINDS: tuple[str, ...] = (
     # the record's products or parts of its text give it), or levamisole on
     # a day she already had it (its 12 mg/kg is a hard maximum).
     "DOUBLE_DOSE",
+    # medicine-fu-01 (OD-7): an acaricide whose class a tick recheck recorded
+    # as failed on this farm (ticks survived it).
+    "ACARICIDE_FAILED",
+    # medicine-fu-01: imidocarb and levamisole (or tetramisole) or an
+    # organophosphate on one dose day of a goat (both block the same nerve
+    # enzyme: DAHD's guidelines name imidocarb a cholinesterase inhibitor).
+    "IMIDOCARB_SAME_DAY",
+    # medicine-fu-01: buparvaquone or imidocarb for a doe in an open pregnancy
+    # (Butalex: not recommended during pregnancy).
+    "TICK_FEVER_PREGNANCY",
+    # medicine-fu-01: tilmicosin, whose label forbids goats (injected, it has
+    # killed goats: Micotil 300 UK SPC).
+    "GOAT_FATAL",
 )
 # Cautions about the product itself (acknowledged once, for every goat).
-PRODUCT_CAUTION_KINDS: tuple[str, ...] = ("ORGANOPHOSPHATE", "NON_PYRETHROID_ACARICIDE")
+PRODUCT_CAUTION_KINDS: tuple[str, ...] = (
+    "ORGANOPHOSPHATE",
+    "NON_PYRETHROID_ACARICIDE",
+    "ACARICIDE_FAILED",
+    "GOAT_FATAL",
+)
+# medicine-fu-01: the drugs that block cholinesterase (IMIDOCARB_SAME_DAY), the
+# tick fever medicines cautioned in pregnancy, and the drug fatal to goats.
+CHOLINESTERASE_INHIBITORS: tuple[str, ...] = (*ORGANOPHOSPHATES, "imidocarb")
+TICK_FEVER_PREGNANCY_DRUGS: tuple[str, ...] = ("buparvaquone", "imidocarb")
+GOAT_FATAL_SUBSTANCES: tuple[str, ...] = ("tilmicosin",)
 STORED_CAUTION_KINDS: tuple[str, ...] = (*ACKNOWLEDGEABLE_CAUTION_KINDS, "PROHIBITED_GIVEN")
 # Information only: never stored, never a refusal.
 INFORMATION_NOTE_KINDS: tuple[str, ...] = ("SALE_STOCK_PAIR", "SINGLE_DRENCH_GROUP")
@@ -954,6 +1401,25 @@ def longest_table_days(substance: str) -> int | None:
     return max(values) if values else None
 
 
+def floor_days(substance: str, route: RouteClass | None) -> int | None:
+    """``substance``'s goat withdrawal floor (GOAT_WITHDRAWAL_FLOOR_DAYS)
+    given by ``route``: its any-form floor, else its floor for that route
+    class, else (another route, or the route unknown) its longest floor.
+    None when it has none."""
+    values = {
+        floor_route: days
+        for (code, floor_route), days in GOAT_WITHDRAWAL_FLOOR_DAYS.items()
+        if code == substance
+    }
+    if not values:
+        return None
+    if None in values:
+        return values[None]
+    if route is not None and route in values:
+        return values[route]
+    return max(values.values())
+
+
 def off_label_days(longest_label_days: int | None) -> int:
     """max(28, ceil(1.5 x the label's longest meat withdrawal for any species));
     28 when the label gives none. Integer ceiling: (3L + 1) // 2."""
@@ -990,7 +1456,10 @@ def product_withdrawal(
     states no goat value AND some ingredient (or the product, with none) has
     no table value for this route is the off-label term added:
     max(28, ceil(1.5 x the label's longest value for any species)), 28 when
-    the label gives none. Closantel's table value is never multiplied. A
+    the label gives none. Closantel's table value is never multiplied.
+    medicine-fu-01: an ingredient's goat withdrawal floor
+    (GOAT_WITHDRAWAL_FLOOR_DAYS, floor_days) is one more TABLE candidate; it
+    never makes the ingredient tabled, so it only ever raises the hold. A
     VACCINE: its goat value above 0; with none and another species' value
     above 0, the off-label term; otherwise none (a clostridial nil holds
     nothing). A hold of 0 days is none.
@@ -1015,6 +1484,9 @@ def product_withdrawal(
             days = longest_table_days(code)
         if days is not None:
             candidates.append(Withdrawal(days, "TABLE", code, product_id))
+        floor = floor_days(code, cls)
+        if floor is not None:
+            candidates.append(Withdrawal(floor, "TABLE", code, product_id))
     if label_goat_days is None and untabled:
         if label_longest_days:
             candidates.append(
@@ -1031,7 +1503,9 @@ def unregistered_withdrawal(substances: Sequence[str], route: str | None) -> Wit
     at least UNREGISTERED_MIN_WITHDRAWAL_DAYS, raised by the longest table
     value of the substances it names for the record's route class (a
     substance listed only for other routes, or any route when the route is
-    unknown, by its longest value)."""
+    unknown, by its longest value), and (medicine-fu-01) by each one's goat
+    withdrawal floor (floor_days): typed imidocarb holds 320 days, typed
+    gentamicin 548."""
     cls = route_class(route)
     candidates = [Withdrawal(UNREGISTERED_MIN_WITHDRAWAL_DAYS, "UNREGISTERED")]
     for code in substances:
@@ -1040,6 +1514,9 @@ def unregistered_withdrawal(substances: Sequence[str], route: str | None) -> Wit
             days = longest_table_days(code)
         if days is not None:
             candidates.append(Withdrawal(days, "UNREGISTERED", code))
+        floor = floor_days(code, cls)
+        if floor is not None:
+            candidates.append(Withdrawal(floor, "UNREGISTERED", code))
     return _best(candidates) or candidates[0]
 
 
@@ -1831,3 +2308,214 @@ def json_array_literal(values: Sequence[str]) -> str:
         if not re.fullmatch(r"[A-Za-z_]+", value):
             raise ValueError(f"not a vocabulary code: {value!r}")
     return "[" + ", ".join(f'"{value}"' for value in values) + "]"
+
+
+# ---------------------------------------------------------------------------
+# Prescriptions and the reserve rule (medicine-fu-01, pa-22 parts 2-4)
+# ---------------------------------------------------------------------------
+# A row that gives a paperwork substance stores how its prescription stands:
+# PRESCRIBED (the vet's name and the prescription's reference, with a
+# justification for a reserve antibiotic), MISSING (already given without
+# that paperwork: saved with its hold, and the vet gets a review duty) or
+# SELLER (a seller's dose recorded from the arrival card).
+PrescriptionState = Literal["PRESCRIBED", "MISSING", "SELLER"]
+PRESCRIPTION_STATES: tuple[PrescriptionState, ...] = ("PRESCRIBED", "MISSING", "SELLER")
+# A reserve antibiotic's justification: a lab culture result (with the lab and
+# its report reference) or the vet's written reason (AMEG B: "based on
+# antimicrobial susceptibility testing, wherever possible").
+JustificationKind = Literal["CULTURE", "VET_REASON"]
+JUSTIFICATION_KINDS: tuple[JustificationKind, ...] = ("CULTURE", "VET_REASON")
+# Why only a culture result will do: a category A combination, or a reserve
+# drug for a male of a Bakrid's lot within RESERVE_BAKRID_WINDOW_DAYS of it.
+CultureReason = Literal["CATEGORY_A", "BAKRID_LOT"]
+MAX_PRESCRIPTION_REF_LENGTH = 120
+MAX_JUSTIFICATION_LENGTH = 255
+
+# ---------------------------------------------------------------------------
+# The Bakrid caution's medicine kind (medicine-fu-01, pa-22 part 1, OD-16)
+# ---------------------------------------------------------------------------
+BakridMedicineKind = Literal["ANTIBIOTIC", "DRENCH", "OTHER"]
+# The classes a drench gives (a dewormer or an oral coccidiostat).
+DRENCH_KIND_CLASSES: tuple[str, ...] = (*ANTHELMINTIC_CLASSES, COCCIDIOSTAT)
+
+
+def bakrid_medicine_kind(
+    event_type: str, substances: Iterable[str], route: str | None
+) -> BakridMedicineKind:
+    """How the Bakrid caution words a row (OD-16: "keep that line for
+    drenches only"): ANTIBIOTIC when it gives any antibiotic (never steer to a
+    shorter hold, never switch antibiotics: Batey et al. 2024); DRENCH for a
+    deworming record, or a row whose substances are all dewormers or
+    coccidiostats given by mouth or by an unknown route; OTHER otherwise (an
+    NSAID, an acaricide, a tick fever medicine, an injected ivermectin on a
+    treatment, a vaccine, nothing named)."""
+    codes = set(substances)
+    if codes & set(ANTIBIOTICS):
+        return "ANTIBIOTIC"
+    if event_type == "DEWORMING":
+        return "DRENCH"
+    if (
+        codes
+        and route_class(route) in (None, "ORAL")
+        and all(classes_of([code]) & set(DRENCH_KIND_CLASSES) for code in codes)
+    ):
+        return "DRENCH"
+    return "OTHER"
+
+
+# ---------------------------------------------------------------------------
+# Tick checks and the farm's tick drug (medicine-fu-01, pa-27 part 2, OD-7)
+# ---------------------------------------------------------------------------
+# OD-7 (research P11): count the live adult ticks on 5 goats before a pen's
+# treatment, and again 5 to 7 days after it.
+TICK_CHECK_GOATS = 5
+TICK_RECHECK_FROM_DAYS = 5
+TICK_RECHECK_TO_DAYS = 7
+# WAAVP 2022 ectoparasite guideline A.3.3.1 (90% on live attached ticks) and
+# the EMA cattle ectoparasiticide guideline (more than 90% for ticks): the
+# drug worked when the live ticks fell by at least 9 in 10.
+ACARICIDE_MIN_EFFICACY_PERCENT = 90
+# A research decision: fewer than 20 ticks counted before can show the drug
+# worked but never that it failed (a small sample).
+TICK_CHECK_MIN_TICKS_BEFORE = 20
+# Engineering bound of one goat's count.
+TICK_COUNT_MAX = 999
+# A goat given another acaricide in the 7 days before a treatment is not
+# counted (its ticks already met a drug), nor one dipped the day before (the
+# test dip): a check of the same pen from the day before stands for the pen.
+TICK_CHECK_RECENT_TREATMENT_DAYS = 7
+TICK_CHECK_SAME_TREATMENT_DAYS = 1
+# Late-pregnant and kidding does are only spot-treated (CAL-ECTOPARASITE), so
+# they are never counted, and a pen of them is never asked: the pens
+# levamisole avoids, and an open pregnancy from the late-pregnancy day.
+SPOT_TREAT_ONLY_BUCKETS: tuple[str, ...] = ("PREGNANCY_LATE", "DELIVERY")
+SPOT_TREAT_ONLY_FROM_GESTATION_DAY = GOAT_PROFILE.pregnancy_late_day
+TickAnswer = Literal["COUNTED", "NOT_COUNTED", "NO_TICKS", "TEST_DIP"]
+# COUNTED: 5 goats counted before treating; NOT_COUNTED: treated before
+# counting (a recheck of 5 goats then, without a verdict of failure);
+# NO_TICKS: lice or mange only; TEST_DIP: the test-dip goats, the pen is
+# treated the next day.
+TICK_CHECK_ANSWERS: tuple[TickAnswer, ...] = ("COUNTED", "NOT_COUNTED", "NO_TICKS", "TEST_DIP")
+RECHECKED_TICK_ANSWERS: tuple[TickAnswer, ...] = ("COUNTED", "NOT_COUNTED")
+TickResult = Literal["WORKED", "FAILED", "UNCLEAR"]
+TICK_RESULTS: tuple[TickResult, ...] = ("WORKED", "FAILED", "UNCLEAR")
+TickUnclearReason = Literal[
+    "RETREATED", "GOAT_NOT_COUNTED", "NONE_LEFT", "NO_BEFORE_COUNT", "FEW_TICKS", "APPLICATION"
+]
+TICK_UNCLEAR_REASONS: tuple[TickUnclearReason, ...] = (
+    "RETREATED",
+    "GOAT_NOT_COUNTED",
+    "NONE_LEFT",
+    "NO_BEFORE_COUNT",
+    "FEW_TICKS",
+    "APPLICATION",
+)
+# The farm's tick drug: a pyrethroid until a recheck records that ticks
+# survived one here, then amitraz by its label, then the drug the vet names.
+TickDrug = Literal["PYRETHROID", "AMITRAZ", "VET"]
+TICK_DRUGS: tuple[TickDrug, ...] = ("PYRETHROID", "AMITRAZ", "VET")
+_TENTH_PERCENT = Decimal("0.1")
+
+
+def tick_efficacy_percent(before: int, after: int) -> Decimal | None:
+    """100 x (before - after) / before, to one decimal place (half up); None
+    when nothing was counted before."""
+    if before <= 0:
+        return None
+    return (Decimal(100) * (before - after) / before).quantize(
+        _TENTH_PERCENT, rounding=ROUND_HALF_UP
+    )
+
+
+@dataclass(frozen=True)
+class TickGoatCount:
+    """One marked goat of a recheck: its live adult ticks before treating
+    (None on a check counted only after), after (None: not counted), and
+    whether it left the herd before the recount."""
+
+    before: int | None
+    after: int | None
+    departed: bool = False
+
+
+@dataclass(frozen=True)
+class TickVerdict:
+    """A recheck's verdict: WORKED, FAILED, UNCLEAR (with its reason), or
+    CONFIRM (the counts would record a failure: the crew confirms them and
+    the label application first). ``efficacy``: the fall in live ticks, when
+    there were before counts."""
+
+    result: TickResult | Literal["CONFIRM"]
+    reason: TickUnclearReason | None
+    efficacy: Decimal | None
+
+
+def tick_verdict(
+    answer: str,
+    goats: Sequence[TickGoatCount],
+    *,
+    retreated: bool = False,
+    failure_confirmed: bool = False,
+    application_ok: bool = False,
+) -> TickVerdict:
+    """A recheck's verdict on live adult ticks (OD-7, OD-9's verdicts with an
+    inconclusive band), in order:
+
+    1. another acaricide given to a marked goat between the treatment and
+       the recount: UNCLEAR RETREATED;
+    2. a marked goat still in the herd left uncounted: UNCLEAR
+       GOAT_NOT_COUNTED;
+    3. no goat counted: UNCLEAR NONE_LEFT;
+    4. a check counted only after the treatment (NOT_COUNTED): WORKED when no
+       live tick is left, else UNCLEAR NO_BEFORE_COUNT (persisting ticks may
+       be re-infestation: never a failure without before counts);
+    5. 10 x the ticks after at most the ticks before (a fall of at least
+       ACARICIDE_MIN_EFFICACY_PERCENT): WORKED;
+    6. fewer than TICK_CHECK_MIN_TICKS_BEFORE before: UNCLEAR FEW_TICKS;
+    7. not yet confirmed: CONFIRM;
+    8. the pen not treated by the label: UNCLEAR APPLICATION;
+    9. FAILED.
+
+    A departed goat's counts are left out of both sums."""
+    counted = [goat for goat in goats if not goat.departed and goat.after is not None]
+    before = sum(goat.before or 0 for goat in counted)
+    after = sum(goat.after or 0 for goat in counted)
+    efficacy = tick_efficacy_percent(before, after) if answer == "COUNTED" and counted else None
+    if retreated:
+        return TickVerdict("UNCLEAR", "RETREATED", efficacy)
+    if any(not goat.departed and goat.after is None for goat in goats):
+        return TickVerdict("UNCLEAR", "GOAT_NOT_COUNTED", efficacy)
+    if not counted:
+        return TickVerdict("UNCLEAR", "NONE_LEFT", None)
+    if answer != "COUNTED":
+        if after == 0:
+            return TickVerdict("WORKED", None, None)
+        return TickVerdict("UNCLEAR", "NO_BEFORE_COUNT", None)
+    if 10 * after <= before:
+        return TickVerdict("WORKED", None, efficacy)
+    if before < TICK_CHECK_MIN_TICKS_BEFORE:
+        return TickVerdict("UNCLEAR", "FEW_TICKS", efficacy)
+    if not failure_confirmed:
+        return TickVerdict("CONFIRM", None, efficacy)
+    if not application_ok:
+        return TickVerdict("UNCLEAR", "APPLICATION", efficacy)
+    return TickVerdict("FAILED", None, efficacy)
+
+
+def acaricide_classes_of(substances: Iterable[str]) -> tuple[str, ...]:
+    """The acaricide classes ``substances`` give, in ACARICIDE_CLASSES order."""
+    found = classes_of(substances)
+    return tuple(cls for cls in ACARICIDE_CLASSES if cls in found)
+
+
+def farm_tick_drug(failed_classes: Iterable[str]) -> TickDrug:
+    """The farm's tick drug from the acaricide classes that failed here
+    (OD-7; DAHD: rotational use of different acaricides): PYRETHROID while
+    no pyrethroid failed; AMITRAZ once one did and amitraz has not; VET (the
+    drug the vet names) when both failed."""
+    failed = set(failed_classes)
+    if PYRETHROID not in failed:
+        return "PYRETHROID"
+    if FORMAMIDINE not in failed:
+        return "AMITRAZ"
+    return "VET"

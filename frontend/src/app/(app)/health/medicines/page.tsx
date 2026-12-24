@@ -12,20 +12,33 @@
  * it. A product is never edited: archive it and add it
  * again (records keep their dates). The reference card states the goat
  * table, the doses and the procedures the record form shows.
+ *
+ * medicine-fu-01: the reference names each antibiotic's AMEG category and
+ * which medicines need the vet's prescription, the goat withdrawal floors,
+ * the farm's tick drug with the failures that set it, and the latest tick
+ * checks, each linking to its recheck page. India's animal-use bans cannot
+ * be ticked as ingredients.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, BookOpen, Pill, Plus } from "lucide-react";
+import { Archive, BookOpen, Bug, Pill, Plus } from "lucide-react";
+import Link from "next/link";
 import { Suspense, useState, type FormEvent } from "react";
 
 import {
   getMedicineRegisterApiHealthMedicinesGetQueryKey,
   useArchiveMedicineApiHealthMedicinesProductIdArchivePost,
+  useListTickChecksApiHealthTickChecksGet,
   useMedicineRegisterApiHealthMedicinesGet,
   useRegisterMedicineApiHealthMedicinesPost,
   useScheduleTemplatesApiHealthScheduleTemplatesGet,
 } from "@/api/generated/endpoints";
-import type { MedicineProductIn, MedicineProductOut } from "@/api/generated/models";
+import type {
+  MedicineProductIn,
+  MedicineProductOut,
+  MedicineSubstanceOut,
+  TickCheckSummaryOut,
+} from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -56,27 +69,63 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
 import { enumLabel } from "@/lib/enum-labels";
-import { useT, type MessageKey, type TFn } from "@/lib/i18n";
-import { percentWv, ruleLabel, substanceLabel, SUBSTANCE_CODES } from "@/lib/medicines";
+import { useLanguage, useT, type Language, type MessageKey, type TFn } from "@/lib/i18n";
+import { formatDate } from "@/lib/format";
+import {
+  ACARICIDE_PROCEDURE_STEPS,
+  PROHIBITED_PROCEDURE_STEPS,
+  SUBSTANCE_CLASSES,
+  SUBSTANCE_CODES,
+  percentWv,
+  procedureSteps,
+  ruleLabel,
+  substanceLabel,
+  substanceList,
+} from "@/lib/medicines";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { toast } from "@/lib/toast";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 
 const ROUTES = ["ORAL", "SC", "IM", "IV", "TOPICAL", "INTRANASAL"] as const;
-const PROHIBITED = new Set([
-  "nitrofuran",
-  "nitroimidazole",
-  "glycopeptide",
-  "chloramphenicol",
-  "colistin",
-  "streptomycin",
-  "dihydrostreptomycin",
-  "sulphamethoxazole",
-  "carbadox",
-]);
+/** The refused ingredients (FSSAI's list and India's animal-use bans): every
+ *  reference code of the PROHIBITED class, from the mirror a backend test
+ *  holds to the reference (medicine-fu-01: never a hand-kept list). */
+const PROHIBITED = new Set<string>(SUBSTANCE_CODES.filter((code) => SUBSTANCE_CLASSES[code].includes("PROHIBITED")));
 
 function steps(t: TFn, prefix: string, count: number): string[] {
-  return Array.from({ length: count }, (_, index) => t(`${prefix}.step${index + 1}` as MessageKey));
+  return procedureSteps(t, prefix, count);
+}
+
+const CATEGORY_KEYS: Readonly<Record<string, MessageKey>> = {
+  A: "medicines.reference.category.A",
+  B: "medicines.reference.category.B",
+  C: "medicines.reference.category.C",
+  D: "medicines.reference.category.D",
+};
+
+/** medicine-fu-01: a prescription medicine's line: its name and, for an
+ *  antibiotic, its AMEG category. */
+function prescriptionText(t: TFn, item: MedicineSubstanceOut): string {
+  const key = item.importance ? CATEGORY_KEYS[item.importance] : undefined;
+  return key === undefined ? substanceLabel(t, item.code) : `${substanceLabel(t, item.code)}: ${t(key)}`;
+}
+
+/** medicine-fu-01: a tick check's pen ("Batch #12" for a batch). */
+function tickPenText(t: TFn, language: Language, check: Pick<TickCheckSummaryOut, "bucket" | "purchase_batch_id">): string {
+  if (check.purchase_batch_id != null) return t("tickCheck.batch", { id: check.purchase_batch_id });
+  return check.bucket ? enumLabel("bucket", check.bucket, language) : "—";
+}
+
+/** medicine-fu-01: a tick check's recheck state in a word or two. */
+function tickResultText(t: TFn, check: TickCheckSummaryOut): string {
+  if (check.voided) return t("tickCheck.voidedShort");
+  if (check.result === "WORKED" || check.result === "FAILED" || check.result === "UNCLEAR") {
+    return t(`tickCheck.resultShort.${check.result}`);
+  }
+  if (check.recheck_from && check.recheck_to) {
+    return t("tickCheck.pending", { from: formatDate(check.recheck_from), to: formatDate(check.recheck_to) });
+  }
+  return "—";
 }
 
 /** An ingredient on the list: its strength in mg per ml and, beside it, the
@@ -396,6 +445,10 @@ function MedicinesPageContent({ perms }: { perms: PermissionsState }) {
   const archive = useArchiveMedicineApiHealthMedicinesProductIdArchivePost();
   const data = register.data?.status === 200 ? register.data.data : undefined;
   const products = data?.products ?? [];
+  const { language } = useLanguage();
+  // medicine-fu-01: the latest tick checks (newest treatment first).
+  const tickChecks = useListTickChecksApiHealthTickChecksGet({ limit: 20 });
+  const checks = tickChecks.data?.status === 200 ? tickChecks.data.data.checks : undefined;
 
   async function archiveProduct(product: MedicineProductOut) {
     try {
@@ -572,6 +625,36 @@ function MedicinesPageContent({ perms }: { perms: PermissionsState }) {
                       </li>
                     ))}
                 </ul>
+                <div data-testid="medicines-reference-prescription">
+                  <p className="font-medium">{t("medicines.reference.prescriptionTitle")}</p>
+                  <ul className="list-disc pl-5">
+                    {data.substances
+                      .filter((item) => item.prescription)
+                      .map((item) => (
+                        <li key={item.code} data-testid={`medicines-prescription-${item.code}`}>
+                          {prescriptionText(t, item)}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+                <div data-testid="medicines-reference-floors">
+                  <p className="font-medium">{t("medicines.reference.floorsTitle")}</p>
+                  <ul className="list-disc pl-5">
+                    {data.substances
+                      .filter((item) => Object.keys(item.floor_days ?? {}).length > 0)
+                      .flatMap((item) =>
+                        Object.entries(item.floor_days ?? {}).map(([route, days]) => (
+                          <li key={`${item.code}-${route}`} data-testid={`medicines-floor-${item.code}-${route}`}>
+                            {t("medicines.reference.floor", {
+                              substance:
+                                route === "ANY" ? substanceLabel(t, item.code) : `${substanceLabel(t, item.code)} (${route})`,
+                              days,
+                            })}
+                          </li>
+                        )),
+                      )}
+                  </ul>
+                </div>
                 <div>
                   <p className="font-medium">{t("medicines.reference.refused")}</p>
                   <ul className="list-disc pl-5" data-testid="medicines-reference-refused">
@@ -582,7 +665,7 @@ function MedicinesPageContent({ perms }: { perms: PermissionsState }) {
                       ))}
                   </ul>
                   <ol className="mt-1 list-decimal pl-5">
-                    {steps(t, "health.medicine.prohibited", 4).map((step) => (
+                    {steps(t, "health.medicine.prohibited", PROHIBITED_PROCEDURE_STEPS).map((step) => (
                       <li key={step}>{step}</li>
                     ))}
                   </ol>
@@ -590,8 +673,8 @@ function MedicinesPageContent({ perms }: { perms: PermissionsState }) {
                 <div>
                   <p className="font-medium">{t("health.medicine.acaricideTitle")}</p>
                   <p>{t("health.medicine.testDip")}</p>
-                  <ol className="list-decimal pl-5">
-                    {steps(t, "health.medicine.acaricide", 8).map((step) => (
+                  <ol className="list-decimal pl-5" data-testid="medicines-reference-acaricide">
+                    {steps(t, "health.medicine.acaricide", ACARICIDE_PROCEDURE_STEPS).map((step) => (
                       <li key={step}>{step}</li>
                     ))}
                   </ol>
@@ -609,6 +692,93 @@ function MedicinesPageContent({ perms }: { perms: PermissionsState }) {
           </CardContent>
         </Card>
       ) : null}
+      <DataTableCard
+        title={t("medicines.tickChecks.title")}
+        description={
+          data?.tick_drug ? (
+            <span className="space-y-1">
+              <span className="block font-medium" data-testid="medicines-tick-drug">
+                {t(`health.medicine.tickDrug.${data.tick_drug.drug}`)}
+              </span>
+              {(data.tick_drug.failures ?? []).map((failure) => (
+                <Link
+                  key={`${failure.cls}-${failure.check_id}`}
+                  href={`/health/tick-checks/${failure.check_id}`}
+                  className="block text-primary underline"
+                  data-testid={`medicines-tick-failure-${failure.check_id}`}
+                >
+                  {t("medicines.tickFailure", {
+                    drug: substanceLabel(t, failure.substance),
+                    date: formatDate(failure.on),
+                  })}
+                </Link>
+              ))}
+            </span>
+          ) : undefined
+        }
+        actions={<Bug className="size-4 text-primary" aria-hidden="true" />}
+      >
+        {tickChecks.isPending ? (
+          <div data-testid="medicines-tick-checks-loading">
+            <InlineLoading className="justify-center py-6" />
+          </div>
+        ) : checks === undefined ? (
+          <p className="text-sm text-muted-foreground" data-testid="medicines-tick-checks-failed">
+            {t("medicines.tickChecks.loadFailed")}
+          </p>
+        ) : checks.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="medicines-tick-checks-empty">
+            {t("medicines.tickChecks.empty")}
+          </p>
+        ) : (
+          <Table data-testid="medicines-tick-checks">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("medicines.tickChecks.column.pen")}</TableHead>
+                <TableHead>{t("medicines.tickChecks.column.treated")}</TableHead>
+                <TableHead>{t("medicines.tickChecks.column.drugs")}</TableHead>
+                <TableHead>{t("medicines.tickChecks.column.answer")}</TableHead>
+                <TableHead>{t("medicines.tickChecks.column.result")}</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {checks.map((check) => (
+                <TableRow key={check.id} data-testid={`medicines-tick-check-${check.id}`}>
+                  <TableCell>{tickPenText(t, language, check)}</TableCell>
+                  <TableCell>{formatDate(check.treated_on)}</TableCell>
+                  <TableCell>{substanceList(t, check.substances)}</TableCell>
+                  <TableCell>{t(`health.medicine.tick.answer.${check.answer}`)}</TableCell>
+                  <TableCell
+                    data-tone={
+                      check.voided
+                        ? undefined
+                        : check.result === "FAILED"
+                          ? "destructive"
+                          : check.result === "WORKED"
+                            ? "success"
+                            : check.result === "UNCLEAR"
+                              ? "warning"
+                              : undefined
+                    }
+                  >
+                    {tickResultText(t, check)}
+                  </TableCell>
+                  <TableCell>
+                    <Link
+                      href={`/health/tick-checks/${check.id}`}
+                      className="text-primary underline"
+                      data-testid={`medicines-tick-check-open-${check.id}`}
+                    >
+                      {t("medicines.tickChecks.open")}
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </DataTableCard>
       {canManage ? <AddMedicineDialog open={adding} onOpenChange={setAdding} /> : null}
     </div>
   );

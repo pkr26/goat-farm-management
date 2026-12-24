@@ -11,6 +11,17 @@
  * mirrors to the reference), and keeps the record form's answers bound to
  * the question each one answered (repair I23): an answer whose inputs change
  * lapses and is asked again, and is never sent once it no longer applies.
+ *
+ * medicine-fu-01 (pa-22, pa-27): the prescription facts of an antibiotic, a
+ * pain and fever medicine or a tick fever medicine (the prescription's
+ * number or date, a reserve antibiotic's culture result or the vet's written
+ * reason) are plain values, sent only while the ready check asks for them;
+ * 'Already given without this paperwork' is stamped (W) and sent only while
+ * a needed fact is empty; the tick question of a pen's or batch's acaricide
+ * treatment (the answer and the 5 marked goats' counts) is stamped (T) over
+ * the treatment, not over the goats written, so leaving one goat out drops
+ * only her row. The limits (how many goats, the largest count, the recheck
+ * window) come from the check, never from constants here.
  */
 
 import type {
@@ -18,6 +29,8 @@ import type {
   MedicineCheckOut,
   MedicineDoseOut,
   MedicineNoteOut,
+  PrescriptionAskOut,
+  TickCheckAskOut,
 } from "@/api/generated/models";
 import { DOSED_ON_MAX_LAG_DAYS } from "@/lib/backend-caps";
 import { daysBetween } from "@/lib/format";
@@ -30,6 +43,26 @@ export const DOSING_EVENT_TYPES = ["TREATMENT", "DEWORMING", "VITAMIN"] as const
 /** The record types the medicine check reads (an exam never doses). */
 export const MEDICINE_CHECK_TYPES = [...DOSING_EVENT_TYPES, "FOOTBATH", "VACCINE"] as const;
 
+/** Each crew procedure's step count (medicine-fu-01): the catalog holds
+ *  exactly these steps (health.medicine.procedure.step1..13, P2;
+ *  health.medicine.acaricide.step1..11, P5; tickCheck.procedure.step1..5,
+ *  P8; health.medicine.prohibited.step1..4, P4), and docs/field-workflows.md
+ *  repeats them word for word (a backend test holds both). */
+export const MEDICINE_PROCEDURE_STEPS = 13;
+export const ACARICIDE_PROCEDURE_STEPS = 11;
+export const TICK_RECHECK_PROCEDURE_STEPS = 5;
+export const PROHIBITED_PROCEDURE_STEPS = 4;
+
+/** The tick recount's bounds (TickRecheckIn: 1 to 5 goats, each 0 to 999
+ *  live adult ticks; medicine_reference TICK_CHECK_GOATS, TICK_COUNT_MAX). */
+export const TICK_RECHECK_MAX_GOATS = 5;
+export const TICK_RECOUNT_MAX = 999;
+
+/** A procedure's steps in order, from the catalog. */
+export function procedureSteps(t: TFn, prefix: string, count: number): string[] {
+  return Array.from({ length: count }, (_, index) => t(`${prefix}.step${index + 1}` as MessageKey));
+}
+
 /** Whether a record type picks products from the farm's list, and of which kind. */
 export function productKindFor(type: string): "MEDICINE" | "VACCINE" | null {
   if ((DOSING_EVENT_TYPES as readonly string[]).includes(type)) return "MEDICINE";
@@ -39,15 +72,20 @@ export function productKindFor(type: string): "MEDICINE" | "VACCINE" | null {
 
 /** The reference's substance codes (models/medicine_reference.SUBSTANCES). */
 export const SUBSTANCE_CODES = [
-  "fenbendazole", "albendazole", "triclabendazole", "levamisole", "tetramisole",
-  "ivermectin", "moxidectin", "doramectin", "eprinomectin", "abamectin",
-  "closantel", "rafoxanide", "oxyclozanide", "niclosamide", "toltrazuril", "amprolium",
-  "cypermethrin", "deltamethrin", "flumethrin", "amitraz", "chlorpyrifos", "coumaphos",
-  "diazinon", "dichlorvos", "malathion", "phoxim", "trichlorfon", "fenthion",
-  "propetamphos", "ethion", "oxytetracycline", "tylosin", "enrofloxacin", "ceftiofur",
-  "penicillin", "meloxicam", "flunixin", "nitrofuran", "nitroimidazole", "glycopeptide",
-  "chloramphenicol", "colistin", "streptomycin", "dihydrostreptomycin",
-  "sulphamethoxazole", "carbadox",
+  "fenbendazole", "albendazole", "triclabendazole", "levamisole", "tetramisole", "ivermectin",
+  "moxidectin", "doramectin", "eprinomectin", "abamectin", "closantel", "rafoxanide",
+  "oxyclozanide", "niclosamide", "toltrazuril", "amprolium", "cypermethrin", "deltamethrin",
+  "flumethrin", "fenvalerate", "permethrin", "amitraz", "fipronil", "chlorpyrifos", "coumaphos",
+  "diazinon", "dichlorvos", "malathion", "phoxim", "trichlorfon", "fenthion", "propetamphos",
+  "ethion", "oxytetracycline", "tylosin", "enrofloxacin", "ceftiofur", "penicillin", "amoxicillin",
+  "ampicillin", "cloxacillin", "doxycycline", "chlortetracycline", "tetracycline", "florfenicol",
+  "lincomycin", "tilmicosin", "tulathromycin", "aminoglycoside", "sulphonamide", "quinolone",
+  "cephalosporin", "cefalexin", "clavulanate", "sulbactam", "tazobactam", "meloxicam", "flunixin",
+  "buparvaquone", "diminazene", "imidocarb", "nitrofuran", "nitroimidazole", "glycopeptide",
+  "chloramphenicol", "colistin", "streptomycin", "dihydrostreptomycin", "sulphamethoxazole",
+  "carbadox", "ureidopenicillin", "ceftaroline", "carbapenem", "monobactam", "lipopeptide",
+  "oxazolidinone", "fidaxomicin", "plazomicin", "glycylcycline", "antiviral", "nitazoxanide",
+  "diclofenac", "aceclofenac", "ketoprofen", "nimesulide",
 ] as const;
 export type SubstanceCode = (typeof SUBSTANCE_CODES)[number];
 
@@ -92,7 +130,8 @@ export function ruleLabel(t: TFn, rule: string | null | undefined): string {
 
 const CLASSES = [
   "BENZIMIDAZOLE", "IMIDAZOTHIAZOLE", "MACROCYCLIC_LACTONE", "SALICYLANILIDE", "COCCIDIOSTAT",
-  "PYRETHROID", "ORGANOPHOSPHATE", "FORMAMIDINE", "ANTIBIOTIC", "NSAID", "PROHIBITED",
+  "PYRETHROID", "ORGANOPHOSPHATE", "FORMAMIDINE", "ANTIBIOTIC", "NSAID", "TICK_FEVER",
+  "BETA_LACTAMASE_INHIBITOR", "PHENYLPYRAZOLE", "PROHIBITED",
 ] as const;
 
 export function classLabel(t: TFn, code: string): string {
@@ -113,6 +152,17 @@ export function cautionKey(caution: Pick<MedicineCautionOut, "kind" | "animal_id
 function param(caution: { params?: Record<string, string | number> }, name: string): string {
   const value = caution.params?.[name];
   return value === undefined ? "" : String(value);
+}
+
+function codesOf(joined: string): string[] {
+  return joined.split(",").filter(Boolean);
+}
+
+/** A product caution's drugs: every code in ``substances`` when there are
+ *  more than one, else its ``substance`` (medicine-fu-01). */
+function cautionDrugs(t: TFn, caution: { params?: Record<string, string | number> }): string {
+  const many = codesOf(param(caution, "substances"));
+  return substanceList(t, many.length > 0 ? many : codesOf(param(caution, "substance")));
 }
 
 /** The worker's sentence for a caution the check returned. */
@@ -143,13 +193,54 @@ export function cautionText(t: TFn, caution: MedicineCautionOut, festivalDate: (
     case "LEVAMISOLE_WITH_ORGANOPHOSPHATE":
       return t("health.medicine.caution.levamisoleWithOrganophosphate");
     case "ORGANOPHOSPHATE":
-      return t("health.medicine.caution.organophosphate", {
-        drug: substanceLabel(t, param(caution, "substance")),
-      });
+      // medicine-fu-01: every organophosphate the record gives, in every
+      // tick state (the farm never uses one).
+      return t("health.medicine.caution.organophosphate", { drugs: cautionDrugs(t, caution) });
     case "NON_PYRETHROID_ACARICIDE":
-      return t("health.medicine.caution.nonPyrethroid", {
+      // medicine-fu-01 (OD-7): in the AMITRAZ state (``farm_drug``) the
+      // farm's tick drug is amitraz, so the sentence never says pyrethroids
+      // only; the server sends none in the VET state.
+      return t(
+        param(caution, "farm_drug") === "AMITRAZ"
+          ? "health.medicine.caution.nonPyrethroidAmitraz"
+          : "health.medicine.caution.nonPyrethroid",
+        { drugs: cautionDrugs(t, caution) },
+      );
+    case "ACARICIDE_FAILED": {
+      // medicine-fu-01: ticks survived this drug's class on this farm; the
+      // sentence names each failure and the farm's next drug.
+      const failures = param(caution, "failures")
+        .split(",")
+        .filter(Boolean)
+        .map((item) => {
+          const [code = "", on = ""] = item.split(":");
+          return t("health.medicine.caution.tickFailure", {
+            drug: substanceLabel(t, code),
+            date: on ? festivalDate(on) : "",
+          });
+        })
+        .join(", ");
+      const next = param(caution, "next");
+      return t(
+        next === "PYRETHROID"
+          ? "health.medicine.caution.acaricideFailedPyrethroid"
+          : next === "VET"
+            ? "health.medicine.caution.acaricideFailedVet"
+            : "health.medicine.caution.acaricideFailed",
+        { failures },
+      );
+    }
+    case "IMIDOCARB_SAME_DAY":
+      return t("health.medicine.caution.imidocarbSameDay", {
+        drugs: substanceList(t, codesOf(param(caution, "with"))),
+      });
+    case "TICK_FEVER_PREGNANCY":
+      return t("health.medicine.caution.tickFeverPregnancy", {
+        day: param(caution, "gestation_day"),
         drug: substanceLabel(t, param(caution, "substance")),
       });
+    case "GOAT_FATAL":
+      return t("health.medicine.caution.goatFatal", { drugs: cautionDrugs(t, caution) });
     case "DOUBLE_DOSE": {
       // repair (round 5): one drug twice for this goat, from two of the
       // medicines picked for her, or levamisole on a day another record
@@ -168,15 +259,24 @@ export function cautionText(t: TFn, caution: MedicineCautionOut, festivalDate: (
         ? `${sentence} ${t("health.medicine.caution.doubleDose", { drugs: substanceList(t, twice) })}`
         : sentence;
     }
-    case "BAKRID_WITHDRAWAL":
+    case "BAKRID_WITHDRAWAL": {
       // repair (I20): the hold that reaches Bakrid is the date typed in
-      // 'Withdrawal until', not the medicine's own rule.
+      // 'Withdrawal until', not the medicine's own rule. medicine-fu-01
+      // (pa-22 part 1): a drench may be swapped for one with a shorter hold;
+      // an antibiotic never is (the first-line drug, as the vet prescribed);
+      // any other medicine gets the neutral sentence.
+      const medicine = param(caution, "medicine");
       return t(
         param(caution, "hold") === "typed"
           ? "health.medicine.caution.bakridTypedHold"
-          : "health.medicine.caution.bakridWithdrawal",
+          : medicine === "ANTIBIOTIC"
+            ? "health.medicine.caution.bakridAntibiotic"
+            : medicine === "DRENCH"
+              ? "health.medicine.caution.bakridDrench"
+              : "health.medicine.caution.bakridWithdrawal",
         { date: festivalDate(param(caution, "festival")) },
       );
+    }
     default:
       return caution.kind;
   }
@@ -208,6 +308,15 @@ export function cautionSubstances(
     case "LEVAMISOLE_LATE_PREGNANCY":
     case "LEVAMISOLE_WITH_ORGANOPHOSPHATE":
       return ["levamisole", "tetramisole"];
+    case "IMIDOCARB_SAME_DAY":
+      // medicine-fu-01: this row's own partners of imidocarb (levamisole,
+      // tetramisole or an organophosphate); with none here ('leave' absent)
+      // the caution can only be answered 'Given anyway' or by leaving her out.
+      return String(params?.leave ?? "")
+        .split(",")
+        .filter(Boolean);
+    case "TICK_FEVER_PREGNANCY":
+      return params?.substance ? [String(params.substance)] : [];
     default:
       return [];
   }
@@ -308,6 +417,39 @@ export interface MedicineChoices {
    *  the note after the save (her cautions leave the check with her). */
   leftOutMarks: Record<number, string[]>;
   leftOutFor: string;
+  /** medicine-fu-01: the prescription's number or date, as typed. A plain
+   *  value (one prescription covers the handling): sent only while the
+   *  ready check asks for the paperwork. */
+  prescriptionRef: string;
+  /** A reserve antibiotic's justification: a lab culture result or the
+   *  vet's written reason, and its text. Plain values, sent only while the
+   *  ready check names a reserve antibiotic. */
+  justificationKind: "" | JustificationKind;
+  justification: string;
+  /** 'Already given without this paperwork' (stamp W): sent only while a
+   *  needed fact is empty. */
+  prescriptionMissing: boolean;
+  prescriptionMissingFor: string;
+  /** The tick question's answer (stamp T) and, for COUNTED, the marked
+   *  goats in order (a goat not chosen yet is null; the count as typed). */
+  tickAnswer: "" | TickAnswer;
+  tickRows: TickRow[];
+  tickFor: string;
+}
+
+/** A reserve antibiotic's justification kinds (medicine_reference
+ *  JUSTIFICATION_KINDS). */
+export const JUSTIFICATION_KINDS = ["CULTURE", "VET_REASON"] as const;
+export type JustificationKind = (typeof JUSTIFICATION_KINDS)[number];
+
+/** The tick question's answers (medicine_reference TICK_CHECK_ANSWERS). */
+export const TICK_ANSWERS = ["COUNTED", "NOT_COUNTED", "NO_TICKS", "TEST_DIP"] as const;
+export type TickAnswer = (typeof TICK_ANSWERS)[number];
+
+/** One marked goat's row on the record form. */
+export interface TickRow {
+  animalId: number | null;
+  ticks: string;
 }
 
 export const NO_MEDICINE_CHOICES: MedicineChoices = {
@@ -329,6 +471,14 @@ export const NO_MEDICINE_CHOICES: MedicineChoices = {
   leftOut: [],
   leftOutMarks: {},
   leftOutFor: "",
+  prescriptionRef: "",
+  justificationKind: "",
+  justification: "",
+  prescriptionMissing: false,
+  prescriptionMissingFor: "",
+  tickAnswer: "",
+  tickRows: [],
+  tickFor: "",
 };
 
 /** The omitted_products pairs of the choices, for the record's animals. */
@@ -382,7 +532,10 @@ export const SUBSTANCE_CLASSES: Readonly<Record<SubstanceCode, readonly string[]
   cypermethrin: ["PYRETHROID"],
   deltamethrin: ["PYRETHROID"],
   flumethrin: ["PYRETHROID"],
+  fenvalerate: ["PYRETHROID"],
+  permethrin: ["PYRETHROID"],
   amitraz: ["FORMAMIDINE"],
+  fipronil: ["PHENYLPYRAZOLE"],
   chlorpyrifos: ["ORGANOPHOSPHATE"],
   coumaphos: ["ORGANOPHOSPHATE"],
   diazinon: ["ORGANOPHOSPHATE"],
@@ -398,8 +551,29 @@ export const SUBSTANCE_CLASSES: Readonly<Record<SubstanceCode, readonly string[]
   enrofloxacin: ["ANTIBIOTIC"],
   ceftiofur: ["ANTIBIOTIC"],
   penicillin: ["ANTIBIOTIC"],
+  amoxicillin: ["ANTIBIOTIC"],
+  ampicillin: ["ANTIBIOTIC"],
+  cloxacillin: ["ANTIBIOTIC"],
+  doxycycline: ["ANTIBIOTIC"],
+  chlortetracycline: ["ANTIBIOTIC"],
+  tetracycline: ["ANTIBIOTIC"],
+  florfenicol: ["ANTIBIOTIC"],
+  lincomycin: ["ANTIBIOTIC"],
+  tilmicosin: ["ANTIBIOTIC"],
+  tulathromycin: ["ANTIBIOTIC"],
+  aminoglycoside: ["ANTIBIOTIC"],
+  sulphonamide: ["ANTIBIOTIC"],
+  quinolone: ["ANTIBIOTIC"],
+  cephalosporin: ["ANTIBIOTIC"],
+  cefalexin: ["ANTIBIOTIC"],
+  clavulanate: ["BETA_LACTAMASE_INHIBITOR"],
+  sulbactam: ["BETA_LACTAMASE_INHIBITOR"],
+  tazobactam: ["BETA_LACTAMASE_INHIBITOR"],
   meloxicam: ["NSAID"],
   flunixin: ["NSAID"],
+  buparvaquone: ["TICK_FEVER"],
+  diminazene: ["TICK_FEVER"],
+  imidocarb: ["TICK_FEVER"],
   nitrofuran: ["PROHIBITED"],
   nitroimidazole: ["PROHIBITED"],
   glycopeptide: ["PROHIBITED"],
@@ -409,6 +583,21 @@ export const SUBSTANCE_CLASSES: Readonly<Record<SubstanceCode, readonly string[]
   dihydrostreptomycin: ["PROHIBITED"],
   sulphamethoxazole: ["PROHIBITED"],
   carbadox: ["PROHIBITED"],
+  ureidopenicillin: ["PROHIBITED"],
+  ceftaroline: ["PROHIBITED"],
+  carbapenem: ["PROHIBITED"],
+  monobactam: ["PROHIBITED"],
+  lipopeptide: ["PROHIBITED"],
+  oxazolidinone: ["PROHIBITED"],
+  fidaxomicin: ["PROHIBITED"],
+  plazomicin: ["PROHIBITED"],
+  glycylcycline: ["PROHIBITED"],
+  antiviral: ["PROHIBITED"],
+  nitazoxanide: ["PROHIBITED"],
+  diclofenac: ["PROHIBITED"],
+  aceclofenac: ["PROHIBITED"],
+  ketoprofen: ["PROHIBITED"],
+  nimesulide: ["PROHIBITED"],
 };
 
 /** A product's classes: what the server sent, and what its substances are
@@ -513,6 +702,12 @@ export interface MedicineQuestion {
   /** The goat of a one-goat record, or a pen or batch's reviewed goats
    *  before any is left out (writtenAnimalIds takes the leave-outs off). */
   animalIds: readonly number[];
+  /** medicine-fu-01: the pen of a pen record ("" none) and the batch of a
+   *  batch record (null none): the tick question's treatment. */
+  bucket?: string;
+  purchaseBatchId?: number | null;
+  /** The form's 'Vet' as typed: a prescription fact. */
+  vetName?: string;
 }
 
 /** The goats the record writes: the reviewed goats less those left out. */
@@ -537,6 +732,16 @@ function sortedIds(ids: readonly number[]): number[] {
   return [...ids].sort((a, b) => a - b);
 }
 
+/** The day the record's doses were given, as the write reads it: today when
+ *  'Today' is answered for a backdated record within DOSED_ON_MAX_LAG_DAYS,
+ *  else the record's date ("" is today). */
+function doseDayOf(q: MedicineQuestion, choices: Pick<MedicineChoices, "doseDay" | "prohibitedGiven">): string {
+  const backdated = q.recordDate !== "" && q.recordDate < q.today;
+  const todayAllowed = backdated && daysBetween(q.recordDate, q.today) <= DOSED_ON_MAX_LAG_DAYS;
+  const exempt = q.sellerDose || choices.prohibitedGiven;
+  return choices.doseDay === "today" && backdated && todayAllowed && !exempt ? q.today : q.recordDate || q.today;
+}
+
 /** The stamps of each answer's question. */
 export function medicineStamps(q: MedicineQuestion, choices: MedicineChoices) {
   const picks = sortedIds(choices.productIds);
@@ -554,6 +759,27 @@ export function medicineStamps(q: MedicineQuestion, choices: MedicineChoices) {
     doseDay: stamp("D", q.recordDate),
     acknowledged: stamp("K", typeClass(q.type), picks, q.productName, q.recordDate),
     leftOut: stamp("L", typeClass(q.type), picks, q.productName, q.diseaseTarget),
+    // medicine-fu-01: the escape answers for these medicines and goats.
+    prescriptionMissing: stamp(
+      "W",
+      typeClass(q.type),
+      picks,
+      q.productName,
+      sortedIds(writtenAnimalIds(choices, q)),
+    ),
+    // The tick question answers for this treatment (its pen or batch, its
+    // medicines and the day they were given), never for the goats written:
+    // leaving a goat out drops only her row.
+    tick: stamp(
+      "T",
+      typeClass(q.type),
+      q.scope,
+      q.scope === "bucket" ? (q.bucket ?? "") : "",
+      q.scope === "batch" ? (q.purchaseBatchId ?? null) : null,
+      picks,
+      q.productName,
+      doseDayOf(q, choices),
+    ),
   };
 }
 
@@ -668,6 +894,9 @@ function lapsed(stored: MedicineChoices, q: MedicineQuestion, ruleKey: string | 
   const authorityLapse = ruleKey !== undefined && stored.authority !== "" && stored.authorityFor !== (ruleKey ?? "");
   const courseDays = (DOSING_EVENT_TYPES as readonly string[]).includes(q.type) ? stored.courseDays : "";
   const noMedicineLapse = stored.noMedicine && !noMedicineOffered(q, { productIds, courseDays });
+  const missingLapse = stored.prescriptionMissing && stored.prescriptionMissingFor !== after.prescriptionMissing;
+  const tickLapse =
+    (stored.tickAnswer !== "" || stored.tickRows.length > 0) && stored.tickFor !== after.tick;
   if (
     !picksLapse &&
     !leftOutLapse &&
@@ -676,7 +905,9 @@ function lapsed(stored: MedicineChoices, q: MedicineQuestion, ruleKey: string | 
     !doseDayLapse &&
     !acknowledgedLapse &&
     !authorityLapse &&
-    !noMedicineLapse
+    !noMedicineLapse &&
+    !missingLapse &&
+    !tickLapse
   ) {
     return stored;
   }
@@ -690,6 +921,8 @@ function lapsed(stored: MedicineChoices, q: MedicineQuestion, ruleKey: string | 
     ...(acknowledgedLapse ? { acknowledged: [], acknowledgedFor: "" } : {}),
     ...(authorityLapse ? { authority: "", authorityFor: "" } : {}),
     ...(noMedicineLapse ? { noMedicine: false } : {}),
+    ...(missingLapse ? { prescriptionMissing: false, prescriptionMissingFor: "" } : {}),
+    ...(tickLapse ? { tickAnswer: "" as const, tickRows: [], tickFor: "" } : {}),
   };
 }
 
@@ -717,8 +950,16 @@ export function currentMedicineChoices(
   const written = writtenAnimalIds(live, q);
   const omitted = visibleOmitted(live.omitted, q, live.productIds, written);
   const courseDays = (DOSING_EVENT_TYPES as readonly string[]).includes(q.type) ? live.courseDays : "";
-  if (sameOmitted(omitted, live.omitted) && courseDays === live.courseDays) return live;
-  return { ...live, omitted, courseDays };
+  // medicine-fu-01: a marked goat left out of the record drops her row only.
+  const tickRows = live.tickRows.filter((row) => row.animalId === null || written.includes(row.animalId));
+  if (
+    sameOmitted(omitted, live.omitted) &&
+    courseDays === live.courseDays &&
+    tickRows.length === live.tickRows.length
+  ) {
+    return live;
+  }
+  return { ...live, omitted, courseDays, tickRows };
 }
 
 /** A setter's choices merged back into state: only the omission pairs the
@@ -809,7 +1050,22 @@ export function stampMedicineChoices(
         : sameIds(next.leftOut, view.leftOut) && view.leftOutFor !== ""
           ? view.leftOutFor
           : stamps.leftOut,
+    prescriptionMissingFor: !next.prescriptionMissing
+      ? ""
+      : view.prescriptionMissing && view.prescriptionMissingFor !== ""
+        ? view.prescriptionMissingFor
+        : stamps.prescriptionMissing,
+    tickFor:
+      next.tickAnswer === "" && next.tickRows.length === 0
+        ? ""
+        : next.tickAnswer === view.tickAnswer && sameTickRows(next.tickRows, view.tickRows) && view.tickFor !== ""
+          ? view.tickFor
+          : stamps.tick,
   };
+}
+
+function sameTickRows(a: readonly TickRow[], b: readonly TickRow[]): boolean {
+  return a.length === b.length && a.every((row, index) => row.animalId === b[index]?.animalId && row.ticks === b[index]?.ticks);
 }
 
 /** The last 200 answer's alternatives and banned names, each kept with the
@@ -923,13 +1179,72 @@ export function doseDayState(args: {
   return { asked: asked || answered, blocks: waits && !answered, todayAllowed };
 }
 
+/** A count as typed, or null when it is not a whole number from ``min`` to
+ *  ``max``. */
+export function tickCount(text: string, min: number, max: number): number | null {
+  const value = text.trim();
+  if (!/^\d{1,4}$/.test(value)) return null;
+  const count = Number(value);
+  return count >= min && count <= max ? count : null;
+}
+
+/** The marked goats a COUNTED answer sends (medicine-fu-01, R15): rows naming
+ *  a goat the ready check lists as eligible, each once, with a count of 1 to
+ *  the check's largest, at most the check's number of goats. */
+export function tickMarked(
+  rows: readonly TickRow[],
+  ask: Pick<TickCheckAskOut, "eligible_animal_ids" | "max_ticks" | "count_goats">,
+): { animal_id: number; ticks: number }[] {
+  const eligible = new Set(ask.eligible_animal_ids ?? []);
+  const seen = new Set<number>();
+  const marked: { animal_id: number; ticks: number }[] = [];
+  for (const row of rows) {
+    if (row.animalId === null || seen.has(row.animalId) || !eligible.has(row.animalId)) continue;
+    const ticks = tickCount(row.ticks, 1, ask.max_ticks);
+    if (ticks === null) continue;
+    seen.add(row.animalId);
+    marked.push({ animal_id: row.animalId, ticks });
+  }
+  return marked.slice(0, ask.count_goats);
+}
+
+/** Whether a reserve antibiotic's justification as answered is one the
+ *  write takes: a kind and its text, and only a culture result when the
+ *  check says only one will do. */
+export function justificationComplete(
+  ask: Pick<PrescriptionAskOut, "culture_only">,
+  choices: Pick<MedicineChoices, "justificationKind" | "justification">,
+): boolean {
+  return (
+    choices.justificationKind !== "" &&
+    choices.justification.trim() !== "" &&
+    (!ask.culture_only || choices.justificationKind === "CULTURE")
+  );
+}
+
+/** Whether a fact the ready check's prescription ask needs is still empty:
+ *  the vet's name, the prescription's number or date, or a reserve
+ *  antibiotic's justification (medicine-fu-01, R3-R5). */
+export function prescriptionGaps(
+  ask: Pick<PrescriptionAskOut, "reserve" | "culture_only">,
+  choices: Pick<MedicineChoices, "prescriptionRef" | "justificationKind" | "justification">,
+  vetName: string,
+): boolean {
+  if (vetName.trim() === "" || choices.prescriptionRef.trim() === "") return true;
+  return (ask.reserve ?? []).length > 0 && !justificationComplete(ask, choices);
+}
+
 /** The medicine fields of the medicine check's body (``mode`` "check") and of
  *  the write's ("write"), from the answers that apply: one builder, so both
- *  send the same answers; new fields only when used. */
+ *  send the same answers; new fields only when used. medicine-fu-01: the
+ *  write sends the prescription facts and the tick answer only while the
+ *  ready check (``check``) asks for them, and the escape only while a needed
+ *  fact is empty (the check never takes them). */
 export function medicineRequestFields(
   q: MedicineQuestion,
   current: MedicineChoices,
   mode: "check" | "write",
+  check?: Pick<MedicineCheckOut, "prescription" | "tick_check"> | null,
 ): Record<string, unknown> {
   const kind = productKindFor(q.type);
   const dosing = (DOSING_EVENT_TYPES as readonly string[]).includes(q.type);
@@ -966,5 +1281,59 @@ export function medicineRequestFields(
     ...(current.noMedicine && q.type === "TREATMENT" ? { no_medicine_given: true } : {}),
     ...(pairs.length > 0 ? { omitted_products: pairs } : {}),
     ...(current.alternatives.length > 0 && !picks ? { alternatives_given: [...current.alternatives] } : {}),
+    ...(mode === "write" && checked ? prescriptionFields(q, current, check?.prescription ?? null) : {}),
+    ...(mode === "write" ? tickFields(q, current, written, check?.tick_check ?? null) : {}),
+  };
+}
+
+/** The write's prescription facts, while the ready check asks for them. */
+function prescriptionFields(
+  q: MedicineQuestion,
+  current: MedicineChoices,
+  ask: PrescriptionAskOut | null,
+): Record<string, unknown> {
+  if (ask === null || q.sellerDose) return {};
+  const ref = current.prescriptionRef.trim();
+  const reserve = (ask.reserve ?? []).length > 0;
+  return {
+    ...(ref ? { prescription_ref: ref } : {}),
+    ...(reserve && justificationComplete(ask, current)
+      ? {
+          reserve_justification_kind: current.justificationKind,
+          reserve_justification: current.justification.trim(),
+        }
+      : {}),
+    // A banned drug already given is MISSING by itself: the escape is never
+    // sent with it, nor once every needed fact is given.
+    ...(current.prescriptionMissing && !current.prohibitedGiven && prescriptionGaps(ask, current, q.vetName ?? "")
+      ? { prescription_missing: true }
+      : {}),
+  };
+}
+
+/** The write's tick answer, while the ready check asks the question. */
+function tickFields(
+  q: MedicineQuestion,
+  current: MedicineChoices,
+  written: readonly number[],
+  ask: TickCheckAskOut | null,
+): Record<string, unknown> {
+  if (
+    ask === null ||
+    !ask.asked ||
+    current.tickAnswer === "" ||
+    q.type !== "TREATMENT" ||
+    q.scope === "animal" ||
+    q.sellerDose ||
+    current.prohibitedGiven
+  ) {
+    return {};
+  }
+  const rows = current.tickRows.filter((row) => row.animalId !== null && written.includes(row.animalId));
+  return {
+    tick_check: {
+      answer: current.tickAnswer,
+      marked: current.tickAnswer === "COUNTED" ? tickMarked(rows, ask) : [],
+    },
   };
 }

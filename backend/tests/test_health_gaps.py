@@ -45,6 +45,12 @@ async def _treat(
         # medicine-register (CAL-BAKRID): with no route the goat table holds
         # enrofloxacin 28 days; the typed windows here carry the vet's word.
         withdrawal_authority="Dr. Rao, Rx 12",
+        # medicine-fu-01 (pa-22): enrofloxacin is a reserve antibiotic (AMEG
+        # category B): the vet's prescription and written reason.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 12",
+        reserve_justification_kind="VET_REASON",
+        reserve_justification="Pneumonia not responding to oxytetracycline",
     )
 
 

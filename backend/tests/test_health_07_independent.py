@@ -572,6 +572,9 @@ async def test_a_treatment_naming_deworming_or_a_vaccine_never_counts_for_it(
             disease_target=name,
             schedule_template_name=name,
             date=(today() - timedelta(days=2)).isoformat(),
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            vet_name="Dr Rao",
+            prescription_ref="Rx 1",
         )
         assert await _linked_template(json_int(events[0]["id"])) is None, name
     rows = await _rows(client, headers, doe)

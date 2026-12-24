@@ -64,6 +64,12 @@ In one transaction (decide_void_doses' ladder, per evidenced pair):
 * **Withdrawal.** Nothing to write: the sale guards stop seeing the record.
 * **Suspected disease.** The restriction the record placed stays, with its
   PLACED action; clearing it is still the explicit clearance route.
+* **Tick checks and prescriptions (medicine-fu-01).** A tick check whose
+  marked goat's row is voided, or whose entry has no live acaricide row
+  left, is voided, and its pending recheck, re-treat and buy duties are
+  skipped (the farm's tick drug follows, reported before and after); the
+  entry's pending prescription review is skipped once no live record of it
+  lacks its prescription.
 * **Ledger.** A submission's expense is one HEALTH_EVENT transaction
   (source_id = the entry's first record). When the entry's live records
   still add up to it, it is voided and, while live records still carry a
@@ -74,11 +80,13 @@ it back.
 
 Lock order (the caller): the farm's manual-duty queue mutex first when a
 catch-up round may be created, then the records' ANIMAL rows in ascending id,
-then the records themselves. This module then locks, in one ascending-id
-pass, the round TASK rows that held their coverage or a credit they primed
-and, for a voided ET dose, the animals' pending pre-kidding duties, ET vet
-checks and kidding vaccine duties (services/kidding
-.pending_kidding_dose_task_ids); and last the ledger row. A re-pointed
+then the records themselves. This module then locks the entry's tick checks
+(ascending id) and, in one ascending-id pass, the round TASK rows that held
+their coverage or a credit they primed and, for a voided ET dose, the
+animals' pending pre-kidding duties, ET vet checks and kidding vaccine duties
+(services/kidding.pending_kidding_dose_task_ids), and the tick checks'
+pending duties and the entry's prescription reviews (medicine-fu-01); and
+last the ledger row. A re-pointed
 booster duty and a re-issued 7-day ET duty are plain system inserts after
 that.
 """
@@ -162,6 +170,7 @@ from .kidding import (
     schedule_kid_early_et_booster,
 )
 from .tasks import complete_task, skip_task
+from .tick_checks import farm_tick_drug_for, plan_entry_tick_checks, void_entry_tick_checks
 from .vaccine_course import BOOSTER_COUNT_MIN_DAYS
 
 VOID_CATCH_UP_TITLE = "Catch-up after a voided record: {components} — listed animals only"
@@ -170,6 +179,10 @@ ET_VET_CHECK_VOIDED_REASON = "One of the two ET doses this check names was voide
 # kidding-litter-and-colostrum (register Q6): a kid's quarantine booster duty
 # whose first dose a void took away.
 KID_EARLY_ET_BOOSTER_VOIDED_REASON = "Its first ET dose was voided"
+# medicine-fu-01: the entry's prescription review once no live record of it
+# lacks its prescription.
+PRESCRIPTION_REVIEW_VOIDED_REASON = "The record without a prescription was voided"
+PRESCRIPTION_REVIEW_KEY = "prescription_review"
 # transactions.void_reason is varchar(255); the prefix plus a 255-character
 # reason would not fit.
 _MAX_VOID_REASON = 255
@@ -222,6 +235,14 @@ class HealthVoidOutcome:
     ledger_adjusted: bool = False
     # Live records left in the entry after the void (None: no entry).
     entry_live_count: int | None = None
+    # medicine-fu-01: the tick checks voided, their duties skipped, the
+    # entry's prescription reviews skipped, and the farm's tick drug before
+    # and after (None when no tick check was voided).
+    tick_checks_voided: list[int] = field(default_factory=list)
+    tick_duties_closed: list[int] = field(default_factory=list)
+    prescription_reviews_closed: list[int] = field(default_factory=list)
+    tick_drug_before: str | None = None
+    tick_drug_after: str | None = None
 
 
 @dataclass(frozen=True)
@@ -325,12 +346,21 @@ async def void_health_events(
     kidding_dose_ids = (
         await pending_kidding_dose_task_ids(db, farm.id, et_evidence_ids) if et_evidence_ids else []
     )
+    # medicine-fu-01: the entries' tick checks, locked after the records, and
+    # their pending duties and the entries' prescription reviews, locked with
+    # the void's other duties in the one ascending pass below.
+    entry_ids = sorted({event.entry_id for event in events if event.entry_id is not None})
+    tick_plan = await plan_entry_tick_checks(db, farm.id, entry_ids)
+    review_ids = await _pending_prescription_reviews(db, farm.id, entry_ids)
+    tick_drug_before = await farm_tick_drug_for(db, farm.id) if tick_plan.checks else None
     lock_ids = sorted(
         {row.task_id for row in lost}
         | {row.task_id for row in primed}
         | set(pre_kidding_ids)
         | set(vet_check_ids)
         | set(kidding_dose_ids)
+        | set(tick_plan.duty_ids)
+        | set(review_ids)
     )
     locked: dict[int, Task] = (
         {
@@ -458,6 +488,20 @@ async def void_health_events(
         )
 
     outcome = HealthVoidOutcome(voided=list(events))
+    if tick_plan.checks:
+        outcome.tick_checks_voided, outcome.tick_duties_closed = await void_entry_tick_checks(
+            db, farm, user, tick_plan, event_ids, locked, business_day
+        )
+        outcome.tick_drug_before = tick_drug_before
+        outcome.tick_drug_after = await farm_tick_drug_for(db, farm.id)
+    if review_ids:
+        outcome.prescription_reviews_closed = await _close_moot_prescription_reviews(
+            db,
+            farm,
+            user,
+            [locked[task_id] for task_id in review_ids if task_id in locked],
+            business_day,
+        )
     if gives_et:
         # health-fu-03 hand-off: the does' pre-kidding ET + TT duties no
         # longer name the voided dose, and a vet check about two close ET
@@ -573,6 +617,60 @@ async def void_health_events(
                 await db.flush()
             outcome.ledger_adjusted = True
     return outcome
+
+
+async def _pending_prescription_reviews(
+    db: AsyncSession, farm_id: int, entry_ids: Sequence[int]
+) -> list[int]:
+    """The PENDING prescription review duties of these entries (medicine-fu-01)."""
+    if not entry_ids:
+        return []
+    wanted = set(entry_ids)
+    rows = (
+        await db.execute(
+            select(Task.id, Task.title_args).where(
+                Task.farm_id == farm_id,
+                Task.title_key == PRESCRIPTION_REVIEW_KEY,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).all()
+    return sorted(
+        int(task_id)
+        for task_id, args in rows
+        if isinstance(args, dict) and args.get("entry_id") in wanted
+    )
+
+
+async def _close_moot_prescription_reviews(
+    db: AsyncSession, farm: Farm, user: User, reviews: Sequence[Task], business_day: date
+) -> list[int]:
+    """Skip each locked PENDING review whose entry has no live record left
+    without its prescription (MISSING)."""
+    closed: list[int] = []
+    for review in reviews:
+        if review.status != TaskStatus.PENDING.value:
+            continue
+        entry_id = review.title_args.get("entry_id")
+        still_missing = (
+            await db.execute(
+                select(func.count())
+                .select_from(HealthEvent)
+                .where(
+                    HealthEvent.farm_id == farm.id,
+                    HealthEvent.entry_id == entry_id,
+                    HealthEvent.prescription_state == "MISSING",
+                    live_health_event(),
+                )
+            )
+        ).scalar_one()
+        if still_missing:
+            continue
+        await skip_task(
+            db, review, user, PRESCRIPTION_REVIEW_VOIDED_REASON, reference_date=business_day
+        )
+        closed.append(review.id)
+    return closed
 
 
 def _gives_et(event: HealthEvent, templates: Sequence[VaccineTemplate]) -> bool:

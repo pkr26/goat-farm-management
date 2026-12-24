@@ -27,6 +27,7 @@ from ..schemas.medicines import (
     MedicineRulesOut,
     MedicineSubstanceOut,
 )
+from ..schemas.tick_checks import TickDrugOut, TickFailureOut
 from ..services import IdempotencyKey, execute_idempotent
 from ..services.medicines import (
     ProductDraft,
@@ -36,6 +37,7 @@ from ..services.medicines import (
     label_longest_exceeds_hold,
     list_medicine_products,
 )
+from ..services.tick_checks import farm_tick_failures, tick_drug_of
 
 router = APIRouter(
     prefix="/api/health/medicines", tags=["health"], responses=COMMON_ERROR_RESPONSES
@@ -99,6 +101,19 @@ def reference_substances() -> list[MedicineSubstanceOut]:
                 },
                 dose_mg_per_kg=float(rate) if rate is not None else None,
                 weighed_by=_weighed_by(item.code),  # type: ignore[arg-type]
+                # medicine-fu-01: the AMEG category, whether a record needs
+                # the vet's prescription (a refused drug is never given), and
+                # the goat withdrawal floors.
+                importance=item.importance,
+                prescription=(
+                    item.code in ref.PAPERWORK_SUBSTANCES
+                    and item.code not in ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES
+                ),
+                floor_days={
+                    (route or "ANY"): days
+                    for (code, route), days in ref.GOAT_WITHDRAWAL_FLOOR_DAYS.items()
+                    if code == item.code
+                },
             )
         )
     return out
@@ -137,8 +152,11 @@ async def medicine_register(
     """The farm's products (active first, then archived when asked) with the
     hold each gives, and the register's reference: substances with their
     classes, goat-table withdrawals and doses, the rule constants and the
-    routine drench pairs."""
+    routine drench pairs; medicine-fu-01: each antibiotic's AMEG category,
+    the substances a record gives only on the vet's prescription, the goat
+    withdrawal floors, and the farm's tick drug with its failures."""
     products = await list_medicine_products(db, farm.id, include_archived=include_archived)
+    failures = await farm_tick_failures(db, farm.id)
     return MedicineRegisterOut(
         products=[product_out(product) for product in products],
         substances=reference_substances(),
@@ -148,6 +166,15 @@ async def medicine_register(
             for pair, codes in ref.ROUTINE_DRENCH_PAIRS.items()
         ],
         scours_pair_alternatives=list(ref.SCOURS_PAIR_ALTERNATIVES),
+        tick_drug=TickDrugOut(
+            drug=tick_drug_of(failures),
+            failures=[
+                TickFailureOut(
+                    cls=item.cls, substance=item.substance, on=item.on, check_id=item.check_id
+                )
+                for item in failures.values()
+            ],
+        ),
     )
 
 

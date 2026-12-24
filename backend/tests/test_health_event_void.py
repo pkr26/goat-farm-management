@@ -1929,6 +1929,9 @@ async def withdrawal_on(
             # table's 28 days on purpose (these tests are about a hold that
             # runs through today or ended), so it carries the vet's authority.
             "withdrawal_authority": "Dr Rao, test prescription",
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "test prescription",
         },
     )
     return json_int(event["id"])
@@ -2441,6 +2444,9 @@ async def test_r03_voiding_a_withdrawal_needs_the_acknowledgement_then_frees_the
         # medicine-register: shorter than the goat table's 28 days, on the
         # vet's authority (the subject is the void's acknowledgement).
         withdrawal_authority="Dr Rao, test prescription",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr Rao",
+        prescription_ref="test prescription",
     )
     event_id = next(json_int(row["id"]) for row in rows if json_int(row["animal_id"]) == goat)
     blocked = await client.post(
@@ -2589,7 +2595,15 @@ async def test_r05_r06_pen_set_reviews_and_writers_ignore_voided_doses(
     (other,) = await record(
         client,
         owner,
-        {"scope": "animal", "animal_id": goat, "type": "TREATMENT", "product_name": "Meloxicam"},
+        {
+            "scope": "animal",
+            "animal_id": goat,
+            "type": "TREATMENT",
+            "product_name": "Meloxicam",
+            # medicine-fu-01 (pa-22): a pain and fever medicine's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
+        },
     )
     listed = await client.post("/api/health/events/preview", json=review, headers=owner)
     assert listed.json()["target_animal_ids"] == []

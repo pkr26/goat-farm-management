@@ -288,6 +288,19 @@ REQUIRED_CONSTANTS = frozenset(
         "MAX_COURSE_DAYS",
         "DOSED_ON_MAX_LAG_DAYS",
         "MAX_PRODUCTS_PER_RECORD",
+        # medicine-fu-01: the tick count and its recheck (CAL-ECTOPARASITE)
+        # and the reserve antibiotics' Bakrid window (CAL-BAKRID).
+        "TICK_CHECK_GOATS",
+        "TICK_RECHECK_FROM_DAYS",
+        "TICK_RECHECK_TO_DAYS",
+        "ACARICIDE_MIN_EFFICACY_PERCENT",
+        "TICK_CHECK_MIN_TICKS_BEFORE",
+        "TICK_CHECK_RECENT_TREATMENT_DAYS",
+        "TICK_CHECK_SAME_TREATMENT_DAYS",
+        "SPOT_TREAT_ONLY_BUCKETS",
+        "SPOT_TREAT_ONLY_FROM_GESTATION_DAY",
+        "RESERVE_BAKRID_WINDOW_DAYS",
+        "TICK_COUNT_MAX",
     }
 )
 # The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
@@ -402,6 +415,51 @@ def test_stated_medicine_values_equal_the_reference() -> None:
             ]
         )
     assert checked_rows("medicines") == expected
+
+
+def test_stated_withdrawal_floors_equal_the_reference() -> None:
+    """medicine-fu-01: the checked withdrawal-floors table is
+    GOAT_WITHDRAWAL_FLOOR_DAYS with each floor's basis, row for row."""
+    from app.models import medicine_reference as ref
+
+    expected = [
+        [
+            code,
+            ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+            route or "any",
+            str(days),
+            ref.FLOOR_BASIS[(code, route)],
+        ]
+        for (code, route), days in ref.GOAT_WITHDRAWAL_FLOOR_DAYS.items()
+    ]
+    assert checked_rows("withdrawal-floors") == expected
+
+
+def test_stated_prescriptions_equal_the_reference() -> None:
+    """medicine-fu-01: the checked prescriptions table lists every medicine a
+    record may give that needs the vet's prescription (an antibiotic, a pain
+    and fever medicine, a tick fever medicine; the refused drugs are on the
+    constants table), its AMEG category and what the record needs."""
+    from app.models import medicine_reference as ref
+
+    expected = []
+    for code in ref.PAPERWORK_SUBSTANCES:
+        if code in ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES:
+            continue
+        importance = ref.importance_of(code)
+        reserve = importance in ("A", "B")
+        assert reserve == (code in ref.RESERVE_CODES), code
+        expected.append(
+            [
+                code,
+                ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+                importance or "none",
+                "the vet, the prescription and a culture result or the vet's written reason"
+                if reserve
+                else "the vet and the prescription",
+            ]
+        )
+    assert checked_rows("prescriptions") == expected
 
 
 def test_signoff_is_linked_from_the_docs_index_and_the_domain_model() -> None:
@@ -608,6 +666,9 @@ COUNT_WORDS = {
     "six": 6,
     "seven": 7,
     "eight": 8,
+    # medicine-fu-01: the withdrawal-floors and prescriptions tables.
+    "nine": 9,
+    "ten": 10,
 }
 
 

@@ -39,11 +39,19 @@ from .enums import (
 )
 from .medicine_reference import (
     ALL_SUBSTANCES,
+    BETA_LACTAMASE_INHIBITORS,
+    CEPHALOSPORINS_3RD_4TH,
     DOSED_ON_MAX_LAG_DAYS,
     DOSING_EVENT_TYPES,
+    JUSTIFICATION_KINDS,
     MAX_COURSE_DAYS,
+    MAX_JUSTIFICATION_LENGTH,
+    MAX_PRESCRIPTION_REF_LENGTH,
+    PAPERWORK_SUBSTANCES,
+    PRESCRIPTION_STATES,
     PROHIBITED_FOOD_ANIMAL_SUBSTANCES,
     RECOGNISED_ONLY_EVENT_TYPES,
+    RESERVE_CODES,
     STORED_CAUTION_KINDS,
     WITHDRAWAL_RULES,
     json_array_literal,
@@ -70,6 +78,26 @@ def default_record_substances(context: Any) -> list[str]:
     if event_type in RECOGNISED_ONLY_EVENT_TYPES:
         return list(recognized_substances(product))
     return []
+
+
+def default_prescription_state(context: Any) -> str | None:
+    """``health_events.prescription_state`` for a row written without one (an
+    ORM insert outside the record route, a test fixture): MISSING when the
+    row's substances (those given, else the ones its text names:
+    default_record_substances) include an antibiotic, an NSAID, a tick fever
+    medicine or a refused drug, else none (medicine-fu-01, pa-22 part 3). So
+    every row keeps ck_health_events_prescription_needed; the record route
+    always passes the state it decided."""
+    params = context.get_current_parameters() if context is not None else {}
+    substances = params.get("substances")
+    if substances is None:
+        substances = default_record_substances(context)
+    return "MISSING" if set(substances) & set(PAPERWORK_SUBSTANCES) else None
+
+
+def _any_of(codes: tuple[str, ...]) -> str:
+    """substances names one of ``codes`` (a JSONB ?| test)."""
+    return f"substances ?| ARRAY[{sql_in_values(codes)}]"
 
 
 class HealthEvent(Base):
@@ -257,6 +285,59 @@ class HealthEvent(Base):
             "AND substances = '[]'::jsonb)",
             name="ck_health_events_no_medicine_given",
         ),
+        # medicine-fu-01 (migration a1c3e5f7b9d2; principles audit pa-22 parts
+        # 2-3). An antibiotic, NSAID, tick fever medicine or refused drug is
+        # given on the vet's prescription: its row stores how the
+        # prescription stands, and no other row does.
+        CheckConstraint(
+            "prescription_ref IS NULL OR btrim(prescription_ref) <> ''",
+            name="ck_health_events_prescription_ref",
+        ),
+        CheckConstraint(
+            "(reserve_justification_kind IS NULL) = (reserve_justification IS NULL) AND "
+            "(reserve_justification_kind IS NULL OR "
+            f"reserve_justification_kind IN ({sql_in_values(JUSTIFICATION_KINDS)})) AND "
+            "(reserve_justification IS NULL OR btrim(reserve_justification) <> '')",
+            name="ck_health_events_reserve_justification_pair",
+        ),
+        CheckConstraint(
+            "prescription_state IS NULL OR "
+            f"prescription_state IN ({sql_in_values(PRESCRIPTION_STATES)})",
+            name="ck_health_events_prescription_state",
+        ),
+        CheckConstraint(
+            f"(prescription_state IS NOT NULL) = ({_any_of(PAPERWORK_SUBSTANCES)})",
+            name="ck_health_events_prescription_needed",
+        ),
+        CheckConstraint(
+            "prescription_state IS DISTINCT FROM 'PRESCRIBED' OR "
+            "(vet_name IS NOT NULL AND btrim(vet_name) <> '' AND prescription_ref IS NOT NULL)",
+            name="ck_health_events_prescribed",
+        ),
+        CheckConstraint(
+            "prescription_state IS NOT NULL OR "
+            "(prescription_ref IS NULL AND reserve_justification_kind IS NULL)",
+            name="ck_health_events_prescription_facts_scope",
+        ),
+        # A reserve antibiotic's justification is kept only on a row giving
+        # one (AMEG category B), and a prescribed row giving one has it.
+        CheckConstraint(
+            f"reserve_justification_kind IS NULL OR {_any_of(RESERVE_CODES)}",
+            name="ck_health_events_justification_scope",
+        ),
+        CheckConstraint(
+            "prescription_state IS DISTINCT FROM 'PRESCRIBED' OR "
+            f"NOT ({_any_of(RESERVE_CODES)}) OR reserve_justification_kind IS NOT NULL",
+            name="ck_health_events_reserve_justified",
+        ),
+        # A third- or fourth-generation cephalosporin with a beta-lactamase
+        # inhibitor (AMEG category A) is prescribed only on a culture result.
+        CheckConstraint(
+            "prescription_state IS DISTINCT FROM 'PRESCRIBED' OR "
+            f"NOT ({_any_of(CEPHALOSPORINS_3RD_4TH)} AND "
+            f"{_any_of(BETA_LACTAMASE_INHIBITORS)}) OR reserve_justification_kind = 'CULTURE'",
+            name="ck_health_events_category_a_culture",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -344,6 +425,18 @@ class HealthEvent(Base):
     # A treatment that gave no medicine (a wound cleaned): no hold.
     no_medicine_given: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
+    )
+    # medicine-fu-01 (pa-22 parts 2-3). How the prescription of a row giving
+    # an antibiotic, NSAID, tick fever medicine or refused drug stands
+    # (PRESCRIBED, MISSING: already given without it, the vet reviews it,
+    # SELLER: a seller's dose), the prescription's number or date (the vet is
+    # vet_name), and a reserve antibiotic's justification (CULTURE: the lab's
+    # result and reference; VET_REASON: the vet's written reason).
+    prescription_ref: Mapped[str | None] = mapped_column(String(MAX_PRESCRIPTION_REF_LENGTH))
+    reserve_justification_kind: Mapped[str | None] = mapped_column(String(12))
+    reserve_justification: Mapped[str | None] = mapped_column(String(MAX_JUSTIFICATION_LENGTH))
+    prescription_state: Mapped[str | None] = mapped_column(
+        String(12), default=default_prescription_state
     )
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])

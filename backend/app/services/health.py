@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
@@ -28,6 +28,7 @@ from ..models import (
     VaccineTemplate,
     live_health_event,
 )
+from ..models.medicine_reference import RESERVE_CODES
 from ..seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from ..utils import add_months, allocate_money, money, today, utcnow
 from .vaccine_course import (
@@ -740,6 +741,12 @@ class RowMedicine:
     manure_heap_until: date | None
     medicine_cautions: tuple[str, ...]
     product_links: tuple[tuple[int, int, bool], ...] = ()
+    # medicine-fu-01: how the row's prescription stands (PRESCRIBED, MISSING,
+    # SELLER; None: no antibiotic, NSAID, tick fever medicine or refused
+    # drug), and each given product's dose basis (product_id -> the dose the
+    # medicine check showed, services/medicines.ProductDose).
+    prescription_state: str | None = None
+    product_doses: Mapping[int, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -794,6 +801,9 @@ async def record_health_event(
     withdrawal_authority: str | None = None,
     dosed_on: date | None = None,
     no_medicine_given: bool = False,
+    prescription_ref: str | None = None,
+    reserve_justification_kind: str | None = None,
+    reserve_justification: str | None = None,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
@@ -818,6 +828,11 @@ async def record_health_event(
     the map keeps the shared ``withdrawal_until`` and the substances the
     column's default recognises. ``withdrawal_authority``, ``dosed_on`` and
     ``no_medicine_given`` are the submission's.
+
+    medicine-fu-01: a row in ``medicines`` stores its prescription state and,
+    only when it has one, the submission's ``prescription_ref`` (the vet is
+    ``vet_name``); a reserve antibiotic's justification only on a row giving
+    a reserve (AMEG category B) drug; each given product link its dose basis.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
     suspicion = restriction_target if restriction_target is not None else disease_target
@@ -883,6 +898,12 @@ async def record_health_event(
             event.course_days = medicine.course_days
             event.manure_heap_until = medicine.manure_heap_until
             event.medicine_cautions = list(medicine.medicine_cautions)
+            event.prescription_state = medicine.prescription_state
+            if medicine.prescription_state is not None:
+                event.prescription_ref = prescription_ref or None
+                if reserve_justification_kind and set(medicine.substances) & set(RESERVE_CODES):
+                    event.reserve_justification_kind = reserve_justification_kind
+                    event.reserve_justification = reserve_justification or None
         db.add(event)
         events.append(event)
         if suspected_scheduled_disease:
@@ -904,6 +925,7 @@ async def record_health_event(
     for animal, event in zip(animals, events, strict=True):
         medicine = row_medicines.get(animal.id)
         for product_id, position, given in medicine.product_links if medicine else ():
+            basis = medicine.product_doses.get(product_id) if medicine and given else None
             db.add(
                 HealthEventProduct(
                     health_event_id=event.id,
@@ -911,6 +933,13 @@ async def record_health_event(
                     farm_id=farm.id,
                     position=position,
                     given=given,
+                    dose_weight_kg=basis.weight_kg if basis is not None else None,
+                    dose_weight_on=basis.weight_on if basis is not None else None,
+                    dose_band_kg=basis.band_kg if basis is not None else None,
+                    dose_mg_per_kg=basis.mg_per_kg if basis is not None else None,
+                    dose_mg=basis.mg if basis is not None else None,
+                    dose_ml=basis.ml if basis is not None else None,
+                    dose_dilute=basis.dilute if basis is not None else None,
                 )
             )
     placed_at = utcnow()

@@ -738,8 +738,24 @@ a drug judge every one of those days. A goat's doses are counted per source: two
 record's medicines that give one drug are that drug twice, so the doses show it once, and
 levamisole on a day the goat already had it is a second dose that day. The record form's medicine check shows the hold, the doses by weight, the
 drench pairs and the procedures before anyone doses; a sale shows an FMD dose's
-carcass-blemish caution. The values are the checked tables of
-[Clinical sign-off](clinical-signoff.md).
+carcass-blemish caution. An antibiotic, a pain and fever medicine or a tick fever medicine
+is recorded with the prescribing vet and the prescription's reference; a reserve antibiotic
+(the EMA's AMEG categories) also needs a culture result or the vet's written reason, and
+only a culture result where the register says so. A record without that paperwork is saved
+only as already given, and the vet gets a duty to review it; a seller's dose carries the
+seller's prescription. Every drug India bans for animal use is refused like the drugs
+banned for food animals, and goat withdrawal floors raise holds, never lower them. A pen's
+tick treatment records the goats counted before it (`tick_checks`); their recheck decides
+whether the drug worked, and a failure moves the farm to its next tick drug and re-treats the
+pen. A quarantine batch's tick treatment is checked the same way. Its tick duties name the
+batch but are not duties of its quarantine protocol, so they never hold its release as the
+protocol's own duties do, nor the owner's correction out of quarantine, and the manager can
+skip a recheck whose days have passed; whether ticks hold a batch's release is the quarantine
+protocol's own rule. A batch's failure re-treats the batch while its treated goats are in
+quarantine, and the pens they are in once they have left it, never a late-pregnant or kidding
+pen, whose does are spot-treated; a batch re-treat still open when the batch leaves quarantine
+is done on the pens its goats went to. Each goat's dose basis is stored with the product it
+came from. The values are the checked tables of [Clinical sign-off](clinical-signoff.md).
 
 ### Voiding a wrong health record
 

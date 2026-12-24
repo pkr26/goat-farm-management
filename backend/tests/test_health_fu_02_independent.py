@@ -35,6 +35,10 @@ from .test_health_pen_sets import _seed_pen
 from .test_health_safety import wait_for_lock_waiter
 
 PRODUCT = "Oxytetracycline LA"
+# medicine-fu-01 (pa-22): an antibiotic or NSAID record names the prescribing
+# vet and the prescription's reference; the other products' rows take no
+# prescription state and ignore the reference.
+RX = {"vet_name": "Dr Rao", "prescription_ref": "Rx 1"}
 RECENT_DOSE_DETAIL = (
     "Some of these animals already have this product recorded in the last 7 days; "
     "confirm the vet ordered a repeat"
@@ -79,6 +83,7 @@ def _pen_write(
         "product_name": product,
         "date": _iso(on),
         "expected_animal_ids": animal_ids,
+        **RX,
         **extra,
     }
 
@@ -92,6 +97,7 @@ def _animal_write(
         "type": kind,
         "product_name": product,
         "date": _iso(on),
+        **RX,
     }
 
 

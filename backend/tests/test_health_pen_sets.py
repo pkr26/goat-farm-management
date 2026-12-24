@@ -92,6 +92,10 @@ def _pen_record(animal_ids: list[int], **extra: object) -> dict[str, object]:
         "date": _iso(today()),
         "withdrawal_until": _iso(today() + timedelta(days=28)),
         "expected_animal_ids": animal_ids,
+        # medicine-fu-01 (pa-22): an antibiotic or NSAID record names the
+        # prescribing vet and the prescription's reference.
+        "vet_name": "Dr Rao",
+        "prescription_ref": "Rx 1",
         **extra,
     }
 
@@ -448,6 +452,9 @@ async def test_animal_and_batch_scope_writes_keep_their_rules(
         "type": "TREATMENT",
         "product_name": PRODUCT,
         "date": _iso(today()),
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        "vet_name": "Dr Rao",
+        "prescription_ref": "Rx 1",
     }
     for _ in (1, 2):
         response = await _record(client, owner, single)
@@ -467,6 +474,9 @@ async def test_animal_and_batch_scope_writes_keep_their_rules(
                 "product_name": PRODUCT,
                 "date": _iso(today()),
                 "expected_animal_ids": ids,
+                # medicine-fu-01 (pa-22): the antibiotic's prescription.
+                "vet_name": "Dr Rao",
+                "prescription_ref": "Rx 1",
             },
         )
         assert response.status_code == 201, response.text

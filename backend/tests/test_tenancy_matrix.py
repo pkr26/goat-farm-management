@@ -36,6 +36,7 @@ from app.models import FarmMembership, Role, User
 from app.utils import today
 
 from .conftest import create_farm, owner_with_farm, register
+from .medicine_fu_01_helpers import counted_pen, farm_checks
 from .test_rbac_exhaustive import FARMLESS_BY_DESIGN, _app_routes, _placeholders
 from .type_helpers import JsonObject
 
@@ -324,6 +325,39 @@ async def test_idor_foreign_object_ids_answer_404_for_reads_and_writes(
                 f"({foreign.content[:80]!r} vs {nonexistent.content[:80]!r})"
             )
 
+    assert not failures, "IDOR failures:\n" + "\n".join(failures)
+
+
+async def test_idor_foreign_tick_checks_answer_404_like_unknown_ones(
+    client: httpx.AsyncClient,
+) -> None:
+    """medicine-fu-01: farm B's tick check (a counted pen tick treatment),
+    read, rechecked and its recheck voided under farm A, answers 404 with the
+    same body as an id no farm holds."""
+    a_headers = await owner_with_farm(client, email="idor-tick-a@farm.in")
+    b_headers = await owner_with_farm(client, email="idor-tick-b@farm.in", farm_name="Tick B")
+    ids, _row = await counted_pen(client, b_headers, "IDOR-T", treated=today() - timedelta(days=5))
+    (check,) = await farm_checks(int(b_headers["X-Farm-Id"]))
+    recount = {"goats": [{"animal_id": animal_id, "ticks": 0} for animal_id in ids]}
+    probes: list[tuple[str, str, JsonObject | None]] = [
+        ("GET", "/api/health/tick-checks/{id}", None),
+        ("POST", "/api/health/tick-checks/{id}/recheck", recount),
+        ("POST", "/api/health/tick-checks/{id}/recheck/void", {"reason": "idor probe"}),
+    ]
+    failures: list[str] = []
+    for method, template, body in probes:
+        kwargs: dict[str, Any] = {"headers": a_headers}
+        if body is not None:
+            kwargs["json"] = body
+        foreign = await client.request(method, template.format(id=check.id), **kwargs)
+        unknown = await client.request(method, template.format(id=99_999), **kwargs)
+        if foreign.status_code != 404:
+            failures.append(f"{method} {template} → {foreign.status_code} (expected 404)")
+        if foreign.content != unknown.content:
+            failures.append(f"{method} {template}: foreign and unknown 404 bodies differ")
+    listed = await client.get("/api/health/tick-checks", headers=a_headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["total"] == 0
     assert not failures, "IDOR failures:\n" + "\n".join(failures)
 
 

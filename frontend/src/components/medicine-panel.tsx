@@ -34,33 +34,51 @@
  * so ("Checking the medicine…") and shows none of an earlier answer, and a
  * failed check shows its failed line; a dose line always names a medicine
  * picked now.
+ *
+ * medicine-fu-01 (pa-22, pa-27): from a ready check, the vet's prescription
+ * (its number or date; the prescribing vet is the form's 'Vet'), a reserve
+ * antibiotic's culture result or written reason, 'Already given without this
+ * paperwork', a pen acaricide treatment's tick question with the counts of
+ * the goats with the most ticks, the farm's tick drug and the tick fever
+ * handling note. The escape and a tick answer, once given, keep their control
+ * on screen in every state of the check (repair I25).
  */
 
-import { AlertTriangle, Ban, Info, Pill } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, Ban, Bug, FileText, Info, Pill } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import type { MedicineCheckOut, MedicineCautionOut } from "@/api/generated/models";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatDate } from "@/lib/format";
 import { useT, type TFn } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
 import { DOSED_ON_MAX_LAG_DAYS, MAX_COURSE_DAYS } from "@/lib/backend-caps";
 import {
+  ACARICIDE_PROCEDURE_STEPS,
+  JUSTIFICATION_KINDS,
+  MEDICINE_PROCEDURE_STEPS,
+  TICK_ANSWERS,
   cautionKey,
   cautionSubstances,
   cautionText,
+  classesOf,
   doseDayState,
   doseText,
   doubledInRecord,
   noteText,
   percentWv,
+  prescriptionGaps,
+  procedureSteps,
   ruleLabel,
   substanceLabel,
   substanceList,
+  tickMarked,
   type MedicineChoices,
+  type TickRow,
 } from "@/lib/medicines";
 
 export interface PanelProduct {
@@ -86,13 +104,19 @@ function markedSubstances(marked: readonly string[], given: readonly string[]): 
 }
 
 function steps(t: TFn, prefix: string, count: number): string[] {
-  return Array.from({ length: count }, (_, index) => t(`${prefix}.step${index + 1}` as MessageKey));
+  return procedureSteps(t, prefix, count);
 }
 
 /** The answers the save still waits for (decided items only). ``doseDay``
  * false leaves the dose day out (the record form asks doseDayState, the
  * question's one owner); by default a failed check still waits for a
- * backdated dosing record's dose day, and an answered one for dose_day_matters. */
+ * backdated dosing record's dose day, and an answered one for dose_day_matters.
+ * medicine-fu-01: an answered check also waits for the prescription's facts
+ * (``vetName``: the form's 'Vet'; a reserve antibiotic's justification) or
+ * the escape, never on a banned drug already given (it is MISSING by
+ * itself); a written reason never stands where only a culture result will
+ * do; and a pen acaricide treatment waits for its tick answer and, for
+ * COUNTED, a count for each of the goats the check asks for. */
 export function medicineBlocking(
   check: MedicineCheckOut | undefined,
   choices: MedicineChoices,
@@ -100,7 +124,8 @@ export function medicineBlocking(
     checkFailed,
     backdatedDosing,
     doseDay = true,
-  }: { checkFailed: boolean; backdatedDosing: boolean; doseDay?: boolean },
+    vetName = "",
+  }: { checkFailed: boolean; backdatedDosing: boolean; doseDay?: boolean; vetName?: string },
 ): boolean {
   if (checkFailed) return doseDay && backdatedDosing && choices.doseDay === "";
   if (check === undefined || !check.applies) return false;
@@ -110,6 +135,22 @@ export function medicineBlocking(
   }
   if (doseDay && check.dose_day_matters && choices.doseDay === "") return true;
   if (check.below_rule && choices.authority.trim() === "") return true;
+  const rx = check.prescription;
+  if (rx) {
+    if ((rx.reserve ?? []).length > 0 && rx.culture_only && choices.justificationKind === "VET_REASON") {
+      return true;
+    }
+    if (!choices.prohibitedGiven && !choices.prescriptionMissing && prescriptionGaps(rx, choices, vetName)) {
+      return true;
+    }
+  }
+  const tick = check.tick_check;
+  if (tick?.asked) {
+    if (choices.tickAnswer === "") return true;
+    if (choices.tickAnswer === "COUNTED" && tickMarked(choices.tickRows, tick).length < tick.count_goats) {
+      return true;
+    }
+  }
   const acked = new Set(choices.acknowledged);
   return (check.cautions ?? []).some((caution) => !acked.has(cautionKey(caution)));
 }
@@ -185,6 +226,7 @@ export function MedicinePanel({
   failureReason = null,
   rememberedAlternatives = [],
   rememberedProhibited = [],
+  vetName = "",
 }: {
   check: MedicineCheckOut | undefined;
   status: "loading" | "error" | "ready";
@@ -220,6 +262,8 @@ export function MedicinePanel({
    *  shown while an answer to them stands and the check is not ready. */
   rememberedAlternatives?: readonly (readonly string[])[];
   rememberedProhibited?: readonly string[];
+  /** medicine-fu-01: the form's 'Vet' as typed (the prescribing vet). */
+  vetName?: string;
 }) {
   const t = useT();
   const date = (iso: string) => formatDate(iso);
@@ -330,6 +374,54 @@ export function MedicinePanel({
   const cautions = ready ? check.cautions ?? [] : [];
   const productCautions = cautions.filter((caution) => caution.animal_id == null);
   const goatCautions = cautions.filter((caution) => caution.animal_id != null);
+
+  // medicine-fu-01: the paperwork and the tick question, from a ready check
+  // only; the escape and a tick answer, once given, keep their controls.
+  const rx = ready ? (check.prescription ?? null) : null;
+  const reserve = rx?.reserve ?? [];
+  const missingShown = (rx !== null && !choices.prohibitedGiven) || choices.prescriptionMissing;
+  const tickAsk = ready ? (check.tick_check ?? null) : null;
+  const tickAsked = tickAsk !== null && tickAsk.asked;
+  const tickShown = tickAsk !== null || choices.tickAnswer !== "";
+  const tickDrug = ready ? (check.tick_drug ?? null) : null;
+  const tickFever = ready && classesOf({ substances: check.substances ?? [] }).includes("TICK_FEVER");
+  const tickCount = tickAsked ? tickAsk.count_goats : 0;
+  const tickRows: TickRow[] = Array.from(
+    { length: tickCount },
+    (_, index) => choices.tickRows[index] ?? { animalId: null, ticks: "" },
+  );
+  const eligibleGoats = tickAsked
+    ? (tickAsk.eligible_animal_ids ?? []).map((id) => ({ id, tag: tags.get(id) ?? String(id) }))
+    : [];
+  const ineligibleTags = (why: string) =>
+    (tickAsk?.ineligible ?? [])
+      .filter((item) => item.why === why)
+      .map((item) => tags.get(item.animal_id) ?? String(item.animal_id));
+
+  function setTickRow(index: number, patch: Partial<TickRow>) {
+    const rows = tickRows.map((row, at) => (at === index ? { ...row, ...patch } : row));
+    set({ tickRows: rows });
+  }
+
+  // P2 step 10: the form fills 'Vet's authority' from the prescription when
+  // an earlier date is typed and the authority is empty (the crew checks it).
+  // Once for each answer that asks for it: a cleared authority stays clear.
+  const authorityAsked = ready && Boolean(check.below_rule);
+  const prefilledFor = useRef<MedicineCheckOut | null>(null);
+  function prefillAuthority(ref: string) {
+    if (!authorityAsked || choices.authority !== "") return;
+    if (vetName.trim() === "" || ref.trim() === "") return;
+    prefilledFor.current = check ?? null;
+    set({ authority: `${vetName.trim()}, ${ref.trim()}` });
+  }
+  useEffect(() => {
+    if (!authorityAsked || prefilledFor.current === check) return;
+    if (choices.authority !== "" || vetName.trim() === "" || choices.prescriptionRef.trim() === "") return;
+    prefilledFor.current = check ?? null;
+    onChange({ ...choices, authority: `${vetName.trim()}, ${choices.prescriptionRef.trim()}` });
+    // Once per answer that asks for the authority (the check object).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authorityAsked, check]);
 
   return (
     <section
@@ -490,6 +582,106 @@ export function MedicinePanel({
                   </li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {rx !== null || missingShown ? (
+        <div
+          className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2 dark:border-amber-700 dark:bg-amber-950"
+          data-testid="medicine-prescription"
+          data-tone="warning"
+        >
+          {rx !== null ? (
+            <>
+              <p className="flex items-center gap-2 font-medium">
+                <FileText className="size-4 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                {t("health.medicine.prescriptionTitle", { drugs: substanceList(t, rx.substances) })}
+              </p>
+              <p className="text-xs text-muted-foreground" data-testid="medicine-prescription-hint">
+                {t("health.medicine.procedure.step2")}
+              </p>
+              {vetName.trim() === "" ? (
+                <p className="text-xs font-medium" data-testid="medicine-prescription-vet">
+                  {t("health.medicine.prescriptionVet")}
+                </p>
+              ) : null}
+              <div className="space-y-1">
+                <Label htmlFor="medicine-prescription-ref">{t("health.medicine.prescriptionRef")}</Label>
+                <Input
+                  id="medicine-prescription-ref"
+                  data-testid="medicine-prescription-ref"
+                  maxLength={120}
+                  value={choices.prescriptionRef}
+                  onChange={(event) => set({ prescriptionRef: event.target.value })}
+                  onBlur={(event) => prefillAuthority(event.target.value)}
+                />
+              </div>
+              {choices.prohibitedGiven ? (
+                <p className="text-xs" data-testid="medicine-prescription-prohibited">
+                  {t("health.medicine.prescriptionProhibited")}
+                </p>
+              ) : null}
+              {reserve.length > 0 ? (
+                <fieldset className="space-y-1" data-testid="medicine-reserve">
+                  <legend className="font-medium">
+                    {t("health.medicine.reserveTitle", { drugs: substanceList(t, reserve) })}
+                  </legend>
+                  <p className="text-xs text-muted-foreground" data-testid="medicine-reserve-hint">
+                    {t("health.medicine.procedure.step3")}
+                  </p>
+                  {rx.culture_only ? (
+                    <p className="text-xs font-medium" data-testid="medicine-culture-only">
+                      {t(
+                        rx.culture_reason === "BAKRID_LOT"
+                          ? "health.medicine.cultureOnly.BAKRID_LOT"
+                          : "health.medicine.cultureOnly.CATEGORY_A",
+                      )}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    {JUSTIFICATION_KINDS.map((kind) => (
+                      <Button
+                        key={kind}
+                        type="button"
+                        size="sm"
+                        variant={choices.justificationKind === kind ? "default" : "outline"}
+                        aria-pressed={choices.justificationKind === kind}
+                        data-testid={`medicine-justification-${kind}`}
+                        disabled={kind === "VET_REASON" && rx.culture_only}
+                        onClick={() => set({ justificationKind: kind })}
+                      >
+                        {t(`health.medicine.justification.${kind}`)}
+                      </Button>
+                    ))}
+                  </div>
+                  <Label htmlFor="medicine-justification">{t("health.medicine.justificationText")}</Label>
+                  <Input
+                    id="medicine-justification"
+                    data-testid="medicine-justification"
+                    maxLength={255}
+                    value={choices.justification}
+                    onChange={(event) => set({ justification: event.target.value })}
+                  />
+                </fieldset>
+              ) : null}
+            </>
+          ) : null}
+          {missingShown ? (
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="medicine-prescription-missing"
+                data-testid="medicine-prescription-missing"
+                checked={choices.prescriptionMissing}
+                onCheckedChange={(checked) => set({ prescriptionMissing: checked === true })}
+              />
+              <div>
+                <Label htmlFor="medicine-prescription-missing" className="font-normal">
+                  {t("health.medicine.prescriptionMissing")}
+                </Label>
+                <p className="text-xs text-muted-foreground">{t("health.medicine.prescriptionMissingHint")}</p>
+              </div>
             </div>
           ) : null}
         </div>
@@ -903,16 +1095,158 @@ export function MedicinePanel({
         </div>
       ) : null}
 
+      {tickShown ? (
+        <fieldset
+          className="space-y-2 rounded-md border border-border p-2"
+          data-testid="medicine-tick-check"
+        >
+          <legend className="flex items-center gap-2 px-1 font-medium">
+            <Bug className="size-4 text-primary" aria-hidden="true" />
+            {t("health.medicine.tick.title")}
+          </legend>
+          {tickAsk?.reason === "LATE" ? (
+            <p className="text-xs" data-testid="medicine-tick-late" data-tone="warning">
+              {t("health.medicine.tick.late", {
+                date: date(tickAsk.treated_on),
+                from: date(tickAsk.recheck_from),
+                to: date(tickAsk.recheck_to),
+              })}
+            </p>
+          ) : tickAsk?.reason === "SAME_TREATMENT" ? (
+            <p className="text-xs" data-testid="medicine-tick-same-treatment">
+              {t("health.medicine.tick.sameTreatment")}
+            </p>
+          ) : tickAsk?.reason === "SPOT_ONLY_PEN" ? (
+            <p className="text-xs" data-testid="medicine-tick-spot-only">
+              {t("health.medicine.tick.spotOnly")}
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground" data-testid="medicine-tick-hint">
+                {t("health.medicine.acaricide.step5")}
+              </p>
+              <p className="text-sm">{t("health.medicine.tick.question")}</p>
+              <div className="flex flex-wrap gap-2">
+                {TICK_ANSWERS.map((answer) => (
+                  <Button
+                    key={answer}
+                    type="button"
+                    size="sm"
+                    variant={choices.tickAnswer === answer ? "default" : "outline"}
+                    aria-pressed={choices.tickAnswer === answer}
+                    data-testid={`medicine-tick-answer-${answer}`}
+                    disabled={answer === "COUNTED" && tickAsked && tickCount === 0}
+                    onClick={() => set({ tickAnswer: answer })}
+                  >
+                    {t(`health.medicine.tick.answer.${answer}`)}
+                  </Button>
+                ))}
+              </div>
+              {choices.tickAnswer === "COUNTED" && tickAsked ? (
+                <div className="space-y-2" data-testid="medicine-tick-rows">
+                  <p className="text-xs font-medium">{t("health.medicine.tick.rows", { count: tickCount })}</p>
+                  {tickRows.map((row, index) => {
+                    const n = index + 1;
+                    const taken = new Set(
+                      tickRows
+                        .filter((other, at) => at !== index && other.animalId !== null)
+                        .map((other) => other.animalId as number),
+                    );
+                    const options = eligibleGoats.filter((goat) => !taken.has(goat.id));
+                    return (
+                      <div key={n} className="flex flex-wrap items-end gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor={`medicine-tick-goat-${n}`}>{t("health.medicine.tick.goat", { n })}</Label>
+                          <Select
+                            value={row.animalId === null ? "" : String(row.animalId)}
+                            items={options.map((goat) => ({ value: String(goat.id), label: goat.tag }))}
+                            onValueChange={(value) => setTickRow(index, { animalId: value ? Number(value) : null })}
+                          >
+                            <SelectTrigger
+                              id={`medicine-tick-goat-${n}`}
+                              data-testid={`medicine-tick-goat-${n}`}
+                              className="w-36"
+                            >
+                              <SelectValue placeholder={t("health.medicine.tick.pickGoat")} />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {options.map((goat) => (
+                                <SelectItem key={goat.id} value={String(goat.id)}>
+                                  {goat.tag}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`medicine-tick-count-${n}`}>{t("health.medicine.tick.count", { n })}</Label>
+                          <Input
+                            id={`medicine-tick-count-${n}`}
+                            data-testid={`medicine-tick-count-${n}`}
+                            inputMode="numeric"
+                            className="w-24"
+                            value={row.ticks}
+                            onChange={(event) =>
+                              setTickRow(index, { ticks: event.target.value.replace(/[^0-9]/g, "").slice(0, 4) })
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <p className="text-xs text-muted-foreground">
+                    {t("health.medicine.tick.countHint", { max: tickAsk.max_ticks })}
+                  </p>
+                </div>
+              ) : null}
+              {tickAsked && ineligibleTags("LATE_PREGNANT").length > 0 ? (
+                <p className="text-xs" data-testid="medicine-tick-ineligible-LATE_PREGNANT">
+                  {t("health.medicine.tick.ineligible.LATE_PREGNANT", {
+                    tags: ineligibleTags("LATE_PREGNANT").join(", "),
+                  })}
+                </p>
+              ) : null}
+              {tickAsked && ineligibleTags("RECENTLY_TREATED").length > 0 ? (
+                <p className="text-xs" data-testid="medicine-tick-ineligible-RECENTLY_TREATED">
+                  {t("health.medicine.tick.ineligible.RECENTLY_TREATED", {
+                    tags: ineligibleTags("RECENTLY_TREATED").join(", "),
+                  })}
+                </p>
+              ) : null}
+              {tickAsked && (choices.tickAnswer === "COUNTED" || choices.tickAnswer === "NOT_COUNTED") ? (
+                <p className="text-xs" data-testid="medicine-tick-recheck">
+                  {t("health.medicine.tick.recheck", {
+                    from: date(tickAsk.recheck_from),
+                    to: date(tickAsk.recheck_to),
+                  })}
+                </p>
+              ) : null}
+            </>
+          )}
+        </fieldset>
+      ) : null}
+
       {ready && check.acaricide ? (
         <div className="space-y-1 text-xs" data-testid="medicine-acaricide">
           <p className="font-medium">{t("health.medicine.acaricideTitle")}</p>
+          {tickDrug !== null ? (
+            <p className="font-medium" data-testid="medicine-tick-drug" data-tone="info">
+              {t(`health.medicine.tickDrug.${tickDrug.drug}`)}
+            </p>
+          ) : null}
           {check.test_dip ? <p data-testid="medicine-test-dip">{t("health.medicine.testDip")}</p> : null}
           <ol className="list-decimal space-y-1 pl-5">
-            {steps(t, "health.medicine.acaricide", 8).map((step) => (
+            {steps(t, "health.medicine.acaricide", ACARICIDE_PROCEDURE_STEPS).map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>
         </div>
+      ) : null}
+
+      {tickFever ? (
+        <p className="text-xs" data-tone="warning" data-testid="medicine-tick-fever-note">
+          {t("health.medicine.tickFeverNote")}
+        </p>
       ) : null}
 
       {ready && check.fmd_blemish_caution_until ? (
@@ -925,7 +1259,7 @@ export function MedicinePanel({
         <details className="text-xs">
           <summary className="cursor-pointer">{t("health.medicine.procedureTitle")}</summary>
           <ol className="list-decimal space-y-1 pl-5">
-            {steps(t, "health.medicine.procedure", 10).map((step) => (
+            {steps(t, "health.medicine.procedure", MEDICINE_PROCEDURE_STEPS).map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>

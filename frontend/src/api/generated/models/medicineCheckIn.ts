@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { MedicineCheckInBucket } from './medicineCheckInBucket';
 import type { MedicineCheckInRoute } from './medicineCheckInRoute';
 import type { MedicineCheckInScope } from './medicineCheckInScope';
 import type { MedicineCheckInType } from './medicineCheckInType';
@@ -39,5 +40,7 @@ export interface MedicineCheckIn {
   prohibited_already_given?: boolean;
   no_medicine_given?: boolean;
   omitted_products?: OmittedProductIn[] | null;
-  alternatives_given?: ('fenbendazole' | 'albendazole' | 'triclabendazole' | 'levamisole' | 'tetramisole' | 'ivermectin' | 'moxidectin' | 'doramectin' | 'eprinomectin' | 'abamectin' | 'closantel' | 'rafoxanide' | 'oxyclozanide' | 'niclosamide' | 'toltrazuril' | 'amprolium' | 'cypermethrin' | 'deltamethrin' | 'flumethrin' | 'amitraz' | 'chlorpyrifos' | 'coumaphos' | 'diazinon' | 'dichlorvos' | 'malathion' | 'phoxim' | 'trichlorfon' | 'fenthion' | 'propetamphos' | 'ethion' | 'oxytetracycline' | 'tylosin' | 'enrofloxacin' | 'ceftiofur' | 'penicillin' | 'meloxicam' | 'flunixin')[] | null;
+  alternatives_given?: ('fenbendazole' | 'albendazole' | 'triclabendazole' | 'levamisole' | 'tetramisole' | 'ivermectin' | 'moxidectin' | 'doramectin' | 'eprinomectin' | 'abamectin' | 'closantel' | 'rafoxanide' | 'oxyclozanide' | 'niclosamide' | 'toltrazuril' | 'amprolium' | 'cypermethrin' | 'deltamethrin' | 'flumethrin' | 'fenvalerate' | 'permethrin' | 'amitraz' | 'fipronil' | 'chlorpyrifos' | 'coumaphos' | 'diazinon' | 'dichlorvos' | 'malathion' | 'phoxim' | 'trichlorfon' | 'fenthion' | 'propetamphos' | 'ethion' | 'oxytetracycline' | 'tylosin' | 'enrofloxacin' | 'ceftiofur' | 'penicillin' | 'amoxicillin' | 'ampicillin' | 'cloxacillin' | 'doxycycline' | 'chlortetracycline' | 'tetracycline' | 'florfenicol' | 'lincomycin' | 'tilmicosin' | 'tulathromycin' | 'aminoglycoside' | 'sulphonamide' | 'quinolone' | 'cephalosporin' | 'cefalexin' | 'clavulanate' | 'sulbactam' | 'tazobactam' | 'meloxicam' | 'flunixin' | 'buparvaquone' | 'diminazene' | 'imidocarb')[] | null;
+  bucket?: MedicineCheckInBucket;
+  purchase_batch_id?: number | null;
 }

@@ -1205,6 +1205,9 @@ async def test_a_weight_one_animals_treatment_or_a_record_on_the_tap_day_never_m
             "product_name": "Oxytetracycline LA",
             "disease_target": "Pinkeye",
             "date": tap_day.isoformat(),
+            # medicine-fu-01 (pa-22): an antibiotic needs the vet's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=owner,
     )

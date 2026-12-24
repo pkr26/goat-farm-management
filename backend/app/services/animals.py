@@ -683,7 +683,8 @@ async def lock_batch_protocol(
     Animal -> Batch -> Task. Both rows are re-read (``populate_existing``)
     so a session that cached them before a committed correction, completion
     or closure decides on the committed facts. A valid purchase owns exactly
-    the generated quarantine schedule, so only ``expected + 1`` task rows are
+    the generated quarantine schedule (services._common._add_protocol_task
+    is the only writer of the link), so only ``expected + 1`` task rows are
     fetched: corrupt legacy data cannot turn the check into an unbounded
     request, and the extra row is enough to prove an overflow.
     """

@@ -11118,13 +11118,778 @@
         }
       }
     },
+    "/api/health/tick-checks": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "List Tick Checks",
+        "description": "The farm's tick checks (medicine-fu-01), newest treatment first: the\npen or batch, treatment day, drugs and classes, the answer, the recheck's\nresult and efficacy, and the recheck duty's status. Voided checks stay,\nmarked.",
+        "operationId": "list_tick_checks_api_health_tick_checks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickCheckListOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/tick-checks/{check_id}": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Get Tick Check",
+        "description": "One tick check (medicine-fu-01). 404 for another farm's.",
+        "operationId": "get_tick_check_api_health_tick_checks__check_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Check Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/tick-checks/{check_id}/recheck": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Recheck Ticks",
+        "description": "The tick recheck (medicine-fu-01, R17): each marked goat's live adult\nticks (or, for a check counted only after the treatment, 1-5 goats\npicked now), counted between day 5 and day 7 and not after today. The\nverdict: WORKED (down by at least 9 in 10), FAILED (only on a counted\ncheck, from at least 20 ticks before, once the counts and the label\napplication are confirmed: 409 TICK_FAILURE_CONFIRM first), else UNCLEAR\nwith its reason. A goat that left the herd is decided from its status and\ntakes no count. The save closes the recheck duty (its assignment rule\napplies: 403); a FAILED one re-treats the pen now with the next drug and,\nwhen that is amitraz and the farm's list has none, the owner buys it. 404\nfor another farm's check; 409 for a voided, judged or uncounted-answer\ncheck or a duty no longer pending; 422 TICK_RECHECK_WINDOW outside the\nwindow.",
+        "operationId": "recheck_ticks_api_health_tick_checks__check_id__recheck_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Check Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TickRecheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/tick-checks/{check_id}/recheck/void": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Void Tick Recheck Route",
+        "description": "Void a wrong recheck result (medicine-fu-01, R20): the farm owner, or\nwhoever saved the recheck on the same farm day (403 otherwise), with a\nreason kept in the check's append-only audit; a counted check only (409).\nThe result is cleared, the re-treat and buy duties it created are\nskipped, the farm's tick drug is read again, and an optional replacement\nrecount is judged at once by the same rules. The treatment record and its\nhold are never touched.",
+        "operationId": "void_tick_recheck_route_api_health_tick_checks__check_id__recheck_void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Check Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TickRecheckVoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health/medicines": {
       "get": {
         "tags": [
           "health"
         ],
         "summary": "Medicine Register",
-        "description": "The farm's products (active first, then archived when asked) with the\nhold each gives, and the register's reference: substances with their\nclasses, goat-table withdrawals and doses, the rule constants and the\nroutine drench pairs.",
+        "description": "The farm's products (active first, then archived when asked) with the\nhold each gives, and the register's reference: substances with their\nclasses, goat-table withdrawals and doses, the rule constants and the\nroutine drench pairs; medicine-fu-01: each antibiotic's AMEG category,\nthe substances a record gives only on the vet's prescription, the goat\nwithdrawal floors, and the farm's tick drug with its failures.",
         "operationId": "medicine_register_api_health_medicines_get",
         "security": [
           {
@@ -33588,7 +34353,10 @@
                     "cypermethrin",
                     "deltamethrin",
                     "flumethrin",
+                    "fenvalerate",
+                    "permethrin",
                     "amitraz",
+                    "fipronil",
                     "chlorpyrifos",
                     "coumaphos",
                     "diazinon",
@@ -33604,8 +34372,29 @@
                     "enrofloxacin",
                     "ceftiofur",
                     "penicillin",
+                    "amoxicillin",
+                    "ampicillin",
+                    "cloxacillin",
+                    "doxycycline",
+                    "chlortetracycline",
+                    "tetracycline",
+                    "florfenicol",
+                    "lincomycin",
+                    "tilmicosin",
+                    "tulathromycin",
+                    "aminoglycoside",
+                    "sulphonamide",
+                    "quinolone",
+                    "cephalosporin",
+                    "cefalexin",
+                    "clavulanate",
+                    "sulbactam",
+                    "tazobactam",
                     "meloxicam",
-                    "flunixin"
+                    "flunixin",
+                    "buparvaquone",
+                    "diminazene",
+                    "imidocarb"
                   ]
                 },
                 "type": "array",
@@ -33617,6 +34406,62 @@
               }
             ],
             "title": "Alternatives Given"
+          },
+          "prescription_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prescription Ref"
+          },
+          "reserve_justification_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CULTURE",
+                  "VET_REASON"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Justification Kind"
+          },
+          "reserve_justification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Justification"
+          },
+          "prescription_missing": {
+            "type": "boolean",
+            "title": "Prescription Missing",
+            "default": false
+          },
+          "tick_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickCheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -34120,6 +34965,50 @@
             "type": "array",
             "title": "Products",
             "default": []
+          },
+          "prescription_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prescription Ref"
+          },
+          "reserve_justification_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Justification Kind"
+          },
+          "reserve_justification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserve Justification"
+          },
+          "prescription_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prescription State"
           }
         },
         "type": "object",
@@ -34171,6 +35060,84 @@
           "given": {
             "type": "boolean",
             "title": "Given"
+          },
+          "dose_weight_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Weight Kg"
+          },
+          "dose_weight_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Weight On"
+          },
+          "dose_band_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Band Kg"
+          },
+          "dose_mg_per_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg Per Kg"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "dose_ml": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Ml"
+          },
+          "dose_dilute": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Dilute"
           }
         },
         "type": "object",
@@ -34181,7 +35148,7 @@
           "given"
         ],
         "title": "HealthEventProductOut",
-        "description": "A registered product linked to a record (medicine-register)."
+        "description": "A registered product linked to a record (medicine-register), and\n(medicine-fu-01) the dose the medicine check showed for it when the\nrecord was saved: the weight it was measured to and its date, the band's\ntop weight (by band), the dose in mg per kg and in mg, the ml (none\nwithout a usable strength) and whether it is diluted for a kid. All null\nwhen no dose line applied."
       },
       "HealthEventUnaskedOut": {
         "properties": {
@@ -34307,6 +35274,59 @@
           "ledger_adjusted": {
             "type": "boolean",
             "title": "Ledger Adjusted"
+          },
+          "tick_checks_voided": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Tick Checks Voided"
+          },
+          "tick_duties_closed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Tick Duties Closed"
+          },
+          "prescription_reviews_closed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Prescription Reviews Closed"
+          },
+          "tick_drug_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PYRETHROID",
+                  "AMITRAZ",
+                  "VET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tick Drug Before"
+          },
+          "tick_drug_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PYRETHROID",
+                  "AMITRAZ",
+                  "VET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tick Drug After"
           }
         },
         "type": "object",
@@ -34412,6 +35432,59 @@
           "ledger_adjusted": {
             "type": "boolean",
             "title": "Ledger Adjusted"
+          },
+          "tick_checks_voided": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Tick Checks Voided"
+          },
+          "tick_duties_closed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Tick Duties Closed"
+          },
+          "prescription_reviews_closed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Prescription Reviews Closed"
+          },
+          "tick_drug_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PYRETHROID",
+                  "AMITRAZ",
+                  "VET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tick Drug Before"
+          },
+          "tick_drug_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "PYRETHROID",
+                  "AMITRAZ",
+                  "VET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tick Drug After"
           }
         },
         "type": "object",
@@ -36343,7 +37416,11 @@
               "ORGANOPHOSPHATE",
               "NON_PYRETHROID_ACARICIDE",
               "BAKRID_WITHDRAWAL",
-              "DOUBLE_DOSE"
+              "DOUBLE_DOSE",
+              "ACARICIDE_FAILED",
+              "IMIDOCARB_SAME_DAY",
+              "TICK_FEVER_PREGNANCY",
+              "GOAT_FATAL"
             ],
             "title": "Kind"
           },
@@ -36651,7 +37728,10 @@
                     "cypermethrin",
                     "deltamethrin",
                     "flumethrin",
+                    "fenvalerate",
+                    "permethrin",
                     "amitraz",
+                    "fipronil",
                     "chlorpyrifos",
                     "coumaphos",
                     "diazinon",
@@ -36667,8 +37747,29 @@
                     "enrofloxacin",
                     "ceftiofur",
                     "penicillin",
+                    "amoxicillin",
+                    "ampicillin",
+                    "cloxacillin",
+                    "doxycycline",
+                    "chlortetracycline",
+                    "tetracycline",
+                    "florfenicol",
+                    "lincomycin",
+                    "tilmicosin",
+                    "tulathromycin",
+                    "aminoglycoside",
+                    "sulphonamide",
+                    "quinolone",
+                    "cephalosporin",
+                    "cefalexin",
+                    "clavulanate",
+                    "sulbactam",
+                    "tazobactam",
                     "meloxicam",
-                    "flunixin"
+                    "flunixin",
+                    "buparvaquone",
+                    "diminazene",
+                    "imidocarb"
                   ]
                 },
                 "type": "array",
@@ -36680,6 +37781,42 @@
               }
             ],
             "title": "Alternatives Given"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "QUARANTINE",
+                  "FOUNDATION",
+                  "BREEDING",
+                  "PREGNANCY_EARLY",
+                  "PREGNANCY_LATE",
+                  "DELIVERY",
+                  "RECOVERY",
+                  "RESTING",
+                  "MALE_KIDS",
+                  "FEMALE_KIDS"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
           }
         },
         "additionalProperties": false,
@@ -36865,6 +38002,36 @@
             "type": "array",
             "title": "Doses",
             "default": []
+          },
+          "prescription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrescriptionAskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tick_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickCheckAskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tick_drug": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickDrugOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -37050,7 +38217,10 @@
               "cypermethrin",
               "deltamethrin",
               "flumethrin",
+              "fenvalerate",
+              "permethrin",
               "amitraz",
+              "fipronil",
               "chlorpyrifos",
               "coumaphos",
               "diazinon",
@@ -37066,8 +38236,29 @@
               "enrofloxacin",
               "ceftiofur",
               "penicillin",
+              "amoxicillin",
+              "ampicillin",
+              "cloxacillin",
+              "doxycycline",
+              "chlortetracycline",
+              "tetracycline",
+              "florfenicol",
+              "lincomycin",
+              "tilmicosin",
+              "tulathromycin",
+              "aminoglycoside",
+              "sulphonamide",
+              "quinolone",
+              "cephalosporin",
+              "cefalexin",
+              "clavulanate",
+              "sulbactam",
+              "tazobactam",
               "meloxicam",
-              "flunixin"
+              "flunixin",
+              "buparvaquone",
+              "diminazene",
+              "imidocarb"
             ],
             "title": "Substance"
           },
@@ -37553,6 +38744,16 @@
             },
             "type": "array",
             "title": "Scours Pair Alternatives"
+          },
+          "tick_drug": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickDrugOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -37770,6 +38971,36 @@
               }
             ],
             "title": "Weighed By"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importance"
+          },
+          "prescription": {
+            "type": "boolean",
+            "title": "Prescription",
+            "default": false
+          },
+          "floor_days": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Floor Days",
+            "default": {}
           }
         },
         "type": "object",
@@ -37779,7 +39010,7 @@
           "prohibited"
         ],
         "title": "MedicineSubstanceOut",
-        "description": "One substance of the reference: its classes, goat-table withdrawals\n(by route class, None for any form), goat dose by mouth and how it is\nweighed (BAND, OWN_NEVER_ABOVE, OWN)."
+        "description": "One substance of the reference: its classes, goat-table withdrawals\n(by route class, None for any form), goat dose by mouth and how it is\nweighed (BAND, OWN_NEVER_ABOVE, OWN). medicine-fu-01: an antibiotic's\nEMA AMEG category (``importance``), whether a record giving it needs the\nvet's prescription (``prescription``), and its goat withdrawal floors by\nroute class (``floor_days``, ANY for any form)."
       },
       "MedicineWithdrawalOut": {
         "properties": {
@@ -40683,6 +41914,68 @@
         ],
         "title": "PregnancyNoteOut",
         "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday, or (health-07) a female 6 months or older in BREEDING, who runs with\nthe bucks: no albendazole; fenbendazole with the farm's second drench drug\nin its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat\nPox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list\ngiving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list."
+      },
+      "PrescriptionAskOut": {
+        "properties": {
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "reserve": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reserve",
+            "default": []
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "culture_only": {
+            "type": "boolean",
+            "title": "Culture Only",
+            "default": false
+          },
+          "culture_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CATEGORY_A",
+                  "BAKRID_LOT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Culture Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "substances"
+        ],
+        "title": "PrescriptionAskOut",
+        "description": "What the record's paperwork needs (medicine-fu-01; the write applies\nthe same rule): the paperwork substances given (an antibiotic, an NSAID,\na tick fever medicine, a refused drug already given), the reserve (AMEG\ncategory B) antibiotics among them, the record's most restrictive AMEG\ncategory, and whether only a culture result will do for a reserve drug\n(``culture_reason`` CATEGORY_A: a third- or fourth-generation\ncephalosporin with a beta-lactamase inhibitor; BAKRID_LOT: a male of a\nBakrid's lot within 42 days of it)."
       },
       "ProjectCostBreakdown": {
         "properties": {
@@ -46222,6 +47515,965 @@
         ],
         "title": "TerminalValueBreakdown",
         "description": "Recoverable closing assets included in the final project cash flow.\n\n``breeding_stock`` is the residual BOOK value of breeding does/bucks\ncapitalized during the run (surviving purchases less straight-line depreciation).\n``livestock`` then carries the closing herd's market value ABOVE that\nbook value (young stock at market value plus the disposal gain/loss on\nthe capitalized breeding animals), so the two lines together recover\nexactly the same closing-herd market value the pre-capitalization model\ndid \u2014 the asset account changes the accounting split, not the cash."
+      },
+      "TickCheckAskOut": {
+        "properties": {
+          "asked": {
+            "type": "boolean",
+            "title": "Asked"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "ASK",
+              "LATE",
+              "SAME_TREATMENT",
+              "SPOT_ONLY_PEN"
+            ],
+            "title": "Reason"
+          },
+          "existing_check_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Check Id"
+          },
+          "treated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Treated On"
+          },
+          "recheck_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Recheck From"
+          },
+          "recheck_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Recheck To"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "count_goats": {
+            "type": "integer",
+            "title": "Count Goats"
+          },
+          "max_ticks": {
+            "type": "integer",
+            "title": "Max Ticks"
+          },
+          "min_ticks_before": {
+            "type": "integer",
+            "title": "Min Ticks Before"
+          },
+          "eligible_animal_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Eligible Animal Ids",
+            "default": []
+          },
+          "ineligible": {
+            "items": {
+              "$ref": "#/components/schemas/TickIneligibleOut"
+            },
+            "type": "array",
+            "title": "Ineligible",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "asked",
+          "reason",
+          "treated_on",
+          "recheck_from",
+          "recheck_to",
+          "substances",
+          "classes",
+          "count_goats",
+          "max_ticks",
+          "min_ticks_before"
+        ],
+        "title": "TickCheckAskOut",
+        "description": "The tick question a pen's or batch's acaricide treatment asks (the\nwrite applies the same rule). ``asked`` false: LATE (recorded more than 7\ndays after the treatment), SAME_TREATMENT (a check of this pen and class\nalready stands for this treatment: ``existing_check_id``) or\nSPOT_ONLY_PEN (a late-pregnant or kidding pen: spot-treated only)."
+      },
+      "TickCheckAuditOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "old_values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Old Values"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "acted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Acted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "old_values",
+          "reason",
+          "acted_at"
+        ],
+        "title": "TickCheckAuditOut"
+      },
+      "TickCheckGoatOut": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "health_event_id": {
+            "type": "integer",
+            "title": "Health Event Id"
+          },
+          "ticks_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticks Before"
+          },
+          "ticks_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticks After"
+          },
+          "departed": {
+            "type": "boolean",
+            "title": "Departed",
+            "default": false
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "position",
+          "animal_id",
+          "animal_tag",
+          "health_event_id",
+          "status"
+        ],
+        "title": "TickCheckGoatOut"
+      },
+      "TickCheckIn": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "enum": [
+              "COUNTED",
+              "NOT_COUNTED",
+              "NO_TICKS",
+              "TEST_DIP"
+            ],
+            "title": "Answer"
+          },
+          "marked": {
+            "items": {
+              "$ref": "#/components/schemas/TickCountIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Marked"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer"
+        ],
+        "title": "TickCheckIn",
+        "description": "The tick question's answer on a pen's or batch's acaricide treatment\n(HealthEventIn.tick_check). COUNTED names exactly the asked number of the\nrecord's eligible goats (the check's ``count_goats``) with their counts;\nevery other answer names none."
+      },
+      "TickCheckListOut": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/TickCheckSummaryOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checks",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "TickCheckListOut"
+      },
+      "TickCheckOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "entry_id": {
+            "type": "integer",
+            "title": "Entry Id"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
+          },
+          "treated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Treated On"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "COUNTED",
+              "NOT_COUNTED",
+              "NO_TICKS",
+              "TEST_DIP"
+            ],
+            "title": "Answer"
+          },
+          "recheck_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck From"
+          },
+          "recheck_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck To"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "WORKED",
+                  "FAILED",
+                  "UNCLEAR"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "unclear_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "RETREATED",
+                  "GOAT_NOT_COUNTED",
+                  "NONE_LEFT",
+                  "NO_BEFORE_COUNT",
+                  "FEW_TICKS",
+                  "APPLICATION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unclear Reason"
+          },
+          "efficacy_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efficacy Percent"
+          },
+          "counted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted On"
+          },
+          "application_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Ok"
+          },
+          "rechecked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rechecked At"
+          },
+          "rechecked_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rechecked By Id"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "window": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "NOT_YET",
+              "OPEN",
+              "CLOSED"
+            ],
+            "title": "Window"
+          },
+          "can_recheck": {
+            "type": "boolean",
+            "title": "Can Recheck",
+            "default": false
+          },
+          "can_void_recheck": {
+            "type": "boolean",
+            "title": "Can Void Recheck",
+            "default": false
+          },
+          "goats": {
+            "items": {
+              "$ref": "#/components/schemas/TickCheckGoatOut"
+            },
+            "type": "array",
+            "title": "Goats",
+            "default": []
+          },
+          "pickable": {
+            "items": {
+              "$ref": "#/components/schemas/TickPickableOut"
+            },
+            "type": "array",
+            "title": "Pickable",
+            "default": []
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/TickCheckAuditOut"
+            },
+            "type": "array",
+            "title": "Audit",
+            "default": []
+          },
+          "follow_up_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Follow Up Task Ids",
+            "default": []
+          },
+          "tick_drug": {
+            "$ref": "#/components/schemas/TickDrugOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "entry_id",
+          "treated_on",
+          "substances",
+          "classes",
+          "answer",
+          "created_at",
+          "window",
+          "tick_drug"
+        ],
+        "title": "TickCheckOut",
+        "description": "One tick check, its marked goats, recheck and correction history.\n\n``window``: NONE (no recheck), NOT_YET, OPEN or CLOSED, on the farm's\nbusiness day. ``can_recheck``: the caller may post the recount now (it\nhas health.manage, the check awaits its recount, its duty is pending and\nthe window is open). ``can_void_recheck``: the owner, or the rechecker on\nthe same farm day, may void the recorded result. ``follow_up_task_ids``:\nthe re-treat and buy duties a FAILED result created."
+      },
+      "TickCheckSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
+          },
+          "treated_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Treated On"
+          },
+          "substances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Substances"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "COUNTED",
+              "NOT_COUNTED",
+              "NO_TICKS",
+              "TEST_DIP"
+            ],
+            "title": "Answer"
+          },
+          "recheck_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck From"
+          },
+          "recheck_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck To"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "WORKED",
+                  "FAILED",
+                  "UNCLEAR"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "unclear_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "RETREATED",
+                  "GOAT_NOT_COUNTED",
+                  "NONE_LEFT",
+                  "NO_BEFORE_COUNT",
+                  "FEW_TICKS",
+                  "APPLICATION"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unclear Reason"
+          },
+          "efficacy_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efficacy Percent"
+          },
+          "counted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted On"
+          },
+          "voided": {
+            "type": "boolean",
+            "title": "Voided",
+            "default": false
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "treated_on",
+          "substances",
+          "classes",
+          "answer"
+        ],
+        "title": "TickCheckSummaryOut"
+      },
+      "TickCountIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "ticks": {
+            "type": "integer",
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Ticks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id",
+          "ticks"
+        ],
+        "title": "TickCountIn",
+        "description": "One goat counted before the treatment: its live adult ticks."
+      },
+      "TickDrugOut": {
+        "properties": {
+          "drug": {
+            "type": "string",
+            "enum": [
+              "PYRETHROID",
+              "AMITRAZ",
+              "VET"
+            ],
+            "title": "Drug"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/TickFailureOut"
+            },
+            "type": "array",
+            "title": "Failures",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "drug"
+        ],
+        "title": "TickDrugOut",
+        "description": "The farm's tick drug (PYRETHROID, AMITRAZ, or VET: the drug the vet\nnames) and the failures that set it."
+      },
+      "TickFailureOut": {
+        "properties": {
+          "cls": {
+            "type": "string",
+            "title": "Cls"
+          },
+          "substance": {
+            "type": "string",
+            "title": "Substance"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "check_id": {
+            "type": "integer",
+            "title": "Check Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cls",
+          "substance",
+          "on",
+          "check_id"
+        ],
+        "title": "TickFailureOut",
+        "description": "A class the farm recorded as failed: the drug and day of its latest\nlive FAILED recheck."
+      },
+      "TickIneligibleOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "LATE_PREGNANT",
+              "RECENTLY_TREATED"
+            ],
+            "title": "Why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "why"
+        ],
+        "title": "TickIneligibleOut",
+        "description": "A goat of the record that cannot be counted: LATE_PREGNANT (late\npregnancy or kidding: spot-treated only) or RECENTLY_TREATED (another\nacaricide in the 7 days before)."
+      },
+      "TickPickableOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag"
+        ],
+        "title": "TickPickableOut",
+        "description": "A goat a NOT_COUNTED recheck may pick (given the acaricide, still in\nthe herd)."
+      },
+      "TickRecheckIn": {
+        "properties": {
+          "counted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted On"
+          },
+          "goats": {
+            "items": {
+              "$ref": "#/components/schemas/TickRecountIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Goats"
+          },
+          "failure_confirmed": {
+            "type": "boolean",
+            "title": "Failure Confirmed",
+            "default": false
+          },
+          "application_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Ok"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goats"
+        ],
+        "title": "TickRecheckIn",
+        "description": "POST /api/health/tick-checks/{id}/recheck. ``counted_on`` defaults to\nthe farm's business day and must lie in the recheck window and not after\nthat day (else 422 TICK_RECHECK_WINDOW).\n``failure_confirmed`` answers 409 TICK_FAILURE_CONFIRM, with\n``application_ok``: whether the pen was treated by the label (fresh\nmix, the label's dilution, every goat wet to the skin)."
+      },
+      "TickRecheckVoidIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickRecheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "TickRecheckVoidIn",
+        "description": "POST /api/health/tick-checks/{id}/recheck/void: void a wrong recheck\nresult (the owner, or the rechecker the same farm day), with the reason\nkept in the audit, and optionally the right counts at once."
+      },
+      "TickRecountIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "ticks": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 999.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id"
+        ],
+        "title": "TickRecountIn",
+        "description": "One goat's live adult ticks at the recheck; None: not counted (a goat\nthat left the herd needs none, and a goat not found is left empty)."
       },
       "TokenOut": {
         "properties": {

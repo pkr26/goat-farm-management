@@ -158,6 +158,14 @@ async def _guard_quarantine_release(
     A release is an auditable gate, not simply the passage of 45 calendar
     days: every preceding generated duty must have a completed record and no
     active animal may carry a recorded movement restriction/disease hold.
+    The prerequisites are the batch's linked rows (Task.purchase_batch_id),
+    which only services._common._add_protocol_task writes: a duty that is
+    about the batch but not a protocol step (a tick recheck or re-treat,
+    hfu-02's catch-up round) never holds the release by accident. A tick
+    condition on the release (a FAILED batch check whose re-treat is not
+    done, live ticks after treatment, an open recheck window) is
+    quarantine-v2's explicit rule, with its own override, skip and void
+    paths (medicine-fu-01 repair hand-off).
     """
     if not task.auto_generated or task.purchase_batch_id is None:
         raise ValueError("Movement side effects require an authoritative generated duty")

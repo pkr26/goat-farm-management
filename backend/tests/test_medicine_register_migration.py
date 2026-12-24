@@ -75,15 +75,39 @@ NEW_COLUMNS = {
 NEW_TABLES = {"medicine_products", "medicine_product_substances", "health_event_products"}
 
 
+def _without_later_codes(codes: tuple[str, ...]) -> tuple[str, ...]:
+    """The reference's codes less those revision a1c3e5f7b9d2 (medicine-fu-01)
+    added: this revision's frozen literals are its own release's."""
+    path = BACKEND_DIR / "alembic" / "versions"
+    path /= "a1c3e5f7b9d2_medicine_stewardship_and_tick_checks.py"
+    spec = spec_from_file_location("medicine_fu_01_migration_for_t02", path)
+    assert spec is not None and spec.loader is not None
+    later = module_from_spec(spec)
+    spec.loader.exec_module(later)
+    return tuple(code for code in codes if code not in later.NEW_CODES)
+
+
 def test_t02_the_frozen_literals_are_the_references() -> None:
     module = _migration()
-    assert module.RECORDABLE_SUBSTANCES == ref.RECORDABLE_SUBSTANCES
-    assert module.PROHIBITED_SUBSTANCES == ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES
-    assert module.ALL_SUBSTANCES == ref.ALL_SUBSTANCES
-    # The round-5 repair's revision c7e9a1b3d5f0 widens the stored cautions by
-    # DOUBLE_DOSE (tests/test_medicine_register_repair5.py ties its literals).
+    # medicine-fu-01: the reference has grown since; this revision's literals
+    # are the reference less the codes a1c3e5f7b9d2 added.
+    assert _without_later_codes(ref.RECORDABLE_SUBSTANCES) == module.RECORDABLE_SUBSTANCES
     assert (
-        tuple(kind for kind in ref.STORED_CAUTION_KINDS if kind != "DOUBLE_DOSE")
+        _without_later_codes(ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES) == module.PROHIBITED_SUBSTANCES
+    )
+    assert _without_later_codes(ref.ALL_SUBSTANCES) == module.ALL_SUBSTANCES
+    # The round-5 repair's revision c7e9a1b3d5f0 widens the stored cautions by
+    # DOUBLE_DOSE (tests/test_medicine_register_repair5.py ties its literals),
+    # and medicine-fu-01's a1c3e5f7b9d2 by four more kinds.
+    later_kinds = {
+        "DOUBLE_DOSE",
+        "ACARICIDE_FAILED",
+        "IMIDOCARB_SAME_DAY",
+        "TICK_FEVER_PREGNANCY",
+        "GOAT_FATAL",
+    }
+    assert (
+        tuple(kind for kind in ref.STORED_CAUTION_KINDS if kind not in later_kinds)
         == module.STORED_CAUTION_KINDS
     )
     assert module.WITHDRAWAL_RULES == ref.WITHDRAWAL_RULES
@@ -145,8 +169,10 @@ CHECK_FAILURES = (
         "ck_health_events_substances",
     ),
     (
-        "UPDATE health_events SET substances = '[\"colistin\"]', withdrawal_until = date + 10 "
-        "WHERE id = :id",
+        # medicine-fu-01: a refused drug's row carries its prescription state
+        # (ck_health_events_prescription_needed), so the hold is what fails.
+        "UPDATE health_events SET substances = '[\"colistin\"]', withdrawal_until = date + 10, "
+        "prescription_state = 'MISSING' WHERE id = :id",
         "ck_health_events_prohibited_hold",
     ),
     (

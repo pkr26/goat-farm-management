@@ -106,6 +106,11 @@ def _write(
         "type": kind,
         "date": _iso(event_date),
         "expected_animal_ids": ids,
+        # medicine-fu-01 (pa-22): an antibiotic or NSAID record names the
+        # prescribing vet and the prescription's reference (ignored on the
+        # other products' rows).
+        "vet_name": "Dr Rao",
+        "prescription_ref": "Rx 1",
         **extra,
     }
     if product is not None:
@@ -273,6 +278,9 @@ async def test_a_single_animal_entry_counts_as_recorded_for_the_review_and_the_w
             "product_name": "oxytetracycline la",
             "date": _iso(today()),
             "withdrawal_until": _iso(today() + timedelta(days=WITHDRAWAL_DAYS)),
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
     )
     assert single.status_code == 201, single.text
@@ -295,6 +303,9 @@ async def test_a_single_animal_entry_counts_as_recorded_for_the_review_and_the_w
             "product_name": OXY,
             "date": _iso(today()),
             "withdrawal_until": _iso(today() + timedelta(days=WITHDRAWAL_DAYS)),
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
     )
     assert interleaved.status_code == 201, interleaved.text
@@ -574,6 +585,9 @@ async def test_the_acknowledgement_is_harmless_where_no_check_applies(
             "type": "TREATMENT",
             "product_name": OXY,
             "same_day_repeat_acknowledged": True,
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
     )
     assert single.status_code == 201, single.text
@@ -597,6 +611,9 @@ async def test_the_acknowledgement_is_harmless_where_no_check_applies(
                 "product_name": OXY,
                 "expected_animal_ids": ids,
                 "same_day_repeat_acknowledged": True,
+                # medicine-fu-01 (pa-22): the antibiotic's prescription.
+                "vet_name": "Dr Rao",
+                "prescription_ref": "Rx 1",
             },
         )
         assert batch_write.status_code == 201, batch_write.text

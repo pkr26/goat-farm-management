@@ -5,7 +5,7 @@ Port of v1 app/routers/health.py."""
 
 from dataclasses import replace
 from datetime import date, timedelta
-from typing import Annotated, NamedTuple, cast
+from typing import Annotated, Any, NamedTuple, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import String, and_, exists, false, func, literal, or_, select
@@ -31,6 +31,7 @@ from ..models import (
     Task,
     TaskCategory,
     TaskStatus,
+    TickCheck,
     VaccineTemplate,
     live_health_event,
 )
@@ -43,6 +44,8 @@ from ..models.medicine_reference import (
     NO_DOSE_EVENT_TYPES,
     ROUTINE_DRENCH_PAIRS,
     SUBSTANCE_EVENT_TYPES,
+    TICK_CHECK_MIN_TICKS_BEFORE,
+    TICK_COUNT_MAX,
     RoutinePair,
     gives_drench,
     recognized_substances,
@@ -117,8 +120,23 @@ from ..schemas.medicines import (
     MedicineProductRefOut,
     MedicineRowHoldOut,
     MedicineWithdrawalOut,
+    PrescriptionAskOut,
 )
 from ..schemas.summaries import AnimalIdentityOut
+from ..schemas.tick_checks import (
+    TickCheckAskOut,
+    TickCheckAuditOut,
+    TickCheckGoatOut,
+    TickCheckListOut,
+    TickCheckOut,
+    TickCheckSummaryOut,
+    TickDrugOut,
+    TickFailureOut,
+    TickIneligibleOut,
+    TickPickableOut,
+    TickRecheckIn,
+    TickRecheckVoidIn,
+)
 from ..services import (
     IdempotencyKey,
     RequiredIdempotencyKey,
@@ -206,22 +224,47 @@ from ..services.kidding import (
 )
 from ..services.medicines import (
     ANTI_COCCIDIAL_TEMPLATE,
+    PRESCRIPTION_MISSING_FLAG_DETAIL,
     MedicineInputs,
+    PrescriptionFacts,
+    PrescriptionOutcome,
+    ProductDose,
     RowFacts,
     active_animals,
+    add_prescription_review,
     apply_typed_withdrawal,
     caution_refusal,
     dose_lines,
+    doses_from_lines,
     given_earlier,
     information_notes,
     latest_weights,
     medicine_cautions,
+    prescription_needs,
+    prescription_refusal,
+    record_route,
     resolve_record_medicines,
     routine_pairs,
     row_facts,
     stored_cautions,
     unacknowledged,
     vaccine_credit_refusal,
+)
+from ..services.tick_checks import (
+    TickAsk,
+    TickFailure,
+    check_audit,
+    check_goat_rows,
+    check_tasks,
+    create_tick_check,
+    farm_tick_failures,
+    pickable_goats,
+    recheck_window,
+    record_tick_recheck,
+    tick_check_ask,
+    tick_drug_of,
+    validate_tick_check,
+    void_tick_recheck,
 )
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
@@ -861,6 +904,63 @@ async def exclude_health_round_targets(
 ) -> HealthRoundOut:
     return await _change_round_targets(
         task_id, payload, db, farm, user, membership, perms, exclude=True
+    )
+
+
+def _float(value: object) -> float | None:
+    return float(value) if value is not None else None  # type: ignore[arg-type]
+
+
+def product_link_out(
+    product_id: int, name: str, position: int, given: bool, dose: ProductDose | None
+) -> HealthEventProductOut:
+    """A record's product link with its stored dose basis (medicine-fu-01)."""
+    return HealthEventProductOut(
+        product_id=product_id,
+        name=name,
+        position=position,
+        given=given,
+        dose_weight_kg=_float(dose.weight_kg) if dose else None,
+        dose_weight_on=dose.weight_on if dose else None,
+        dose_band_kg=_float(dose.band_kg) if dose else None,
+        dose_mg_per_kg=_float(dose.mg_per_kg) if dose else None,
+        dose_mg=_float(dose.mg) if dose else None,
+        dose_ml=_float(dose.ml) if dose else None,
+        dose_dilute=dose.dilute if dose else None,
+    )
+
+
+def tick_drug_out(failures: dict[str, TickFailure]) -> TickDrugOut:
+    """The farm's tick drug and the failures that set it (medicine-fu-01)."""
+    return TickDrugOut(
+        drug=tick_drug_of(failures),
+        failures=[
+            TickFailureOut(
+                cls=item.cls, substance=item.substance, on=item.on, check_id=item.check_id
+            )
+            for item in failures.values()
+        ],
+    )
+
+
+def _tick_ask_out(ask: TickAsk) -> TickCheckAskOut:
+    return TickCheckAskOut(
+        asked=ask.asked,
+        reason=cast("Any", ask.reason),
+        existing_check_id=ask.existing_check_id,
+        treated_on=ask.treated_on,
+        recheck_from=ask.recheck_from,
+        recheck_to=ask.recheck_to,
+        substances=list(ask.substances),
+        classes=list(ask.classes),
+        count_goats=ask.count_goats,
+        max_ticks=TICK_COUNT_MAX,
+        min_ticks_before=TICK_CHECK_MIN_TICKS_BEFORE,
+        eligible_animal_ids=list(ask.eligible_animal_ids),
+        ineligible=[
+            TickIneligibleOut(animal_id=animal_id, why=cast("Any", why))
+            for animal_id, why in ask.ineligible
+        ],
     )
 
 
@@ -2240,6 +2340,43 @@ async def medicine_check(
     base.test_dip = base.acaricide and payload.scope in ("bucket", "batch")
     dose_day = payload.dosed_on or record_date
     tags = {animal.id: animal.tag_number for animal in animals}
+    # medicine-fu-01: the paperwork, the tick question and the farm's tick
+    # drug, from the very functions the write applies (check-write parity).
+    exempt = payload.given_before_purchase or payload.prohibited_already_given
+    paperwork = await prescription_needs(
+        db,
+        farm.id,
+        animals,
+        rows,
+        seller=payload.given_before_purchase,
+        prohibited_given=payload.prohibited_already_given,
+        facts=PrescriptionFacts(),
+    )
+    if paperwork.ask is not None:
+        base.prescription = PrescriptionAskOut(
+            substances=list(paperwork.ask.substances),
+            reserve=list(paperwork.ask.reserve),
+            category=cast("Any", paperwork.ask.category),
+            culture_only=paperwork.ask.culture_only,
+            culture_reason=cast("Any", paperwork.ask.culture_reason),
+        )
+    if animals:
+        ask = await tick_check_ask(
+            db,
+            farm.id,
+            event_type=payload.type,
+            scope=payload.scope,
+            bucket=payload.bucket,
+            purchase_batch_id=payload.purchase_batch_id,
+            rows=rows,
+            animals=animals,
+            exempt=exempt,
+            business_day=business_day,
+        )
+        if ask is not None:
+            base.tick_check = _tick_ask_out(ask)
+    if base.acaricide:
+        base.tick_drug = tick_drug_out(await farm_tick_failures(db, farm.id))
     if animals:
         cautions = await medicine_cautions(
             db,
@@ -2247,7 +2384,8 @@ async def medicine_check(
             animals,
             rows,
             event_type=payload.type,
-            exempt=payload.given_before_purchase or payload.prohibited_already_given,
+            exempt=exempt,
+            route=record_route(resolved),
         )
         base.cautions = [
             MedicineCautionOut(
@@ -3204,6 +3342,7 @@ async def _record_event_mutation(
     # or an exact {kind, animal_id} acknowledgement; otherwise 409
     # MEDICINE_CAUTION. A seller's dose and a banned drug already given raise
     # none (the seller's still counts for later spacing and limits).
+    exempt = payload.given_before_purchase or payload.prohibited_already_given
     cautions = (
         await medicine_cautions(
             db,
@@ -3211,7 +3350,8 @@ async def _record_event_mutation(
             animals,
             rows,
             event_type=payload.type,
-            exempt=payload.given_before_purchase or payload.prohibited_already_given,
+            exempt=exempt,
+            route=record_route(resolved) if resolved is not None else None,
         )
         if rows
         else []
@@ -3222,6 +3362,80 @@ async def _record_event_mutation(
     )
     if unanswered:
         raise caution_refusal(unanswered, {animal.id: animal.tag_number for animal in animals})
+    tags = {animal.id: animal.tag_number for animal in animals}
+    # medicine-fu-01 (pa-22 parts 2-3): an antibiotic, NSAID, tick fever
+    # medicine or banned drug already given names the prescribing vet and the
+    # prescription (a reserve antibiotic its justification), or says it was
+    # already given without them (MISSING: the vet reviews it); before any
+    # write, under the same animal locks as the cautions (the Bakrid lot).
+    paperwork = (
+        await prescription_needs(
+            db,
+            farm.id,
+            animals,
+            rows,
+            seller=payload.given_before_purchase,
+            prohibited_given=payload.prohibited_already_given,
+            facts=PrescriptionFacts(
+                vet_name=(payload.vet_name or "").strip(),
+                prescription_ref=(payload.prescription_ref or "").strip(),
+                justification_kind=payload.reserve_justification_kind,
+                justification=(payload.reserve_justification or "").strip(),
+                prescription_missing=payload.prescription_missing,
+            ),
+        )
+        if rows
+        else PrescriptionOutcome({})
+    )
+    if paperwork.refused:
+        raise prescription_refusal(paperwork)
+    if payload.prescription_missing and not paperwork.missing:
+        raise HTTPException(status_code=422, detail=PRESCRIPTION_MISSING_FLAG_DETAIL)
+    # medicine-fu-01 (pa-27 part 2, OD-7): a pen's or batch's acaricide
+    # treatment answers the tick question (the medicine check asks it with
+    # the same rows), before any write.
+    tick_ask = (
+        await tick_check_ask(
+            db,
+            farm.id,
+            event_type=payload.type,
+            scope=payload.scope,
+            bucket=payload.bucket,
+            purchase_batch_id=batch_id,
+            rows=rows,
+            animals=animals,
+            exempt=exempt,
+            business_day=today(farm.timezone),
+        )
+        if rows
+        else None
+    )
+    tick_answer = validate_tick_check(tick_ask, payload.tick_check, tags)
+    # medicine-fu-01 (pa-22 part 4): each given registered product's dose
+    # basis, recomputed from the dose lines the check showed (never the
+    # client's), none for a seller's dose or a banned drug already given.
+    doses: dict[tuple[int, int], ProductDose] = {}
+    if (
+        resolved is not None
+        and resolved.products
+        and payload.type in DOSING_EVENT_TYPES
+        and not exempt
+    ):
+        dose_day = payload.dosed_on or event_date
+        doses = doses_from_lines(
+            dose_lines(
+                resolved,
+                animals,
+                await latest_weights(db, farm.id, [animal.id for animal in animals], dose_day),
+                dose_day,
+                {
+                    row.animal_id: row.last_dose
+                    for row in rows.values()
+                    if row.animal_id is not None
+                },
+                given_earlier(cautions),
+            )
+        )
 
     # kidding-litter-and-colostrum (register Q6): the kids whose dose is their
     # early ET course's first dose (no colostral protection stored at their
@@ -3246,7 +3460,6 @@ async def _record_event_mutation(
         per_animal=payload.scope == "animal",
     )
 
-    tags = {animal.id: animal.tag_number for animal in animals}
     medicines: dict[int, RowMedicine] = {}
     if resolved is not None:
         for animal in animals:
@@ -3266,6 +3479,12 @@ async def _record_event_mutation(
                     (product.id, position, product.id not in left_out)
                     for position, product in enumerate(resolved.products, start=1)
                 ),
+                prescription_state=paperwork.states.get(animal.id),
+                product_doses={
+                    product_id: dose
+                    for (animal_id, product_id), dose in doses.items()
+                    if animal_id == animal.id
+                },
             )
     events = await record_health_event(
         db,
@@ -3309,7 +3528,27 @@ async def _record_event_mutation(
         withdrawal_authority=(payload.withdrawal_authority or "").strip() or None,
         dosed_on=payload.dosed_on,
         no_medicine_given=payload.no_medicine_given,
+        prescription_ref=(payload.prescription_ref or "").strip() or None,
+        reserve_justification_kind=payload.reserve_justification_kind,
+        reserve_justification=(payload.reserve_justification or "").strip() or None,
     )
+    # medicine-fu-01: the tick check of a pen's acaricide treatment (its
+    # marked goats and recheck duty), and the vet's review of a record saved
+    # without its prescription.
+    if tick_ask is not None and tick_answer is not None and events:
+        await create_tick_check(
+            db,
+            farm,
+            user,
+            tick_ask,
+            tick_answer,
+            events,
+            bucket=payload.bucket,
+            batch=batch,
+            tags=tags,
+        )
+    if paperwork.missing and events:
+        await add_prescription_review(db, farm.id, events, tags=tags, due=today(farm.timezone))
     if round_ is not None and task is not None and is_void_catch_up_round(task):
         # hfu-09: a void catch-up is credited by its own rule (the one the
         # void decided by), as of the later of the dose's date and its due
@@ -3403,8 +3642,12 @@ async def _record_event_mutation(
         out.animal_tag = tags.get(event.animal_id) if event.animal_id is not None else None
         medicine = medicines.get(event.animal_id) if event.animal_id is not None else None
         out.products = [
-            HealthEventProductOut(
-                product_id=product_id, name=names[product_id], position=position, given=given
+            product_link_out(
+                product_id,
+                names[product_id],
+                position,
+                given,
+                medicine.product_doses.get(product_id) if medicine and given else None,
             )
             for product_id, position, given in (medicine.product_links if medicine else ())
         ]
@@ -3751,6 +3994,11 @@ async def void_event(
             ],
             restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
             ledger_adjusted=run.outcome.ledger_adjusted,
+            tick_checks_voided=run.outcome.tick_checks_voided,
+            tick_duties_closed=run.outcome.tick_duties_closed,
+            prescription_reviews_closed=run.outcome.prescription_reviews_closed,
+            tick_drug_before=cast("Any", run.outcome.tick_drug_before),
+            tick_drug_after=cast("Any", run.outcome.tick_drug_after),
         )
 
     return await execute_idempotent(
@@ -3817,6 +4065,11 @@ async def preview_void_event(
             ],
             restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
             ledger_adjusted=run.outcome.ledger_adjusted,
+            tick_checks_voided=run.outcome.tick_checks_voided,
+            tick_duties_closed=run.outcome.tick_duties_closed,
+            prescription_reviews_closed=run.outcome.prescription_reviews_closed,
+            tick_drug_before=cast("Any", run.outcome.tick_drug_before),
+            tick_drug_after=cast("Any", run.outcome.tick_drug_after),
         )
     finally:
         # Nothing the preview did is kept: the records, coverage, catch-up
@@ -3851,4 +4104,302 @@ async def vaccination_schedule(
             )
             for row in rows
         ],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tick checks (medicine-fu-01, pa-27 part 2, OD-7)
+# ---------------------------------------------------------------------------
+TICK_CHECK_LIST_DEFAULT_LIMIT = 50
+TICK_CHECK_LIST_MAX_LIMIT = 200
+
+
+def _tick_summary_out(check: TickCheck, task_status: str | None) -> TickCheckSummaryOut:
+    return TickCheckSummaryOut(
+        id=check.id,
+        bucket=check.bucket,
+        purchase_batch_id=check.purchase_batch_id,
+        treated_on=check.treated_on,
+        substances=list(check.substances or ()),
+        classes=list(check.classes or ()),
+        answer=cast("Any", check.answer),
+        recheck_from=check.recheck_from,
+        recheck_to=check.recheck_to,
+        result=cast("Any", check.result),
+        unclear_reason=cast("Any", check.unclear_reason),
+        efficacy_percent=float(check.efficacy_percent)
+        if check.efficacy_percent is not None
+        else None,
+        counted_on=check.counted_on,
+        voided=check.voided_at is not None,
+        task_status=task_status,
+    )
+
+
+async def tick_check_out(
+    db: DbSession,
+    farm: Farm,
+    check: TickCheck,
+    user: CurrentUser,
+    membership: CurrentMembership,
+    perms: set[str],
+) -> TickCheckOut:
+    """One check with its marked goats (tag, status), duty, window, the
+    caller's actions, the goats a NOT_COUNTED recount may pick, the
+    correction history and the farm's tick drug."""
+    business_day = today(farm.timezone)
+    task, follow_ups = await check_tasks(db, farm.id, check)
+    goats = await check_goat_rows(db, farm.id, check.id)
+    window = recheck_window(check, business_day)
+    manage = "health.manage" in perms
+    # A closed window still takes a count made inside it, entered late with
+    # its own date (P8 step 4); only a window not yet open takes none.
+    can_recheck = (
+        manage
+        and check.voided_at is None
+        and check.result is None
+        and check.answer in ("COUNTED", "NOT_COUNTED")
+        and task is not None
+        and task.status == TaskStatus.PENDING.value
+        and window in ("OPEN", "CLOSED")
+        and await visible_to(db, task, user, farm, membership, perms=perms)
+    )
+    can_void = (
+        manage
+        and check.answer == "COUNTED"
+        and check.voided_at is None
+        and check.result is not None
+        and (
+            farm.owner_id == user.id
+            or (
+                check.rechecked_by_id == user.id
+                and check.rechecked_at is not None
+                and business_date(check.rechecked_at, farm.timezone) == business_day
+            )
+        )
+    )
+    pickable = (
+        await pickable_goats(db, farm.id, check)
+        if check.answer == "NOT_COUNTED" and check.result is None
+        else []
+    )
+    return TickCheckOut(
+        id=check.id,
+        entry_id=check.entry_id,
+        bucket=check.bucket,
+        purchase_batch_id=check.purchase_batch_id,
+        treated_on=check.treated_on,
+        substances=list(check.substances or ()),
+        classes=list(check.classes or ()),
+        answer=cast("Any", check.answer),
+        recheck_from=check.recheck_from,
+        recheck_to=check.recheck_to,
+        task_id=check.task_id,
+        task_status=task.status if task is not None else None,
+        result=cast("Any", check.result),
+        unclear_reason=cast("Any", check.unclear_reason),
+        efficacy_percent=float(check.efficacy_percent)
+        if check.efficacy_percent is not None
+        else None,
+        counted_on=check.counted_on,
+        application_ok=check.application_ok,
+        rechecked_at=check.rechecked_at,
+        rechecked_by_id=check.rechecked_by_id,
+        voided_at=check.voided_at,
+        void_reason=check.void_reason,
+        created_at=check.created_at,
+        window=cast("Any", window),
+        can_recheck=bool(can_recheck),
+        can_void_recheck=bool(can_void),
+        goats=[
+            TickCheckGoatOut(
+                position=goat.position,
+                animal_id=goat.animal_id,
+                animal_tag=tag,
+                health_event_id=goat.health_event_id,
+                ticks_before=goat.ticks_before,
+                ticks_after=goat.ticks_after,
+                departed=goat.departed,
+                status=status,
+            )
+            for goat, tag, status in goats
+        ],
+        pickable=[
+            TickPickableOut(animal_id=animal_id, animal_tag=tag)
+            for animal_id, _event_id, tag in pickable
+        ],
+        audit=[
+            TickCheckAuditOut(
+                id=row.id,
+                action=row.action,
+                old_values=dict(row.old_values or {}),
+                reason=row.reason,
+                actor_id=row.actor_id,
+                acted_at=row.acted_at,
+            )
+            for row in await check_audit(db, check.id)
+        ],
+        follow_up_task_ids=follow_ups,
+        tick_drug=tick_drug_out(await farm_tick_failures(db, farm.id)),
+    )
+
+
+@router.get("/tick-checks")
+async def list_tick_checks(
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: VIEW,
+    limit: Annotated[
+        int, Query(ge=1, le=TICK_CHECK_LIST_MAX_LIMIT)
+    ] = TICK_CHECK_LIST_DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_PAGE_OFFSET)] = 0,
+) -> TickCheckListOut:
+    """The farm's tick checks (medicine-fu-01), newest treatment first: the
+    pen or batch, treatment day, drugs and classes, the answer, the recheck's
+    result and efficacy, and the recheck duty's status. Voided checks stay,
+    marked."""
+    total = (
+        await db.execute(
+            select(func.count()).select_from(TickCheck).where(TickCheck.farm_id == farm.id)
+        )
+    ).scalar_one()
+    rows = (
+        await db.execute(
+            select(TickCheck, Task.status)
+            .outerjoin(Task, and_(Task.id == TickCheck.task_id, Task.farm_id == farm.id))
+            .where(TickCheck.farm_id == farm.id)
+            .order_by(TickCheck.treated_on.desc(), TickCheck.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return TickCheckListOut(
+        checks=[_tick_summary_out(check, status) for check, status in rows],
+        total=int(total),
+        limit=limit,
+        offset=offset,
+    )
+
+
+async def _tick_check(db: DbSession, farm: Farm, check_id: int) -> TickCheck:
+    check = (
+        (
+            await db.execute(
+                select(TickCheck).where(TickCheck.id == check_id, TickCheck.farm_id == farm.id)
+            )
+        ).scalar_one_or_none()
+        if 1 <= check_id <= MAX_INT32_ID
+        else None
+    )
+    if check is None:
+        raise HTTPException(status_code=404, detail="Tick check not found")
+    return check
+
+
+@router.get("/tick-checks/{check_id}")
+async def get_tick_check(
+    check_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    membership: CurrentMembership,
+    perms: VIEW,
+) -> TickCheckOut:
+    """One tick check (medicine-fu-01). 404 for another farm's."""
+    check = await _tick_check(db, farm, check_id)
+    return await tick_check_out(db, farm, check, user, membership, perms)
+
+
+@router.post("/tick-checks/{check_id}/recheck")
+async def recheck_ticks(
+    check_id: int,
+    payload: TickRecheckIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    membership: CurrentMembership,
+    perms: MANAGE,
+    idempotency_key: IdempotencyKey = None,
+) -> TickCheckOut:
+    """The tick recheck (medicine-fu-01, R17): each marked goat's live adult
+    ticks (or, for a check counted only after the treatment, 1-5 goats
+    picked now), counted between day 5 and day 7 and not after today. The
+    verdict: WORKED (down by at least 9 in 10), FAILED (only on a counted
+    check, from at least 20 ticks before, once the counts and the label
+    application are confirmed: 409 TICK_FAILURE_CONFIRM first), else UNCLEAR
+    with its reason. A goat that left the herd is decided from its status and
+    takes no count. The save closes the recheck duty (its assignment rule
+    applies: 403); a FAILED one re-treats the pen now with the next drug and,
+    when that is amitraz and the farm's list has none, the owner buys it. 404
+    for another farm's check; 409 for a voided, judged or uncounted-answer
+    check or a duty no longer pending; 422 TICK_RECHECK_WINDOW outside the
+    window."""
+    if not 1 <= check_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail="Tick check not found")
+
+    async def mutate() -> TickCheckOut:
+        async def may_close(task: Task) -> bool:
+            return await visible_to(
+                db, task, user, farm, membership, perms=perms, lock_assignee=True
+            )
+
+        check = await record_tick_recheck(db, farm, user, check_id, payload, may_close=may_close)
+        return await tick_check_out(db, farm, check, user, membership, perms)
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/health/tick-checks/{check_id}/recheck",
+        payload=payload,
+        path_identity={"check_id": check_id},
+        success_status=200,
+        response_type=TickCheckOut,
+        mutate=mutate,
+    )
+
+
+@router.post("/tick-checks/{check_id}/recheck/void")
+async def void_tick_recheck_route(
+    check_id: int,
+    payload: TickRecheckVoidIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    membership: CurrentMembership,
+    perms: MANAGE,
+    idempotency_key: IdempotencyKey = None,
+) -> TickCheckOut:
+    """Void a wrong recheck result (medicine-fu-01, R20): the farm owner, or
+    whoever saved the recheck on the same farm day (403 otherwise), with a
+    reason kept in the check's append-only audit; a counted check only (409).
+    The result is cleared, the re-treat and buy duties it created are
+    skipped, the farm's tick drug is read again, and an optional replacement
+    recount is judged at once by the same rules. The treatment record and its
+    hold are never touched."""
+    if not 1 <= check_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail="Tick check not found")
+
+    async def mutate() -> TickCheckOut:
+        check = await void_tick_recheck(
+            db, farm, user, check_id, payload.reason, payload.replacement
+        )
+        return await tick_check_out(db, farm, check, user, membership, perms)
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/health/tick-checks/{check_id}/recheck/void",
+        payload=payload,
+        path_identity={"check_id": check_id},
+        success_status=200,
+        response_type=TickCheckOut,
+        mutate=mutate,
     )

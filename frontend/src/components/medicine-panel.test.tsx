@@ -337,8 +337,9 @@ describe("MedicinePanel", () => {
     );
     const caution = screen.getByTestId("medicine-caution-ORGANOPHOSPHATE");
     expect(caution).toHaveTextContent(EN("health.medicine.everyGoat"));
+    // medicine-fu-01: the sentence names every organophosphate given ({drugs}).
     expect(caution).toHaveTextContent(
-      EN("health.medicine.caution.organophosphate", { drug: EN("medicine.substance.chlorpyrifos") }),
+      EN("health.medicine.caution.organophosphate", { drugs: EN("medicine.substance.chlorpyrifos") }),
     );
     await user.click(screen.getByTestId("medicine-ack-ORGANOPHOSPHATE-all"));
     expect(onChoices).toHaveBeenLastCalledWith(expect.objectContaining({ acknowledged: ["ORGANOPHOSPHATE:*"] }));
@@ -433,7 +434,9 @@ describe("MedicinePanel", () => {
     expect(manure).toHaveTextContent(EN("health.medicine.manure", { date: "3 Mar 2027" }));
     expect(within(manure).getAllByRole("listitem")).toHaveLength(3);
     const acaricide = screen.getByTestId("medicine-acaricide");
-    expect(within(acaricide).getAllByRole("listitem")).toHaveLength(8);
+    // medicine-fu-01: P5 has 11 steps (the tick count before treating, the
+    // label's fresh mix and the recheck joined it).
+    expect(within(acaricide).getAllByRole("listitem")).toHaveLength(11);
     expect(screen.getByTestId("medicine-test-dip")).toHaveTextContent(EN("health.medicine.testDip"));
     expect(screen.getByTestId("medicine-fmd")).toHaveTextContent(
       EN("health.medicine.fmd", { date: "21 Mar 2027" }),
