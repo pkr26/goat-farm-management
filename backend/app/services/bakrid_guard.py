@@ -63,6 +63,25 @@ days, and his doses are owed on ``bakrid_catch_up_day``, when the sweep's
 owed-dose round of that day asks them (services/cadence). The routine-FAMACHA
 hold (no routine scoring from Bakrid - 28 to the catch-up) belongs to
 tst-scores. All dates are the farm's business dates, which callers supply.
+
+dated-repeats-and-young-stock-guards reads it directly in three places: the
+kids' ET booster and repeat round pulls a lot male's ET forward into the last
+round whose week is clear of the 28-day hold (services/young_stock
+``et_pull_forward``, over ``vaccine_hold_bakrid``, ``bakrid_catch_up_day`` and
+``qurbani_cohort``); the kids' second-dose round leaves out a male ready for
+market unless he is in the lot the festival hold keeps (``festival_hold_bakrid``);
+and the whole-herd FMD credit keeps hfu-08's reach floor for a lot male whose
+FMD date falls inside his Bakrid's FMD hold (services/health_rounds
+``fmd_hold_festivals``), so the last herd FMD round before the hold gives it.
+
+Its repair 1 (owner research item R37, building R2) keeps the lot's last FMD
+dose before the 60-day hold, through two more readers: the one deferral rule
+turns the FMD-clostridial order round for a lot male in the week before the
+hold (services/vaccine_deferrals ``lot_festival`` and ``fmd_first_from``, over
+``festival_hold_bakrid`` and ``no_fmd_from``), and the cadence lists his owed
+FMD on each day after the last regular FMD session before the hold
+(services/cadence ``_pre_hold_fmd_festival``, over ``guarded_bakrid`` and
+``no_fmd_from``).
 """
 
 from collections.abc import Callable

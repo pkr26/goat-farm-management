@@ -42,11 +42,12 @@ reason's vaccines, lists and owed day are in the deferrals table of the
    - any doe from 2 weeks before kidding to 2 weeks after (no vaccine at all);
    - a doe served less than 42 days ago;
    - the Bakrid lot in the weeks before Bakrid;
-   - FMD within a week of an ET or tetanus dose;
+   - FMD within a week of an ET, tetanus or Black Quarter dose (a kid given or listed for ET this month: FMD in next month's kids' round; a Bakrid sale male in the week before his 60 days without FMD: his FMD first, his ET a week later);
    - males ready for sale (no FMD);
+   - a second PPR or goat pox dose after a first one under 6 months, from June to September (given from 10 October);
    - a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).
 2. Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.
-3. PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.
+3. PPR and goat pox are live vaccines: any of these signs means no vaccine today. Mix a live vial where you vaccinate, use it within 1 hour (never after 2 hours) and throw away the rest. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits. Use a new needle for every goat.
 4. Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:
    - eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);
    - a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;
@@ -64,7 +65,10 @@ fit, a doe after kidding, the Bakrid lot after Bakrid. Nobody can be added to it
 1. Open it from its duty on the 1st or 15th, or on the Bakrid catch-up day. In February,
    June, August and October, owed PPR, goat pox, FMD, HS and CCPP doses come on the 15th,
    after the worm check's drench, so a drench and a vaccine stay a week apart. FMD comes
-   on its own list a week after the goat's ET or tetanus dose.
+   on its own list a week after the goat's ET or tetanus dose. In the last days before the
+   Bakrid lot's 60 days without FMD (from the day after the last 1st or 15th before them),
+   an "Owed FMD doses" list may come on any day: it lists only Bakrid sale males whose FMD
+   is owed, so each gets it before the hold. Give it that day.
 2. Work it with [Before you vaccinate](#before-you-vaccinate), steps 2 to 5. A goat that
    owes PPR and goat pox (two lists on the same day) gets both in one handling, on
    opposite sides of the neck.
@@ -108,27 +112,52 @@ This section describes the rounds as the app issues them today. The clinical dec
 ([Clinical sign-off](clinical-signoff.md)).
 
 Farm-born kids get their own duties; they no longer wait for the next whole-herd round
-(the rules are in [Domain model](domain.md#young-stock-course)):
+(the rules are in [Domain model](domain.md#young-stock-course)).
+
+**Kids' vaccinations through the year** (dated-repeats-and-young-stock-guards, in the
+register's order of work; [Before you vaccinate](#before-you-vaccinate) applies to every
+list):
+
+1. Kid of an unprotected dam: its day-7 ET comes from the litter duty. Its booster comes from a second litter duty at day 35 while the kid is still in its dam's purchase quarantine; otherwise the ET "Booster and repeat round" lists it. In the month it turns 2 months old, the ET "Booster and repeat round" lists it again: doses in its first weeks may not take while its mother's antibodies last.
+2. At 2 months: "Kids' first vaccinations at 2 months" (ET) comes on the 1st. Dose only the listed kids.
+3. About a month later: the ET "Booster and repeat round" on the 1st lists the kids due their second ET dose.
+4. Before the 4-month round: the kid-pen worm count on the 15th, and any drench it calls for.
+5. At 4 months: "Kids' first vaccinations at 4 months" (FMD, PPR, goat pox) comes on the 1st; in February, June, August and October on the 10th, a week after the kid pens' drench. Give PPR and goat pox under the skin on opposite sides of the neck, and FMD deep into the neck muscle. A kid whose FMD must wait (an ET or tetanus dose this month or one listed for it, a sale soon, or the Bakrid hold) stays on the list for PPR and goat pox, and the list shows it left out of FMD with the day its FMD is owed: next month's round or an "Owed doses" list gives it. Never give FMD within a week after an ET or tetanus dose. The one exception is a Bakrid sale male in the week before his 60 days without FMD: his FMD goes first, and his ET a week later (item 10).
+6. About a month later: the FMD "Booster and repeat round" (from the 10th in those four months).
+7. Dated repeats: the ET or FMD "Booster and repeat round" also lists animals with a next dose date. That is the vet's date, or the farm's: meat males 3 months after their ET course, then every 4 months; young females in the kid and foundation pens every 4 months while they stay there and are not in kid. A farm-protocol date is always the 1st of a month. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose. Dose only the listed animals.
+8. At 7 months: "Kids' second PPR and goat pox at 7 months", for kids first dosed young. Never June to September; October's round comes on the 10th. The round lists a kid at least 4 weeks after its last PPR or goat pox dose, either one, so give both in one handling, on opposite sides of the neck; given on different days, keep them at least 4 weeks apart (the form warns you). A kid that never had one of the two gets its first dose of it there.
+9. Market-ready males (male kids' pen, 8 months or older, 24 kg or more, not kept as sires) get no FMD for 60 days from the first list that leaves them out, and no second PPR or goat pox dose, unless they are kept for Bakrid. If one is still on the farm 60 days later, an "Owed doses" list asks for his FMD.
+10. Bakrid males (12 to 24 months on Bakrid day, in any pen but breeding, not kept as sires): every list leaves them out of FMD from 60 days before Bakrid and of every other vaccine from 28 days before, until a week after Bakrid, when an "Owed doses" list asks for what they missed. In the week before their 60 days without FMD (from 67 days before Bakrid) give a Bakrid male no ET, ET + TT or Black Quarter vaccine before his FMD: his FMD goes first, and his ET comes a week after it. A wound or castration tetanus is never held. On the days just before the 60 days, an "Owed FMD doses" list asks for the FMD a Bakrid male still owes. Their ET repeat, or a missing ET booster, comes early, in the last kids' round before the 28 days: give that ET under the skin high on the neck, as the label says. A round issued earlier may still list them: from the hold day the list shows them left out ("Bakrid") and a record for them is refused unless you tick "Vaccinated anyway". If buyers or the vet report injection lumps on Bakrid males, tell the owner: the register's answer is to start the no-vaccine weeks earlier.
+11. Does from 14 days before kidding to 14 days after are left out (with no kidding recorded, to 18 days after her expected date); an "Owed doses" list asks for their dose.
+12. A listed animal that cannot be vaccinated today: mark it "Not fit today", or leave it out with a reason. Next month's round lists it again while it is inside the catch-up window.
+13. Record an ET + TT vial under ET, with a target naming both.
+
+**Recording a kids' or repeat dose and its next date:**
+
+1. Open the round from its duty, pick one vaccine, review the listed animals, and record from the round panel.
+2. Leave "Next due" empty unless the vet wrote a date. The app dates each meat male's and young female's next ET dose by the farm protocol, on the 1st of a month, and the form shows that date.
+3. If the vet wrote a date, enter it with who set it. A date less than 21 days after an FMD, ET or HS dose (14 days for other vaccines and deworming) saves only after ticking "The vet set this date": a slip (30 Nov typed for 30 Dec) would put the kid in the booster round days after its first dose. A date typed for a pen becomes the next date of every animal on the list; on a kids' first-vaccinations round it is every kid's next date, so leave it empty unless the vet set it for all of them.
+4. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose.
+5. Before saving, the form shows the goats the lists leave out today (a Bakrid sale male in his no-vaccine weeks, or in the week before his 60 days without FMD an ET, ET + TT or Black Quarter dose before his FMD; FMD within a week after an ET or tetanus dose; and the other reasons in [Before you vaccinate](#before-you-vaccinate)) and refuses a record for one of them unless you tick "Vaccinated anyway" beside her. For any other goat an ET, tetanus or Black Quarter dose less than a week from her FMD dose, either way round, is a warning only, and so are PPR and goat pox given on different days less than 4 weeks apart: keep the week, or the 4 weeks, unless the vet says otherwise.
+
+The duties and pages, in short:
 
 - **Every month** the board may show "Kids' first vaccinations at 2 months" (ET), "… at
-  4 months" (FMD, PPR, Goat Pox), and one "Booster round" per vaccine (FMD, ET; PPR and
-  Goat Pox are live vaccines with no booster) for animals that have had only one dose,
-  including bought animals after quarantine. Each lists exactly the animals due, and its
-  duty says so ("listed kids only", "listed animals only"): the kids' round and the
-  booster rounds of a month share the kids' pens, so a kid dosed by the kids' round this
-  week has had one dose but is not due its booster for about 4 weeks. Dose only the
-  animals on the round's list, never the whole pen. A
-  booster round asks for a booster from a week before its date; an
-  animal added to it by hand whose date is further off is shown "covered by an earlier
-  dose", and a later month's booster round asks for it. When the vet wrote a next-due
-  date on an animal's only valid dose, that date is its booster date: the animal comes in
-  the booster round of the vet's month (the next month's if the date is after the 8th),
-  not 4 weeks after the dose, and its schedule page shows that date under Next due and
-  Booster due. So check the date before saving: a next-due date less than 21 days after
-  an FMD, ET or HS dose (14 days for other vaccines and deworming) saves only after you
-  tick "The vet set this date". A slip (30 Nov typed for 30 Dec) would put the
-  kid in the booster round days after its first dose. Open a round from its duty, pick
-  one vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be given on different days if the vet wants them spaced. A
+  4 months" (FMD, PPR, Goat Pox), one "Booster and repeat round" per vaccine (FMD, ET; PPR
+  and Goat Pox are live vaccines with no booster) for animals that have had only one dose,
+  including bought animals after quarantine, and for animals whose dated repeat is due,
+  and "Kids' second PPR and goat pox at 7 months" for kids first given them under 6 months
+  (the year's order is in the numbered list above). Each lists exactly the animals due, and
+  its duty says so ("listed kids only", "listed animals only"): the kids' round and the
+  booster and repeat rounds of a month share the kids' pens, so a kid dosed by the kids'
+  round this week has had one dose but is not due its booster for about 4 weeks. Dose only
+  the animals on the round's list, never the whole pen. A booster and repeat round asks for
+  a booster from a week before its date; an animal added to it by hand whose date is
+  further off is shown "covered by an earlier dose", and a later month's round asks for it.
+  When the vet wrote a next-due date on an animal's only valid dose, that date is its
+  booster date, not 4 weeks after the dose, and its schedule page shows that date under
+  Next due and Booster due; recording it is the numbered list above. Open a round from its
+  duty, pick one vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be given on different days if the vet wants them spaced. A
   kid that is not fit today (sick, too weak) is marked "Not fit today", as [Before you
   vaccinate](#before-you-vaccinate) says: her dose is owed, and an "Owed doses" list asks
   for her on a 1st or 15th once she has waited.

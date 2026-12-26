@@ -256,30 +256,32 @@ def test_a_lone_first_dose_counts_only_until_its_booster_date() -> None:
 
 def test_a_dated_repeat_counts_only_over_28_days_ahead_and_reaching_the_next_round() -> None:
     """A dated repeat (a vet or protocol next-due date on a completed
-    course's latest dose, or on a dose of a programme with no booster) is
-    asked by no duty on its date yet (dated-repeats-and-young-stock-guards
-    adds that round), so the programme's next whole-herd round is the one
-    that asks it, and the reach test applies to the date (register Q1,
-    hfu-08 verification round 1): credited once the date reaches the next
-    round less 28 days (and is more than 28 days after S). A dose from the
-    28 days before the round whose own repeat reaches keeps its credit while
-    its date is more than 28 days ahead."""
+    course's latest dose, or on a dose of a programme with no booster), for
+    PPR and Goat Pox, is asked by the programme's next whole-herd round, and
+    the reach test applies to the date (register Q1, hfu-08 verification
+    round 1): credited once the date reaches the next round less 28 days
+    (and is more than 28 days after S). A dose from the 28 days before the
+    round whose own repeat reaches keeps its credit while its date is more
+    than 28 days ahead.
+
+    dated-repeats-and-young-stock-guards re-baseline (the seam, register Q1
+    and KNOWN-GAP): the booster and repeat round asks a completed FMD or ET
+    course's vet date on its date, so a whole-herd round credits it while
+    the date is more than 28 days after S, however old the dose."""
     may = date(2026, 5, 1)  # the next ET round 1 May 2027, T = 3 April 2027
     course = (date(2025, 9, 1), None)
-    # A vet's 4-month repeat on a dose of 20 April, from the 28 days before
-    # the round (its own repeat reaches): 20 August is more than 28 days on.
+    # A vet's 4-month repeat on a dose of 20 April: 20 August is more than
+    # 28 days on.
     assert credited(ET, [course, (date(2026, 4, 20), date(2026, 8, 20))], may)
-    # An older dose: its date must reach 3 April 2027. Within the 28 days
-    # after the round, between those and 3 April 2027, or a day short of it,
-    # the round gives the dose (before verification round 1 a date from
-    # 30 May on was credited and nobody asked until May 2027).
+    # An older dose: its date counts once more than 28 days after the round
+    # (before the seam it had to reach 3 April 2027, and the round gave a
+    # dose the booster and repeat round now gives on its date).
     assert not credited(ET, [course, (date(2025, 11, 20), date(2026, 5, 29))], may)
-    assert not credited(ET, [course, (date(2025, 11, 20), date(2026, 5, 30))], may)
-    assert not credited(ET, [course, (date(2025, 11, 20), date(2027, 4, 2))], may)
+    assert credited(ET, [course, (date(2025, 11, 20), date(2026, 5, 30))], may)
+    assert credited(ET, [course, (date(2025, 11, 20), date(2027, 4, 2))], may)
     assert credited(ET, [course, (date(2025, 11, 20), date(2027, 4, 3))], may)
-    # 3 April 2026 is S - 28 and reaches; 2 April 2026 is neither.
     assert credited(ET, [course, (date(2026, 4, 3), date(2026, 11, 3))], may)
-    assert not credited(ET, [course, (date(2026, 4, 2), date(2026, 11, 2))], may)
+    assert credited(ET, [course, (date(2026, 4, 2), date(2026, 11, 2))], may)
     # The 15 December 2026 PPR round looks to 15 December 2027
     # (T = 17 November 2027).
     december = date(2026, 12, 15)

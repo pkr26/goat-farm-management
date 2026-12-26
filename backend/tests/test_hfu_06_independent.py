@@ -403,8 +403,13 @@ async def test_booster_edges_match_the_sweep(
     # herd-round-deferrals-and-spacing re-baseline: her ET course is on record,
     # so no kids' ET round asks her ET while November's booster round asks her
     # FMD booster (the one deferral rule holds FMD 7 days after an ET ask).
+    # dated-repeats-and-young-stock-guards re-baseline: the course's second
+    # dose carries the vet's yearly date. Without it her farm-protocol ET
+    # repeat (a young female's, 4 months on: 1 September, register
+    # KNOWN-GAP) is on November's booster-and-repeat round, and a kid listed
+    # for ET in a month gets its FMD the next month (Q6): December's.
     await seed_dose(farm_id, early, ET, date(2026, 4, 30))
-    await seed_dose(farm_id, early, ET, date(2026, 5, 28))
+    await seed_dose(farm_id, early, ET, date(2026, 5, 28), next_due=date(2027, 5, 28))
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
 

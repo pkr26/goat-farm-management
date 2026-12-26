@@ -274,27 +274,35 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         "never frozen; a new needle for every goat.",
     ),
     # Live vaccine: one dose at 4 months is the course (maternal antibody
-    # falls below protective by the 4th month, IVRI 2012); adults every 3
-    # years (ICAR: immunity for three years; register Q17).
+    # falls below protective by the 4th month, IVRI 2012); a first dose under
+    # 6 months is repeated at 7 months, never in June-September (register Q6,
+    # Q17; dated-repeats-and-young-stock-guards); adults every 3 years (ICAR:
+    # immunity for three years; register Q17).
     (
         "PPR",
         4,
         None,
         36,
-        "Live vaccine. Kids at 4 months with Goat Pox (other side of the neck); no booster. "
-        "Adults every 3 years. 1 ml under the skin; mix on site, keep on ice, use within 1 "
-        "hour. Record every camp dose.",
+        "Live vaccine. Kids at 4 months with Goat Pox (other side of the neck); again at 7 "
+        "months if the first was under 6 months, never June-September. Adults every 3 years. "
+        "1 ml under the skin; mix on site, on ice, use within 1 hour. Record every camp dose.",
     ),
     # Kids of protected does at 2 months: the farm creep-feeds concentrate
     # from day 14 and weans onto 60:40 at day 60 (register Q6); booster 4 weeks.
+    # The farm protocol's dated repeats for the growing stock on concentrate
+    # (register KNOWN-GAP, CAL-ET-HS; dated-repeats-and-young-stock-guards):
+    # meat males 3 months after the course, then every 4; young females in
+    # the kid and foundation pens every 4. A kid of an unprotected doe (day 7
+    # and day 35) is dosed again in the month it turns 2 months (R30).
     (
         "Enterotoxaemia (ET)",
         2,
         4,
         12,
         "Kids at 2 months, booster 4 weeks later (kids of a doe with no ET before kidding: "
-        "first week, then 4 weeks later). Herd round in May. 2 ml under the skin, from the "
-        "ET + TT vial.",
+        "first week, 4 weeks later, again at 2 months). Meat males 3 months on, then every 4; "
+        "females in the kid and foundation pens every 4. Herd round in May. 2 ml under the "
+        "skin.",
     ),
     # Conditional (register Q5): off unless the farm's own conditions hold.
     (
@@ -314,9 +322,9 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         4,
         None,
         36,
-        "Live vaccine (Uttarkashi strain). Kids at 4 months with PPR (other side of the neck); "
-        "no booster. Adults every 3 years. 1 ml under the skin; on ice, use within 1 hour. "
-        "Never to a doe that may be in kid.",
+        "Live vaccine (Uttarkashi strain). Kids at 4 months with PPR (other side of neck); "
+        "again at 7 months if first dosed under 6 months, never June-September. Adults every "
+        "3 years. 1 ml under the skin, on ice, within 1 hour. Never to a doe that may be in kid.",
     ),
     (
         "Black Quarter",

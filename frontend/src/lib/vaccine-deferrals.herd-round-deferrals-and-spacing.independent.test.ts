@@ -94,6 +94,12 @@ const SAMPLES: Readonly<Record<DeferralReasonCode, VaccineDeferralOut[]>> = {
       detail: { marked_on: "2027-03-01", signs: ["FEVER", "ILL"], mark_id: 3 },
     }),
   ],
+  // dated-repeats-and-young-stock-guards re-baseline: the kids' second-dose
+  // season, a thirteenth reason (and FMD_CLOSTRIDIAL_SPACING's kids' variants
+  // are sampled in vaccine-deferrals.dated-repeats.test.ts).
+  JUVENILE_SECOND_DOSE_SEASON: [
+    deferral("JUVENILE_SECOND_DOSE_SEASON", { programme: "Goat Pox", give_from: "2027-10-10" }),
+  ],
 };
 
 const KEYS = new Set(Object.keys(en));

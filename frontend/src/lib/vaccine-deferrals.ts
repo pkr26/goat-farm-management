@@ -31,6 +31,10 @@ export const DEFERRAL_REASONS = [
   "EARLY_PREGNANCY",
   "FMD_CLOSTRIDIAL_SPACING",
   "FITNESS",
+  // dated-repeats-and-young-stock-guards: a second PPR or goat pox dose after
+  // a juvenile one waits out June to September (repair 1: by the dose, on its
+  // dose day, on every herd-type list).
+  "JUVENILE_SECOND_DOSE_SEASON",
 ] as const;
 export type DeferralReasonCode = (typeof DEFERRAL_REASONS)[number];
 
@@ -49,6 +53,7 @@ export const REASON_BULLET: Readonly<Record<DeferralReasonCode, MessageKey>> = {
   EARLY_PREGNANCY: "health.vaxGuide.reason.earlyPregnancy",
   FMD_CLOSTRIDIAL_SPACING: "health.vaxGuide.reason.spacing",
   FITNESS: "health.vaxGuide.reason.notFit",
+  JUVENILE_SECOND_DOSE_SEASON: "health.vaxGuide.reason.secondDoseSeason",
 };
 
 /** The step-1 bullets, in the procedure's order. */
@@ -60,6 +65,7 @@ export const REASON_BULLETS: readonly MessageKey[] = [
   "health.vaxGuide.reason.bakridLot",
   "health.vaxGuide.reason.spacing",
   "health.vaxGuide.reason.marketReady",
+  "health.vaxGuide.reason.secondDoseSeason",
   "health.vaxGuide.reason.notFit",
 ];
 
@@ -183,11 +189,49 @@ export function deferralText(deferral: VaccineDeferralOut, t: TFn, language: Lan
     case "EARLY_PREGNANCY":
       return t("health.deferral.early", { day: detailNumber(detail, "gestation_day") ?? "" });
     case "FMD_CLOSTRIDIAL_SPACING":
-      return detailString(detail, "variant") === "listed"
-        ? t("health.deferral.spacingListed", { due: date("due") })
-        : t("health.deferral.spacingDose", { on: date("on") });
+      // dated-repeats-and-young-stock-guards (register Q6): on a kids' or
+      // booster list an ET step this month moves a kid's FMD to next month's
+      // kids' round (month_dose, month_listed), and until that round's day no
+      // list gives it (month_hold). Repair 1 (R37): a Bakrid sale male's FMD
+      // goes first in the week before his 60 days without FMD, and his ET,
+      // tetanus or Black Quarter dose waits for it (fmd_first_dose,
+      // fmd_first_due: new detail keys, so an older bundle never misreads an
+      // FMD date). A variant this client does not know reads as the generic
+      // line, never a wrong instruction; a row with no variant (none the server
+      // writes) keeps the reason's own 7-day line.
+      switch (detailString(detail, "variant")) {
+        case undefined:
+        case "dose":
+          return t("health.deferral.spacingDose", { on: date("on") });
+        case "listed":
+          return t("health.deferral.spacingListed", { due: date("due") });
+        case "month_dose":
+          return t("health.deferral.spacingMonthDose", { on: date("on") });
+        case "month_listed":
+          return t("health.deferral.spacingMonthListed", { due: date("due") });
+        case "month_hold":
+          return t("health.deferral.spacingMonthHold", { until: date("until") });
+        case "fmd_first_dose":
+          return t("health.deferral.spacingFmdFirstDose", { fmd_on: date("fmd_on") });
+        case "fmd_first_due":
+          return t("health.deferral.spacingFmdFirstDue", {
+            fmd_due: date("fmd_due"),
+            fmd_by: date("fmd_by"),
+          });
+        default:
+          return t("health.deferral.unknown", { reason: deferral.reason });
+      }
     case "FITNESS":
       return t("health.deferral.fitness", { marked_on: date("marked_on"), signs: signsText(detail, t) });
+    case "JUVENILE_SECOND_DOSE_SEASON":
+      // The rule judges PPR, goat pox and an unnamed vaccine (repair 1, R39);
+      // a row without its vaccine names both live vaccines.
+      return t("health.deferral.secondDoseSeason", {
+        programme:
+          deferral.programme == null
+            ? ["PPR", "Goat Pox"].map((name) => programmeLabel(name, language)).join(", ")
+            : programmeLabel(deferral.programme, language),
+      });
     default:
       return t("health.deferral.unknown", { reason: deferral.reason });
   }

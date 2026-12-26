@@ -371,11 +371,16 @@ async def test_the_course_is_the_core_programmes_with_the_registers_ages() -> No
         ET: 28,
     }
     steps = course_steps(course)
+    # dated-repeats-and-young-stock-guards re-baseline: the course now ends
+    # with the kids' second PPR and Goat Pox dose at 7 months (register Q17:
+    # a first dose under 6 months is given again; the step is a fifth round
+    # after the four health-07 pinned, so the first four are unchanged).
     assert [(step.kind, step.age_months, step.components) for step in steps] == [
         ("first_dose", 2, (ET,)),
         ("first_dose", 4, ("FMD", "PPR", "Goat Pox")),
         ("booster", 4, ("FMD",)),
         ("booster", 2, (ET,)),
+        ("second_dose", 7, ("PPR", "Goat Pox")),
     ]
 
 
@@ -601,6 +606,20 @@ def _load_migration() -> ModuleType:
     return migration
 
 
+DATED_REPEATS_MIGRATION_FILE = "b9d1f3a5c7e2_dated_repeats_template_notes_and_season.py"
+
+
+def _load_dated_repeats_migration() -> ModuleType:
+    spec = spec_from_file_location(
+        "dated_repeats_notes_migration",
+        BACKEND_DIR / "alembic" / "versions" / DATED_REPEATS_MIGRATION_FILE,
+    )
+    assert spec is not None and spec.loader is not None
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
 def test_the_migrations_frozen_values_are_the_seeded_ones() -> None:
     migration = _load_migration()
     assert migration.revision == REVISION
@@ -609,8 +628,18 @@ def test_the_migrations_frozen_values_are_the_seeded_ones() -> None:
     notes = {name: note for name, *_values, note in VACCINE_TEMPLATES}
     for name, (_old, new) in migration.VALUES.items():
         assert seeded[name] == new, name
+    # dated-repeats-and-young-stock-guards re-baseline: b9d1f3a5c7e2 rewrites
+    # the ET, PPR and Goat Pox notes again (the dated repeats and the second
+    # dose). health-07's new note is that migration's earlier note, and the
+    # seed holds that migration's new note; every other note is still
+    # health-07's.
+    later = _load_dated_repeats_migration().NOTES
     for name, (_old, new) in migration.NOTES.items():
-        assert notes[name] == new, name
+        if name in later:
+            assert later[name][0] == new, name
+            assert notes[name] == later[name][1], name
+        else:
+            assert notes[name] == new, name
     for name, meta in migration.METADATA.items():
         assert meta == tuple(VACCINE_TEMPLATE_METADATA[name]), name
     assert set(migration.METADATA) == set(VACCINE_TEMPLATE_METADATA)

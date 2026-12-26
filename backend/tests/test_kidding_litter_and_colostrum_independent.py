@@ -49,6 +49,7 @@ from sqlalchemy import select
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, KiddingRecord, Task, VaccineTemplate
 from app.services.health import (
+    ET_FINISHER_NEXT_DUE_AUTHORITY,
     KID_EARLY_ET_BOOSTER_KEY,
     KID_EARLY_ET_KEY,
     KID_EARLY_ET_NEXT_DUE_AUTHORITY,
@@ -1541,7 +1542,15 @@ async def test_r2t_one_mixed_pen_record_dates_each_kid_by_its_own_facts(
     D's ET + TT after kidding is answered by ET without tetanus, so she owes
     the tetanus (H06-PARTIAL). Rounds: T1's course is complete; T2 and N are
     asked their booster in May and never the 2-month dose; P, whose dose
-    below the window cannot count, is on May's 2-month round."""
+    below the window cannot count, is on May's 2-month round.
+
+    dated-repeats-and-young-stock-guards re-baseline (owner sign-off R30,
+    register Q6, KNOWN-GAP): T1's day-35 dose completes an early course,
+    which does not start the farm protocol's clock, so the record stamps the
+    protocol's date on it: 1 May 2027, the month T1 turns 2 months (raised
+    to the first 1st at least 15 days after the dose), as a meat male
+    ('Farm protocol: finisher ET'), and May's booster-and-repeat round asks
+    T1 for it (never the 2-month first-dose round)."""
     _headers, farm_id, ids, events = await mixed_recovery_pen(
         client, monkeypatch, "r2t-mix@farm.in"
     )
@@ -1553,7 +1562,7 @@ async def test_r2t_one_mixed_pen_record_dates_each_kid_by_its_own_facts(
     assert dated == {
         "D": (None, None),
         "E": (None, None),
-        "T1": (None, None),
+        "T1": (iso(date(2027, 5, 1)), ET_FINISHER_NEXT_DUE_AUTHORITY),
         "T2": (iso(booster_on), KID_EARLY_ET_NEXT_DUE_AUTHORITY),
         "P": (None, None),
         "N": (iso(booster_on), KID_EARLY_ET_NEXT_DUE_AUTHORITY),
@@ -1582,7 +1591,7 @@ async def test_r2t_one_mixed_pen_record_dates_each_kid_by_its_own_facts(
     assert april == dict.fromkeys(kids, (False, False))
     may = await round_lists(monkeypatch, farm_id, date(2027, 5, 1), kids)
     assert may == {
-        "T1": (False, False),
+        "T1": (True, False),
         "T2": (True, False),
         "P": (False, True),
         "N": (True, False),

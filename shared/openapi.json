@@ -10511,7 +10511,7 @@
           "health"
         ],
         "summary": "Et Repeat Check",
-        "description": "health-fu-03: before a one-animal vaccine record is saved (and before\nthe dose is given), the ET dose the record route would refuse it for.\n\nRead as the record route reads it: the record gives ET by its linked duty\n(``task_id``, that animal's own PENDING vaccine duty), its schedule\ntemplate, or with neither by its product or target text; the dose is any\nET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the\nrecord's date; default the farm's today), with the pre-kidding booster\nduty's course rule (services/breeding.et_doses_near). ``gives_et`` false,\nor an empty list: nothing to ask. An animal not on this farm, a date in\nthe future, or a template the record would refuse reads as nothing to\nask; the record route still decides. medicine-register: the vaccines\npicked from the farm's list (``product_ids``, comma-separated) stand for\nthe typed name, read through the resolver (their canonical name, and\ntheir programmes filling a blank target, as the write fills it); an id\nnot on this farm's active vaccine list answers its 422.",
+        "description": "health-fu-03: before a one-animal vaccine record is saved (and before\nthe dose is given), the ET dose the record route would refuse it for.\n\nRead as the record route reads it: the record gives ET by its linked duty\n(``task_id``, that animal's own PENDING vaccine duty), its schedule\ntemplate, or with neither by its product or target text; the dose is any\nET-giving dose of the animal within ET_REPEAT_WINDOW_DAYS of ``on`` (the\nrecord's date; default the farm's today), with the pre-kidding booster\nduty's course rule (services/breeding.et_doses_near). ``gives_et`` false,\nor an empty list: nothing to ask. An animal not on this farm, a date in\nthe future, or a template the record would refuse reads as nothing to\nask; the record route still decides. medicine-register: the vaccines\npicked from the farm's list (``product_ids``, comma-separated) stand for\nthe typed name, read through the resolver (their canonical name, and\ntheir programmes filling a blank target, as the write fills it); an id\nnot on this farm's active vaccine list answers its 422.\n\ndated-repeats-and-young-stock-guards repair 1 (R38, R40): the spacing\nwarnings are computed whatever ``gives_et`` says, each family on its\nown, from the record's programmes as the evidence rule reads them\n(record_programme_names over the template it links, its product and\ntarget): an ET, ET + TT, tetanus or Black Quarter record lists the FMD\ndose less than 7 days from it, an FMD record a clostridial dose 1 to 6\ndays after it, a PPR or goat pox record another live dose 1 to 27 days\nfrom it. They are judged on the record's dose day: ``dosed_on`` when it\nis after ``on``, at most DOSED_ON_MAX_LAG_DAYS later and not in the\nfuture, else ``on``. The ET-repeat marks and the protocol date keep the\nrecord's date, as the route does. Never a refusal.",
         "operationId": "et_repeat_check_api_health_events_et_repeat_check_get",
         "security": [
           {
@@ -10631,6 +10631,23 @@
                 }
               ],
               "title": "Product Ids"
+            }
+          },
+          {
+            "name": "dosed_on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dosed On"
             }
           },
           {
@@ -31260,6 +31277,36 @@
         ],
         "title": "ChangePasswordIn"
       },
+      "ClostridialDoseAfterOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "programme": {
+            "type": "string",
+            "title": "Programme"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "date",
+          "programme"
+        ],
+        "title": "ClostridialDoseAfterOut",
+        "description": "dated-repeats-and-young-stock-guards repair 1 (register CAL-FMD (3) in\nthe FMD record's direction, owner research item R40): an animal's live\nET, ET + TT, tetanus or Black Quarter dose 1 to 6 days after this FMD\nrecord's dose day (the nearest one), and the programme it gave. Only a\nwarning, never a refusal."
+      },
       "CoccidiosisConfirmationIn": {
         "properties": {
           "confirmed_on": {
@@ -32662,6 +32709,40 @@
             "type": "array",
             "title": "Recent Et Doses",
             "default": []
+          },
+          "protocol_next_due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProtocolNextDueOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fmd_doses_near": {
+            "items": {
+              "$ref": "#/components/schemas/FmdDoseNearOut"
+            },
+            "type": "array",
+            "title": "Fmd Doses Near",
+            "default": []
+          },
+          "clostridial_doses_after": {
+            "items": {
+              "$ref": "#/components/schemas/ClostridialDoseAfterOut"
+            },
+            "type": "array",
+            "title": "Clostridial Doses After",
+            "default": []
+          },
+          "live_doses_near": {
+            "items": {
+              "$ref": "#/components/schemas/LiveDoseNearOut"
+            },
+            "type": "array",
+            "title": "Live Doses Near",
+            "default": []
           }
         },
         "type": "object",
@@ -32669,7 +32750,7 @@
           "gives_et"
         ],
         "title": "EtRepeatCheckOut",
-        "description": "health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal\nvaccine record before it is saved (and before the dose is given): the\nET dose the record route would refuse it for (ET_REPEAT), or an empty\nlist. The form then shows the mark and asks whether the vet ordered\nanother dose or it was already given."
+        "description": "health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal\nvaccine record before it is saved (and before the dose is given): the\nET dose the record route would refuse it for (ET_REPEAT), or an empty\nlist. The form then shows the mark and asks whether the vet ordered\nanother dose or it was already given.\n\ndated-repeats-and-young-stock-guards: ``protocol_next_due``, the farm\nprotocol's date the record would store when no next-due date is typed\n(None: the record gets none, e.g. a lone first dose or an animal outside\nthe protocol's groups). The form shows it as a hint.\n\nRepair 1: the spacing warnings (``fmd_doses_near``,\n``clostridial_doses_after``, ``live_doses_near``) are set whatever\n``gives_et`` says, each read from the record's own programmes by the\nevidence rule on its dose day (``dosed_on`` when given), and never\nrefuse."
       },
       "EventFill": {
         "properties": {
@@ -34448,6 +34529,31 @@
         "title": "FitnessMarkVoidIn",
         "description": "POST /api/health/fitness-marks/{id}/void: why the mark is wrong."
       },
+      "FmdDoseNearOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "date"
+        ],
+        "title": "FmdDoseNearOut",
+        "description": "dated-repeats-and-young-stock-guards (register CAL-FMD (3), read either\nway round: owner research item R33): an animal's live FMD dose less than\n7 days from this ET, ET + TT, tetanus or Black Quarter record's dose day,\nbefore or after it (the nearest one). Only a warning, never a refusal:\nthe one deferral rule keeps FMD a week after a clostridial dose, and this\nmarks the other order."
+      },
       "GrowthAssumptions": {
         "properties": {
           "growth_regime": {
@@ -34939,6 +35045,38 @@
             },
             "type": "array",
             "title": "Recent Et Doses",
+            "default": []
+          },
+          "protocol_next_dues": {
+            "items": {
+              "$ref": "#/components/schemas/ProtocolNextDueOut"
+            },
+            "type": "array",
+            "title": "Protocol Next Dues",
+            "default": []
+          },
+          "fmd_doses_near": {
+            "items": {
+              "$ref": "#/components/schemas/FmdDoseNearOut"
+            },
+            "type": "array",
+            "title": "Fmd Doses Near",
+            "default": []
+          },
+          "clostridial_doses_after": {
+            "items": {
+              "$ref": "#/components/schemas/ClostridialDoseAfterOut"
+            },
+            "type": "array",
+            "title": "Clostridial Doses After",
+            "default": []
+          },
+          "live_doses_near": {
+            "items": {
+              "$ref": "#/components/schemas/LiveDoseNearOut"
+            },
+            "type": "array",
+            "title": "Live Doses Near",
             "default": []
           },
           "drench_vaccine_gaps": {
@@ -38593,6 +38731,36 @@
         ],
         "title": "LifetimePnlOut",
         "description": "Per-animal lifetime profit & loss (money in minus money out).\n\nFeed costs are deliberately absent: feed is purchased and dispensed at\nfarm level, so any per-animal attribution would be a fabricated split."
+      },
+      "LiveDoseNearOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "programme": {
+            "type": "string",
+            "title": "Programme"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "date",
+          "programme"
+        ],
+        "title": "LiveDoseNearOut",
+        "description": "dated-repeats-and-young-stock-guards repair 1 (owner research items\nR35, R38): an animal's live PPR or Goat Pox dose 1 to 27 days from this\nPPR or goat pox record's dose day, before or after it, not on it (the\nnearest one), and the programme it gave: two live vaccines are given in\none handling or at least 4 weeks apart. Only a warning, never a\nrefusal."
       },
       "LoginIn": {
         "properties": {
@@ -43313,6 +43481,76 @@
         ],
         "title": "ProjectCostBreakdown",
         "description": "Components of the month-0 project cost (sums to metrics.project_cost)."
+      },
+      "ProtocolNextDueOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "next_due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Next Due Date"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "finisher",
+              "grower"
+            ],
+            "title": "Group"
+          },
+          "authority": {
+            "type": "string",
+            "title": "Authority"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "course",
+              "early_course"
+            ],
+            "title": "Basis"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Months"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "next_due_date",
+          "group",
+          "authority",
+          "basis"
+        ],
+        "title": "ProtocolNextDueOut",
+        "description": "dated-repeats-and-young-stock-guards (register KNOWN-GAP, CAL-ET-HS):\nthe farm protocol's next ET date the record route stores on this\nanimal's dose when no next-due date is typed (services/health.\net_protocol_next_dues), always the 1st of a month. ``group`` 'finisher'\n(a meat male: 3 months after the dose completing his course, then every\n4) or 'grower' (a young female: every 4); ``basis`` 'course' counts\n``months`` from the dose, 'early_course' is the month the kid turns\n``age_months`` (an ET course given in its first weeks, owner sign-off\nR30). ``authority`` is the stored next-due authority."
       },
       "PurchaseBatchDetailOut": {
         "properties": {

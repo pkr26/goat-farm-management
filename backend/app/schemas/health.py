@@ -772,15 +772,99 @@ class DrenchGapCheckOut(BaseModel):
     drench_vaccine_gaps: list[DrenchVaccineGapOut] = []
 
 
+class ProtocolNextDueOut(BaseModel):
+    """dated-repeats-and-young-stock-guards (register KNOWN-GAP, CAL-ET-HS):
+    the farm protocol's next ET date the record route stores on this
+    animal's dose when no next-due date is typed (services/health.
+    et_protocol_next_dues), always the 1st of a month. ``group`` 'finisher'
+    (a meat male: 3 months after the dose completing his course, then every
+    4) or 'grower' (a young female: every 4); ``basis`` 'course' counts
+    ``months`` from the dose, 'early_course' is the month the kid turns
+    ``age_months`` (an ET course given in its first weeks, owner sign-off
+    R30). ``authority`` is the stored next-due authority."""
+
+    animal_id: int
+    animal_tag: str
+    next_due_date: dt.date
+    group: Literal["finisher", "grower"]
+    authority: str
+    basis: Literal["course", "early_course"]
+    months: int | None = None
+    age_months: int | None = None
+
+
+class FmdDoseNearOut(BaseModel):
+    """dated-repeats-and-young-stock-guards (register CAL-FMD (3), read either
+    way round: owner research item R33): an animal's live FMD dose less than
+    7 days from this ET, ET + TT, tetanus or Black Quarter record's dose day,
+    before or after it (the nearest one). Only a warning, never a refusal:
+    the one deferral rule keeps FMD a week after a clostridial dose, and this
+    marks the other order."""
+
+    animal_id: int
+    animal_tag: str
+    date: dt.date
+
+
+class ClostridialDoseAfterOut(BaseModel):
+    """dated-repeats-and-young-stock-guards repair 1 (register CAL-FMD (3) in
+    the FMD record's direction, owner research item R40): an animal's live
+    ET, ET + TT, tetanus or Black Quarter dose 1 to 6 days after this FMD
+    record's dose day (the nearest one), and the programme it gave. Only a
+    warning, never a refusal."""
+
+    animal_id: int
+    animal_tag: str
+    date: dt.date
+    programme: str
+
+
+class LiveDoseNearOut(BaseModel):
+    """dated-repeats-and-young-stock-guards repair 1 (owner research items
+    R35, R38): an animal's live PPR or Goat Pox dose 1 to 27 days from this
+    PPR or goat pox record's dose day, before or after it, not on it (the
+    nearest one), and the programme it gave: two live vaccines are given in
+    one handling or at least 4 weeks apart. Only a warning, never a
+    refusal."""
+
+    animal_id: int
+    animal_tag: str
+    date: dt.date
+    programme: str
+
+
 class EtRepeatCheckOut(BaseModel):
     """health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal
     vaccine record before it is saved (and before the dose is given): the
     ET dose the record route would refuse it for (ET_REPEAT), or an empty
     list. The form then shows the mark and asks whether the vet ordered
-    another dose or it was already given."""
+    another dose or it was already given.
+
+    dated-repeats-and-young-stock-guards: ``protocol_next_due``, the farm
+    protocol's date the record would store when no next-due date is typed
+    (None: the record gets none, e.g. a lone first dose or an animal outside
+    the protocol's groups). The form shows it as a hint.
+
+    Repair 1: the spacing warnings (``fmd_doses_near``,
+    ``clostridial_doses_after``, ``live_doses_near``) are set whatever
+    ``gives_et`` says, each read from the record's own programmes by the
+    evidence rule on its dose day (``dosed_on`` when given), and never
+    refuse."""
 
     gives_et: bool
     recent_et_doses: list[EtDoseOut] = []
+    protocol_next_due: ProtocolNextDueOut | None = None
+    # dated-repeats-and-young-stock-guards (R33): this goat's FMD dose less
+    # than 7 days from the record's dose day, either side, for a record giving
+    # ET, ET + TT, tetanus or Black Quarter (a warning only). Repair 1 (R40):
+    # set whatever gives_et says, as are the two lists below.
+    fmd_doses_near: list[FmdDoseNearOut] = []
+    # Repair 1 (R40): for an FMD record, this goat's clostridial dose 1 to 6
+    # days after its dose day (a warning only).
+    clostridial_doses_after: list[ClostridialDoseAfterOut] = []
+    # Repair 1 (R38): for a PPR or goat pox record, this goat's other live
+    # PPR or goat pox dose 1 to 27 days from its dose day (a warning only).
+    live_doses_near: list[LiveDoseNearOut] = []
 
 
 class HealthBulkTargetPreviewOut(BaseModel):
@@ -845,6 +929,26 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # et_repeat_acknowledged or et_repeat_already_given; the client asks
     # which before dosing.
     recent_et_doses: list[EtDoseOut] = []
+    # dated-repeats-and-young-stock-guards, set by the same reviews (a record
+    # giving ET), in listed order: the listed animals whose dose the record
+    # route dates by the farm protocol when no next-due date is typed
+    # (ProtocolNextDueOut). The form shows the pen hint while the date is
+    # empty; a date typed for the pen is every animal's (the vet's).
+    protocol_next_dues: list[ProtocolNextDueOut] = []
+    # dated-repeats-and-young-stock-guards (R33), set by a review whose record
+    # gives ET, ET + TT, tetanus or Black Quarter (repair 1: read by the
+    # evidence rule from its round parts, batch duty or record, on its dose
+    # day): the listed animals with a live FMD dose less than 7 days from it,
+    # either side, in listed order. Only a warning.
+    fmd_doses_near: list[FmdDoseNearOut] = []
+    # Repair 1 (R40), set by a review whose record gives FMD: the listed
+    # animals with a clostridial dose 1 to 6 days after its dose day. Only a
+    # warning.
+    clostridial_doses_after: list[ClostridialDoseAfterOut] = []
+    # Repair 1 (R38), set by a review whose record gives PPR or goat pox: the
+    # listed animals with another live PPR or goat pox dose 1 to 27 days from
+    # its dose day. Only a warning.
+    live_doses_near: list[LiveDoseNearOut] = []
     # health-08-worm-checks (H08-GAP), set by a review whose record is a
     # drench (a herd worm check's, the quarantine's day-4 duty, a pen-set
     # review of a DEWORMING record or a macrocyclic-lactone product) or a PPR,

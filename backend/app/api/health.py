@@ -83,6 +83,7 @@ from ..schemas.health import (
     VACCINE_DEFERRED_DETAIL,
     AdministrationRouteStr,
     AlreadyDosedOut,
+    ClostridialDoseAfterOut,
     DiseaseHoldOut,
     DrenchGapCheckOut,
     DrenchVaccineGapOut,
@@ -94,6 +95,7 @@ from ..schemas.health import (
     FitnessMarkOut,
     FitnessMarkSummaryOut,
     FitnessMarkVoidIn,
+    FmdDoseNearOut,
     HealthAnimalOptionListOut,
     HealthAnimalOptionOut,
     HealthBulkTargetIn,
@@ -118,11 +120,13 @@ from ..schemas.health import (
     HealthRoundTargetOut,
     HealthVoidCatchUpOut,
     HealthVoidClosedDutyOut,
+    LiveDoseNearOut,
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
     OwedSessionOut,
     PregnancyNoteOut,
+    ProtocolNextDueOut,
     RecentDoseOut,
     RoundAskOut,
     SameDayOtherProductOut,
@@ -197,11 +201,13 @@ from ..services.health import (
     SCHEDULE_COMPONENTS_TARGET_DETAIL,
     SCHEDULE_COMPONENTS_TEMPLATE_DETAIL,
     SEEDED_PROGRAMMES,
+    ProtocolStamp,
     RowMedicine,
     canonical_treatment_programme,
     combined_product_components,
     confirmed_schedule_components,
     dose_gives_et,
+    et_protocol_next_dues,
     is_owed_session_round,
     is_pre_kidding_booster_duty,
     is_void_catch_up_round,
@@ -223,6 +229,7 @@ from ..services.health_rounds import (
     ListedDeferral,
     PregnancyNote,
     PregnancyNoteKind,
+    RecordSpacing,
     RoundAsk,
     add_fitness_marks,
     add_round_coverage,
@@ -253,6 +260,7 @@ from ..services.health_rounds import (
     precredit_round_coverage,
     pregnancy_note_kinds,
     pregnancy_notes,
+    record_spacing_of,
     recorded_components,
     require_round_targets,
     round_cohort_for_task,
@@ -260,7 +268,9 @@ from ..services.health_rounds import (
     round_deferral_counts,
     round_eligibility_clause,
     round_is_complete,
+    spacing_doses_near,
     vaccine_record_gap_programmes,
+    vaccine_record_spacing,
     void_fitness_mark,
 )
 from ..services.health_void import CatchUp, HealthVoidOutcome, UnaskedDose, void_health_events
@@ -2058,6 +2068,17 @@ class _BulkTargetSnapshot(NamedTuple):
     # health-fu-03: listed animals with an ET dose within 14 days of the
     # record's date, when the record gives ET.
     recent_et_doses: tuple[EtDoseOut, ...] = ()
+    # dated-repeats-and-young-stock-guards: listed animals the record route
+    # dates by the farm protocol when no next-due date is typed.
+    protocol_next_dues: tuple[ProtocolNextDueOut, ...] = ()
+    # dated-repeats-and-young-stock-guards (R33; repair 1, R38, R40): listed
+    # animals with an FMD dose less than 7 days from the dose day of a record
+    # giving ET, ET + TT, tetanus or Black Quarter; a clostridial dose 1 to 6
+    # days after an FMD record's; another live PPR or goat pox dose 1 to 27
+    # days from a PPR or goat pox record's. Warnings only.
+    fmd_doses_near: tuple[FmdDoseNearOut, ...] = ()
+    clostridial_doses_after: tuple[ClostridialDoseAfterOut, ...] = ()
+    live_doses_near: tuple[LiveDoseNearOut, ...] = ()
     # health-08-worm-checks (H08-GAP): listed animals with a drench and a
     # PPR, Goat Pox, FMD, HS or CCPP dose less than 7 days apart.
     drench_vaccine_gaps: tuple[DrenchVaccineGapOut, ...] = ()
@@ -2170,6 +2191,69 @@ async def _vaccine_programmes(
         programmes=SEEDED_PROGRAMMES,
     )
     return tuple(names) if names else (None,)
+
+
+class _UnlinkedVaccine(NamedTuple):
+    """dated-repeats-and-young-stock-guards repair 1: an unlinked VACCINE
+    record under review, read as the record route reads it: its product and
+    target (registered products resolved), the template it would link (its
+    schedule template, else the one its text infers; None when it names
+    none or names one the route would refuse), whether it gives ET by the
+    route's ET-repeat rule (_record_gives_et) and its programmes by the
+    evidence rule (record_programme_names; None: an unnamed vaccine)."""
+
+    product_name: str
+    disease_target: str
+    template: VaccineTemplate | None
+    gives_et: bool
+    programmes: tuple[str | None, ...]
+
+
+async def _unlinked_vaccine_record(
+    db: DbSession, farm_id: int, vaccine: VaccineReviewIn
+) -> _UnlinkedVaccine:
+    """The unlinked VACCINE record ``vaccine`` describes (_UnlinkedVaccine)."""
+    name = vaccine.product_name or ""
+    target = vaccine.disease_target or ""
+    if vaccine.product_ids is not None:
+        resolved = await resolve_record_medicines(
+            db,
+            farm_id,
+            MedicineInputs(
+                event_type=HealthEventType.VACCINE.value,
+                scope="bucket",
+                product_ids=tuple(vaccine.product_ids),
+                disease_target=target,
+            ),
+            [],
+        )
+        name = resolved.product_name
+        target = resolved.disease_target
+    template: VaccineTemplate | None = None
+    refused = False
+    try:
+        template = await validated_template(
+            db, vaccine.schedule_template_name, HealthEventType.VACCINE.value
+        )
+    except ValueError:
+        refused = True
+    if template is None and not refused:
+        template = await inferred_schedule_template(db, HealthEventType.VACCINE.value, name, target)
+    names = record_programme_names(
+        linked=None,
+        event_type=HealthEventType.VACCINE.value,
+        schedule_template_name=vaccine.schedule_template_name,
+        product_name=name or None,
+        disease_target=target or None,
+        programmes=SEEDED_PROGRAMMES,
+    )
+    return _UnlinkedVaccine(
+        product_name=name,
+        disease_target=target,
+        template=template,
+        gives_et=not refused and _record_gives_et(template, [], name, target),
+        programmes=tuple(names) if names else (None,),
+    )
 
 
 async def _review_programmes(
@@ -2308,6 +2392,22 @@ async def _repeat_product(
         [],
     )
     return resolved.product_name, resolved.row_substances(None), resolved.disease_target
+
+
+def _protocol_next_due_out(tag: str, stamp: ProtocolStamp) -> ProtocolNextDueOut:
+    """The farm protocol's date the record route would store on this
+    animal's dose (dated-repeats-and-young-stock-guards)."""
+    due = stamp.due
+    return ProtocolNextDueOut(
+        animal_id=stamp.animal_id,
+        animal_tag=tag,
+        next_due_date=due.due,
+        group="finisher" if due.group == "finisher" else "grower",
+        authority=stamp.override.next_due_authority or "",
+        basis="early_course" if due.basis == "early_course" else "course",
+        months=due.months,
+        age_months=due.age_months,
+    )
 
 
 async def _bulk_target_snapshot(
@@ -2720,13 +2820,41 @@ async def _bulk_target_snapshot(
     # which listed animals had an ET dose within 14 days of its date: the
     # record route refuses them unless the vet ordered another dose, or the
     # dose was already given (then the vet gets a check duty).
+    # dated-repeats-and-young-stock-guards repair 1: an unlinked vaccine
+    # review reads its own record (target.vaccine: template, product, picked
+    # products, target) by the record route's ET rule; repeat_check alone (an
+    # older client) keeps its product reading.
+    unlinked = (
+        await _unlinked_vaccine_record(db, farm_id, target.vaccine)
+        if target.vaccine is not None and target.task_id is None
+        else None
+    )
     et_day: date | None = None
     gives_et_here = (herd_round is not None and bool(ET_TEMPLATES.intersection(round_parts))) or (
         batch_duty is not None
         and ET_TEMPLATE in batch_duty_programmes(batch_duty.title, batch_duty.category)[0]
     )
+    # The record the protocol dates are read for (et_protocol_next_dues): a
+    # herd round's or a batch duty's ET is recorded under ET (a pre-kidding
+    # ET + TT component never is); an unlinked review by its own record.
+    stamp_template: VaccineTemplate | None = None
+    stamp_template_name: str | None = None
+    stamp_product = ""
+    stamp_target = ""
     if gives_et_here:
         et_day = dose_day
+        linked_et = (herd_round is not None and ET_TEMPLATE in round_parts) or (
+            batch_duty is not None and herd_round is None
+        )
+        stamp_template_name = ET_TEMPLATE if linked_et else None
+        if not linked_et:
+            stamp_product, stamp_target = repeat_name or "", repeat_target or ""
+    elif unlinked is not None:
+        if unlinked.gives_et and target.vaccine is not None:
+            et_day = target.vaccine.date
+            stamp_template = unlinked.template
+            stamp_template_name = target.vaccine.schedule_template_name
+            stamp_product, stamp_target = unlinked.product_name, unlinked.disease_target
     elif (
         repeat is not None
         and repeat.type == HealthEventType.VACCINE.value
@@ -2738,11 +2866,91 @@ async def _bulk_target_snapshot(
         )
     ):
         et_day = repeat.date
+        stamp_product, stamp_target = repeat_name or "", repeat_target or ""
     recent_et: tuple[EtDoseOut, ...] = ()
+    protocol: tuple[ProtocolNextDueOut, ...] = ()
     if et_day is not None:
         recent_et = tuple(
             EtDoseOut(animal_id=animal.id, animal_tag=animal.tag_number, date=dose)
             for animal, dose in await nearest_et_doses(db, farm_id, rows, et_day)
+        )
+        # dated-repeats-and-young-stock-guards (REQ-02, REQ-20): the dates the
+        # record route would store with no next-due date typed, read by the
+        # same rule.
+        stamps = await et_protocol_next_dues(
+            db,
+            farm_id,
+            rows,
+            dose_date=et_day,
+            event_type=HealthEventType.VACCINE.value,
+            template=stamp_template,
+            template_name=stamp_template_name,
+            product_name=stamp_product,
+            disease_target=stamp_target,
+            given_next_due=None,
+        )
+        protocol = tuple(
+            _protocol_next_due_out(animal.tag_number, stamps[animal.id])
+            for animal in rows
+            if animal.id in stamps
+        )
+    # dated-repeats-and-young-stock-guards (R33; repair 1, R38, R40): the
+    # spacing warnings, each family on its own, from the record's own
+    # programmes (the evidence rule's sets) on its dose day: a herd round's
+    # parts or a batch duty's programmes on the deferral day; an unlinked
+    # review's record on its dosed_on or date (never today); an older
+    # client's repeat_check product on its date. Warnings only.
+    spacing: RecordSpacing | None = None
+    spacing_day = deferral_day
+    if herd_round is not None and round_parts:
+        spacing = record_spacing_of(round_parts)
+    elif batch_duty is not None:
+        spacing = record_spacing_of(batch_deferral_programmes(batch_duty))
+    elif unlinked is not None and target.vaccine is not None:
+        spacing = record_spacing_of(unlinked.programmes)
+        spacing_day = target.vaccine.dosed_on or target.vaccine.date
+    elif repeat is not None and repeat.type == HealthEventType.VACCINE.value:
+        spacing = await vaccine_record_spacing(
+            db,
+            linked=None,
+            schedule_template_name=None,
+            product_name=repeat_name or None,
+            disease_target=repeat_target or None,
+        )
+        spacing_day = repeat.date
+    fmd_near: tuple[FmdDoseNearOut, ...] = ()
+    clostridial_after: tuple[ClostridialDoseAfterOut, ...] = ()
+    live_near: tuple[LiveDoseNearOut, ...] = ()
+    if spacing is not None and spacing.warns:
+        spaced = await spacing_doses_near(db, farm_id, ids, spacing_day, gives=spacing)
+        fmd_near = tuple(
+            FmdDoseNearOut(
+                animal_id=animal.id,
+                animal_tag=animal.tag_number,
+                date=spaced.fmd_doses_near[animal.id],
+            )
+            for animal in rows
+            if animal.id in spaced.fmd_doses_near
+        )
+        clostridial_after = tuple(
+            ClostridialDoseAfterOut(
+                animal_id=animal.id,
+                animal_tag=animal.tag_number,
+                date=spaced.clostridial_doses_after[animal.id][0],
+                programme=spaced.clostridial_doses_after[animal.id][1],
+            )
+            for animal in rows
+            if animal.id in spaced.clostridial_doses_after
+        )
+        live_near = tuple(
+            LiveDoseNearOut(
+                animal_id=animal.id,
+                animal_tag=animal.tag_number,
+                date=spaced.live_doses_near[animal.id][0],
+                programme=spaced.live_doses_near[animal.id][1],
+            )
+            for animal in rows
+            if animal.id in spaced.live_doses_near
         )
     notes: tuple[PregnancyNoteOut, ...] = ()
     if note_kinds:
@@ -2814,6 +3022,10 @@ async def _bulk_target_snapshot(
         same_day_other_products=same_day_other_products,
         pregnancy_notes=notes,
         recent_et_doses=recent_et,
+        protocol_next_dues=protocol,
+        fmd_doses_near=fmd_near,
+        clostridial_doses_after=clostridial_after,
+        live_doses_near=live_near,
         drench_vaccine_gaps=gaps,
         deferred=deferred_out,
         open_disease_holds=holds_out,
@@ -2955,6 +3167,7 @@ async def et_repeat_check(
     product_ids: Annotated[
         str | None, Query(pattern=r"^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,3}$")
     ] = None,
+    dosed_on: Annotated[date | None, Query()] = None,
 ) -> EtRepeatCheckOut:
     """health-fu-03: before a one-animal vaccine record is saved (and before
     the dose is given), the ET dose the record route would refuse it for.
@@ -2972,6 +3185,18 @@ async def et_repeat_check(
     the typed name, read through the resolver (their canonical name, and
     their programmes filling a blank target, as the write fills it); an id
     not on this farm's active vaccine list answers its 422.
+
+    dated-repeats-and-young-stock-guards repair 1 (R38, R40): the spacing
+    warnings are computed whatever ``gives_et`` says, each family on its
+    own, from the record's programmes as the evidence rule reads them
+    (record_programme_names over the template it links, its product and
+    target): an ET, ET + TT, tetanus or Black Quarter record lists the FMD
+    dose less than 7 days from it, an FMD record a clostridial dose 1 to 6
+    days after it, a PPR or goat pox record another live dose 1 to 27 days
+    from it. They are judged on the record's dose day: ``dosed_on`` when it
+    is after ``on``, at most DOSED_ON_MAX_LAG_DAYS later and not in the
+    future, else ``on``. The ET-repeat marks and the protocol date keep the
+    record's date, as the route does. Never a refusal.
     """
     business_day = today(farm.timezone)
     event_date = on if on is not None else business_day
@@ -2980,6 +3205,13 @@ async def et_repeat_check(
     ).scalar_one_or_none()
     if animal is None or event_date > business_day:
         return EtRepeatCheckOut(gives_et=False)
+    spacing_day = (
+        dosed_on
+        if dosed_on is not None
+        and event_date < dosed_on <= event_date + timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+        and dosed_on <= business_day
+        else event_date
+    )
     task: Task | None = None
     if task_id is not None:
         task = (
@@ -3030,10 +3262,71 @@ async def et_repeat_check(
         template = await inferred_schedule_template(
             db, HealthEventType.VACCINE.value, product, target
         )
+    # Repair 1 (R38, R40): the spacing warnings, by the evidence rule.
+    spacing = await vaccine_record_spacing(
+        db,
+        linked=template.name if template is not None else None,
+        schedule_template_name=requested,
+        product_name=product or None,
+        disease_target=target or None,
+    )
+    spaced = await spacing_doses_near(db, farm.id, [animal.id], spacing_day, gives=spacing)
+    fmd_near = [
+        FmdDoseNearOut(animal_id=animal.id, animal_tag=animal.tag_number, date=day)
+        for day in (
+            [spaced.fmd_doses_near[animal.id]] if animal.id in spaced.fmd_doses_near else []
+        )
+    ]
+    clostridial_after = [
+        ClostridialDoseAfterOut(
+            animal_id=animal.id, animal_tag=animal.tag_number, date=day, programme=programme
+        )
+        for day, programme in (
+            [spaced.clostridial_doses_after[animal.id]]
+            if animal.id in spaced.clostridial_doses_after
+            else []
+        )
+    ]
+    live_near = [
+        LiveDoseNearOut(
+            animal_id=animal.id, animal_tag=animal.tag_number, date=day, programme=programme
+        )
+        for day, programme in (
+            [spaced.live_doses_near[animal.id]] if animal.id in spaced.live_doses_near else []
+        )
+    ]
     if not _record_gives_et(template, [], product, target):
-        return EtRepeatCheckOut(gives_et=False)
+        return EtRepeatCheckOut(
+            gives_et=False,
+            fmd_doses_near=fmd_near,
+            clostridial_doses_after=clostridial_after,
+            live_doses_near=live_near,
+        )
+    # dated-repeats-and-young-stock-guards (REQ-02, REQ-20): the farm
+    # protocol's date the record would store with no next-due date typed, by
+    # the record route's own rule (et_protocol_next_dues).
+    stamps = await et_protocol_next_dues(
+        db,
+        farm.id,
+        [animal],
+        dose_date=event_date,
+        event_type=HealthEventType.VACCINE.value,
+        template=template,
+        template_name=requested,
+        product_name=product,
+        disease_target=target,
+        given_next_due=None,
+    )
     return EtRepeatCheckOut(
         gives_et=True,
+        fmd_doses_near=fmd_near,
+        clostridial_doses_after=clostridial_after,
+        live_doses_near=live_near,
+        protocol_next_due=(
+            _protocol_next_due_out(animal.tag_number, stamps[animal.id])
+            if animal.id in stamps
+            else None
+        ),
         recent_et_doses=[
             EtDoseOut(animal_id=found.id, animal_tag=found.tag_number, date=dose)
             for found, dose in await nearest_et_doses(
@@ -3542,6 +3835,10 @@ async def preview_bulk_event_targets(
         same_day_other_products=list(snapshot.same_day_other_products),
         pregnancy_notes=list(snapshot.pregnancy_notes),
         recent_et_doses=list(snapshot.recent_et_doses),
+        protocol_next_dues=list(snapshot.protocol_next_dues),
+        fmd_doses_near=list(snapshot.fmd_doses_near),
+        clostridial_doses_after=list(snapshot.clostridial_doses_after),
+        live_doses_near=list(snapshot.live_doses_near),
         drench_vaccine_gaps=list(snapshot.drench_vaccine_gaps),
         deferred=list(snapshot.deferred),
         open_disease_holds=list(snapshot.open_disease_holds),
@@ -4612,6 +4909,25 @@ async def _record_event_mutation(
         given_authority=next_due_authority,
         per_animal=payload.scope == "animal",
     )
+    # dated-repeats-and-young-stock-guards (register KNOWN-GAP, CAL-ET-HS):
+    # the farm protocol's next ET date of each meat male and young female
+    # whose dose is the latest of its course and starts a new dose group,
+    # when no next-due date was typed (a typed date, for one animal or a pen,
+    # is the vet's). Read under the animal locks, before any write; the
+    # kid's early-ET booster date wins for its day-7 dose (the two never
+    # date the same dose).
+    protocol_stamps = await et_protocol_next_dues(
+        db,
+        farm.id,
+        animals,
+        dose_date=event_date,
+        event_type=payload.type,
+        template=template,
+        template_name=template_name,
+        product_name=product_name,
+        disease_target=disease_target,
+        given_next_due=next_due_date,
+    )
 
     medicines: dict[int, RowMedicine] = {}
     if resolved is not None:
@@ -4673,9 +4989,12 @@ async def _record_event_mutation(
         # may store its duty's canonical target in their place.
         restriction_target=entered_target,
         next_due_overrides={
-            animal_id: decided.override
-            for animal_id, decided in early_et.items()
-            if decided.override is not None
+            **{animal_id: stamp.override for animal_id, stamp in protocol_stamps.items()},
+            **{
+                animal_id: decided.override
+                for animal_id, decided in early_et.items()
+                if decided.override is not None
+            },
         },
         medicines=medicines,
         withdrawal_authority=(payload.withdrawal_authority or "").strip() or None,

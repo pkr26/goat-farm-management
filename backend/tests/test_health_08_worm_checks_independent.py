@@ -1879,12 +1879,19 @@ async def test_r3_every_worm_check_kind_needs_its_form_and_every_famacha_kind_cl
 async def test_r3_a_kids_round_review_marks_a_kid_dewormed_at_the_worm_check_that_week(
     client: httpx.AsyncClient, clock: FarmCalendar
 ) -> None:
-    """1 June 2027: the June check and the kids' round of 4-month vaccines both
-    list the male kid born on 1 February. The kid pen is dewormed through the
-    check on 3 June (kid pens by the 3rd); reviewing the kids' round's PPR for
-    that pen on 5 June marks the kid with that drench (H08-GAP: under 7 days,
-    in either order), and so does its FMD; on 10 June, 7 days on, nothing is
-    marked. A warning only: the kids' round still lists the kid."""
+    """1 June 2027: the June check lists the male kid born on 1 February. The
+    kid pen is dewormed through the check late, on 6 June (kid pens by the
+    3rd); the kids' round of 4-month vaccines comes on 10 June and lists the
+    kid, and reviewing its PPR for that pen on 10 June marks the kid with
+    that drench (H08-GAP: under 7 days, in either order), and so does its
+    FMD; on 13 June, 7 days on, nothing is marked. A warning only: the kids'
+    round still lists the kid.
+
+    dated-repeats-and-young-stock-guards re-baseline: in a worm-check month
+    the kids' round of FMD, PPR and Goat Pox is given from the 10th
+    (H08-GAP), so it is no longer issued on 1 June beside the check; a drench
+    by the 3rd is then 7 days before it and marks nothing, and the drench
+    moves to a late 6 June (dates moved from 3, 5 and 10 June)."""
     headers, farm_id = await stocked_farm(client, date(2027, 5, 1))
     await goat(client, headers, "KR-DOE", "FOUNDATION")
     kid = await goat(client, headers, "KR-KID", "MALE_KIDS", sex="M", born=date(2027, 2, 1))
@@ -1896,16 +1903,14 @@ async def test_r3_a_kids_round_review_marks_a_kid_dewormed_at_the_worm_check_tha
     await age_animal_introduction(farm_id, date(2027, 5, 1))
     await sweep(farm_id, clock, date(2027, 6, 1))
     june = await herd_check(farm_id, WORM_CHECK_ROUND_KEY, "June")
-    kids_round = [
+    assert [
         task
         for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
         if task.title_args.get("month") == "June"
-    ]
-    assert len(kids_round) == 1, [(task.title, task.title_args) for task in kids_round]
-    assert kid in await round_target_ids(kids_round[0].id)
+    ] == []
     assert kid in await round_target_ids(june.id)
 
-    clock.day = date(2027, 6, 3)
+    clock.day = date(2027, 6, 6)
     reviewed = await pen_review(
         client, headers, task_id=june.id, bucket="MALE_KIDS", component="Deworming", on=clock.day
     )
@@ -1916,7 +1921,14 @@ async def test_r3_a_kids_round_review_marks_a_kid_dewormed_at_the_worm_check_tha
         client, headers, task_id=june.id, bucket="MALE_KIDS", on=clock.day, listed=listed
     )
 
-    clock.day = date(2027, 6, 5)
+    await sweep(farm_id, clock, date(2027, 6, 10))
+    kids_round = [
+        task
+        for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
+        if task.title_args.get("month") == "June"
+    ]
+    assert len(kids_round) == 1, [(task.title, task.title_args) for task in kids_round]
+    assert kid in await round_target_ids(kids_round[0].id)
     for component in ("PPR", "FMD"):
         marked = await pen_review(
             client,
@@ -1927,8 +1939,8 @@ async def test_r3_a_kids_round_review_marks_a_kid_dewormed_at_the_worm_check_tha
             on=clock.day,
         )
         assert [json_int(animal) for animal in json_objects_ids(marked)] == [kid]
-        assert gaps_of(marked) == {kid: ("2027-06-03", "DRENCH", "Fenbendazole")}, component
-    clock.day = date(2027, 6, 10)
+        assert gaps_of(marked) == {kid: ("2027-06-06", "DRENCH", "Fenbendazole")}, component
+    clock.day = date(2027, 6, 13)
     later = await pen_review(
         client,
         headers,
@@ -2014,22 +2026,27 @@ async def test_r3_the_checks_pen_review_marks_a_kid_given_its_4_month_ppr_that_w
     client: httpx.AsyncClient, clock: FarmCalendar
 ) -> None:
     """The other order: the kids' round's PPR is given to the male kid on
-    2 June 2027, the day before the June check deworms the kid pen. The
-    check's review of that pen on 3 June marks the kid with its PPR dose
-    (H08-GAP: under 7 days, in either order), and still lists it (a warning
-    only); reviewed on 9 June, 7 days on, the kid is not marked."""
+    10 June 2027, two days before the June check deworms the kid pen late.
+    The check's review of that pen on 12 June marks the kid with its PPR
+    dose (H08-GAP: under 7 days, in either order), and still lists it (a
+    warning only); reviewed on 17 June, 7 days on, the kid is not marked.
+
+    dated-repeats-and-young-stock-guards re-baseline: in a worm-check month
+    the kids' round of FMD, PPR and Goat Pox is given from the 10th
+    (H08-GAP), so the PPR moves from 2 June to 10 June and the check's
+    drench and reviews from 3 and 9 June to 12 and 17 June."""
     headers, farm_id = await stocked_farm(client, date(2027, 5, 1))
     await goat(client, headers, "KRV-DOE", "FOUNDATION")
     kid = await goat(client, headers, "KRV-KID", "MALE_KIDS", sex="M", born=date(2027, 2, 1))
     await age_animal_introduction(farm_id, date(2027, 5, 1))
-    await sweep(farm_id, clock, date(2027, 6, 1))
+    await sweep(farm_id, clock, date(2027, 6, 1), date(2027, 6, 10))
     june = await herd_check(farm_id, WORM_CHECK_ROUND_KEY, "June")
     (kids_round,) = [
         task
         for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
         if task.title_args.get("month") == "June"
     ]
-    clock.day = date(2027, 6, 2)
+    clock.day = date(2027, 6, 10)
     reviewed = await pen_review(
         client, headers, task_id=kids_round.id, bucket="MALE_KIDS", component="PPR", on=clock.day
     )
@@ -2046,19 +2063,19 @@ async def test_r3_the_checks_pen_review_marks_a_kid_given_its_4_month_ppr_that_w
             "disease_target": "PPR",
             "schedule_template_name": "PPR",
             "task_id": kids_round.id,
-            "date": "2027-06-02",
+            "date": "2027-06-10",
         },
         headers=headers,
     )
     assert vaccinated.status_code == 201, vaccinated.text
 
-    clock.day = date(2027, 6, 3)
+    clock.day = date(2027, 6, 12)
     marked = await pen_review(
         client, headers, task_id=june.id, bucket="MALE_KIDS", component="Deworming", on=clock.day
     )
     assert [json_int(animal) for animal in json_objects_ids(marked)] == [kid]
-    assert gaps_of(marked) == {kid: ("2027-06-02", "VACCINE", "PPR")}
-    clock.day = date(2027, 6, 9)
+    assert gaps_of(marked) == {kid: ("2027-06-10", "VACCINE", "PPR")}
+    clock.day = date(2027, 6, 17)
     later = await pen_review(
         client, headers, task_id=june.id, bucket="MALE_KIDS", component="Deworming", on=clock.day
     )

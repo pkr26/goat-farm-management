@@ -418,6 +418,9 @@ class DeferralReason(str, enum.Enum):
     EARLY_PREGNANCY = "EARLY_PREGNANCY"
     FMD_CLOSTRIDIAL_SPACING = "FMD_CLOSTRIDIAL_SPACING"
     FITNESS = "FITNESS"
+    # dated-repeats-and-young-stock-guards (register Q6, Q17): a kid's owed
+    # second PPR or Goat Pox dose waits out June to September.
+    JUVENILE_SECOND_DOSE_SEASON = "JUVENILE_SECOND_DOSE_SEASON"
 
 
 # The signs a crew's 'Not fit today' mark records (register Q17 decision 6:

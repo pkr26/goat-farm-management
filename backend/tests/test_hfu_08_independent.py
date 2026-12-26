@@ -795,15 +795,24 @@ async def test_a_herd_round_lists_a_kid_whose_only_asking_kids_round_is_stale(
         (await make_kid(client, headers, "CURRENT-4M", sex="F", born=D(2026, 4, 1)))["id"]
     )
     # Both kids had their ET course, so only the 4-month vaccines are owed.
+    # dated-repeats-and-young-stock-guards re-baseline: the ET booster carries
+    # the vet's yearly date, so no farm-protocol ET repeat lists them (and
+    # holds their FMD) in these months.
     for kid_id, born in ((stale, D(2025, 11, 1)), (current, D(2026, 4, 1))):
         await seed_dose(farm_id, kid_id, ET, born + timedelta(days=61))
-        await seed_dose(farm_id, kid_id, ET, born + timedelta(days=90))
+        await seed_dose(
+            farm_id, kid_id, ET, born + timedelta(days=90), next_due=born + timedelta(days=455)
+        )
     four = ["FMD", "PPR", "Goat Pox"]
     march = D(2026, 3, 1)
     await sweep(monkeypatch, farm_id, march)
     assert stale in await month_round_targets(farm_id, FIRST_DOSE_KEY, four, march)
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # the June and August 4-month rounds come on the 10th.
     for month in range(4, 9):
         await sweep(monkeypatch, farm_id, D(2026, month, 1))
+        if month in (6, 8):
+            await sweep(monkeypatch, farm_id, D(2026, month, 10))
     assert current in await month_round_targets(farm_id, FIRST_DOSE_KEY, four, D(2026, 8, 1))
     september = D(2026, 9, 1)
     await sweep(monkeypatch, farm_id, september)
@@ -1448,6 +1457,10 @@ async def test_a_text_only_fmd_early_course_counts_in_the_kids_rounds_as_on_its_
     assert rows[text_only]["next_due"] == booster_on
     assert rows[undated]["latest_dose_id"] is None
     assert rows[undated]["below_min_age_dose"] is True
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # October is a worm-check month, so its FMD booster round comes on the
+    # 10th (the window is still counted from the 1st).
+    pin_business_day(monkeypatch, D(2026, 10, 10))
     await run_ensure(farm_id)
     # The sweep runs every few minutes: a second pass, which loads the early
     # courses again, declares nothing twice (month_round_targets asserts one

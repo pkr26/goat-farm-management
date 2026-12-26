@@ -82,6 +82,7 @@ from app.services import bakrid_guard as _bakrid_guard  # noqa: E402
 from app.services import cadence as _cadence  # noqa: E402
 from app.services import health_rounds as _health_rounds  # noqa: E402
 from app.services import medicines as _medicines  # noqa: E402
+from app.services import young_stock as _young_stock  # noqa: E402
 from app.simulation import market as _market  # noqa: E402
 
 OWNER_PW = "ownerpass123"
@@ -183,8 +184,9 @@ def _medicine_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPat
 def _deferral_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
     """herd-round-deferrals-and-spacing: the one deferral rule's Bakrid lot
     (the facts loader's Qurbani lots, read through health_rounds'
-    vaccine_hold_bakrid and festival_hold_bakrid) and the cadence's catch-up
-    day see no Bakrid unless the test placed one, as the medicine path's do
+    vaccine_hold_bakrid and festival_hold_bakrid), the cadence's catch-up
+    day and the kids' rounds' pull-forward and festival-hold lot (young_stock)
+    see no Bakrid unless the test placed one, as the medicine path's do
     (above): a vaccine test passes on any real date. A test that patches the
     calendar gets the guard's own answer, read at call time. The pure rule
     (services/vaccine_deferrals) is untouched: its tests build the lots by
@@ -205,6 +207,14 @@ def _deferral_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPat
         _health_rounds, "festival_hold_bakrid", placed(_bakrid_guard.festival_hold_bakrid)
     )
     monkeypatch.setattr(_cadence, "guarded_bakrid", placed(_bakrid_guard.guarded_bakrid))
+    # dated-repeats-and-young-stock-guards: the kids' rounds' Bakrid reads (the
+    # ET pull-forward and the second dose's festival-hold lot) likewise.
+    monkeypatch.setattr(
+        _young_stock, "vaccine_hold_bakrid", placed(_bakrid_guard.vaccine_hold_bakrid)
+    )
+    monkeypatch.setattr(
+        _young_stock, "festival_hold_bakrid", placed(_bakrid_guard.festival_hold_bakrid)
+    )
 
 
 @pytest.fixture(autouse=True)

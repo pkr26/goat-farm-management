@@ -372,7 +372,7 @@ describe("the young-stock note (hfu-04)", () => {
         + "Haemorrhagic Septicaemia (HS) waits for next year's round unless the vet adds it. "
         + "Do not vaccinate them in this round.",
     );
-    expect(note.textContent).not.toContain("the kids' and booster rounds vaccinate them");
+    expect(note.textContent).not.toContain("the booster and repeat rounds vaccinate them");
   });
 
   it("says the same in Telugu with the Telugu vaccine names", async () => {
@@ -394,13 +394,19 @@ describe("the young-stock note (hfu-04)", () => {
     renderPanel({ ...herdRound, required_components: ["FMD"], young_stock_animals: 2 });
     const note = await screen.findByTestId("round-young-stock-note");
     expect(note).toHaveAttribute("data-note", "course");
-    expect(note).toHaveTextContent("2 animals are not on this round's list because the kids' and booster rounds vaccinate them");
+    // dated-repeats-and-young-stock-guards repair 1: the booster rounds are
+    // named as their duty title names them (the booster and repeat rounds).
+    expect(note).toHaveTextContent(
+      "2 animals are not on this round's list because the kids' rounds and the booster and repeat rounds vaccinate them",
+    );
   });
 
   it("reads in the singular for one animal, in both notes and both languages", async () => {
     const { unmount } = renderPanel({ ...herdRound, required_components: ["FMD"], young_stock_animals: 1 });
     const note = await screen.findByTestId("round-young-stock-note");
-    expect(note).toHaveTextContent("1 animal is not on this round's list because the kids' and booster rounds vaccinate it");
+    expect(note).toHaveTextContent(
+      "1 animal is not on this round's list because the kids' rounds and the booster and repeat rounds vaccinate it",
+    );
     expect(note.textContent).not.toContain("1 animals");
     unmount();
     const gap = renderPanel({ ...etHs, young_stock_animals: 1 });

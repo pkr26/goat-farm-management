@@ -328,6 +328,22 @@ the same transaction. Rolling back logs the marks (and how many were voided), th
 reason, the given-anyway records and the exclusions by kind, then drops the triggers, the
 tables and the two columns.
 
+## Dated repeats: template timing notes and the second-dose season (`b9d1f3a5c7e2`)
+
+dated-repeats-and-young-stock-guards (the owner's research register of 18 December 2026:
+KNOWN-GAP, Q6, Q17, CAL-ET-HS). The Enterotoxaemia (ET), PPR and Goat Pox timing notes change
+only where a row still holds health-07's seeded note (a note the owner edited stays): ET names
+the farm protocol's dated repeats (meat males 3 months after the course, then every 4; young
+females in the kid and foundation pens every 4) and an unprotected kid's dose at 2 months, PPR
+and Goat Pox the second dose at 7 months after a first dose under 6 months, never June to
+September. The deferral reason CHECKs (`vaccine_deferrals.reason`, `health_events.deferral_reasons`)
+widen to JUVENILE_SECOND_DOSE_SEASON, the one deferral rule's row that keeps a kid's owed second
+PPR or Goat Pox dose out of June to September; each is swapped NOT VALID and validated in the
+run's transaction. No round or record is rewritten. Rolling back logs and deletes the deferral
+rows of the new reason (the append-only trigger is set aside for that one DELETE), drops the
+reason from every record's given-anyway reasons (the doses stay), restores the narrower CHECKs
+and the earlier notes (only where the new note stands).
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

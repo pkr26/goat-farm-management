@@ -223,10 +223,15 @@ def test_the_quiet_period_runs_from_ekd_minus_13(kind: ListKind, programme: str 
         found = deferral_for(facts, programme, day, kind)
         assert found is not None and found.reason == R.QUIET_PERIOD
         assert found.give_from == d(2027, 3, 24) and found.estimated
-    # Past her date with no kidding recorded: quiet to service + 213.
+    # Past her date with no kidding recorded: quiet through EKD + 18 and owed
+    # from EKD + 19 (dated-repeats-and-young-stock-guards re-baseline, plan
+    # REQ-10 and R27: it was quiet to service + 213, owed on 12 May 2027).
     late = deferral_for(facts, programme, d(2027, 3, 20), kind)
     assert late is not None and late.reason == R.QUIET_PERIOD
-    assert late.give_from == d(2027, 5, 12) and late.estimated
+    assert late.give_from == d(2027, 3, 29) and late.estimated
+    last = deferral_for(facts, programme, d(2027, 3, 28), kind)
+    assert last is not None and last.reason == R.QUIET_PERIOD
+    assert reason(facts, programme, d(2027, 3, 29), kind) != R.QUIET_PERIOD
 
 
 def test_ekd_minus_14_is_a_dosing_day() -> None:
@@ -252,15 +257,40 @@ def test_a_pending_service_is_quiet_from_service_plus_137() -> None:
     assert reason(facts, ET, start + timedelta(days=137)) == R.QUIET_PERIOD
 
 
-def test_an_open_pregnancy_is_quiet_until_service_plus_213() -> None:
+def test_an_open_pregnancy_is_quiet_until_ekd_plus_18() -> None:
     """T-RULE-QUIET-BOUND (approved matrix).
+
+    dated-repeats-and-young-stock-guards re-baseline (plan REQ-10, design G;
+    owner research follow-up R27): an open service with no kidding or loss
+    recorded was quiet to service + 213 (breeding-05's 200-day recording cap
+    plus 13), about 45 days past any planned kidding. It is now quiet through
+    EKD + 18 (her latest planned kidding, EKD + 5 from GOAT_PROFILE's
+    145-155-day window, plus 13) and owed from EKD + 19. Her live vaccines
+    keep the possible-pregnancy rule to service + 213, and a doe still in the
+    kidding pen stays quiet there.
 
     matrix: HRDS-T-RULE-QUIET-BOUND
     """
     start = d(2026, 6, 1)
+    ekd = start + timedelta(days=150)
     facts = doe(services=(served(start),))
-    assert reason(facts, ET, start + timedelta(days=213)) == R.QUIET_PERIOD
-    assert reason(facts, ET, start + timedelta(days=214)) is None
+    assert reason(facts, ET, ekd + timedelta(days=18)) == R.QUIET_PERIOD
+    assert give(facts, ET, ekd + timedelta(days=1)) == ekd + timedelta(days=19)
+    assert give(facts, ET, ekd) == ekd + timedelta(days=14)
+    assert reason(facts, ET, ekd + timedelta(days=19)) is None
+    assert reason(facts, FMD, ekd + timedelta(days=19)) is None
+    # Goat pox (a live vaccine) still waits while she may be in kid.
+    assert reason(facts, GOAT_POX, ekd + timedelta(days=19)) == (R.LIVE_VACCINE_POSSIBLE_PREGNANCY)
+    assert reason(facts, GOAT_POX, start + timedelta(days=214)) is None
+    # Overdue and still in the kidding pen, not kidded there: quiet.
+    in_pen = doe(
+        services=(served(start),),
+        current_bucket=Bucket.DELIVERY.value,
+        bucket_moves=(BucketMoveFact(ekd - timedelta(days=10), "PREGNANCY_LATE", "DELIVERY"),),
+    )
+    found = deferral_for(in_pen, ET, ekd + timedelta(days=30), ListKind.HERD)
+    assert found is not None and found.reason == R.QUIET_PERIOD
+    assert dict(found.detail).get("variant") == "kidding_pen"
     estimated = doe(services=(served(start, estimated=True),))
     found = deferral_for(estimated, ET, start + timedelta(days=137), ListKind.HERD)
     assert found is not None and found.reason == R.QUIET_PERIOD and found.estimated
@@ -792,10 +822,21 @@ def test_each_rules_vaccines_and_lists() -> None:
         R.LIVE_VACCINE_POSSIBLE_PREGNANCY: (not_triggered, [GOAT_POX, ANTHRAX, None], [PPR, FMD]),
         R.PPR_PREGNANCY_DAY_UNKNOWN: (HERD_TYPE_LISTS, [PPR, None], [FMD, GOAT_POX]),
         R.EARLY_PREGNANCY: (HERD_TYPE_LISTS, [FMD, PPR, ET, None], []),
+        # dated-repeats-and-young-stock-guards repair 1 (R37): the spacing
+        # also judges a Bakrid sale male's clostridial dose in the week before
+        # his 60 days without FMD (FMD first).
         R.FMD_CLOSTRIDIAL_SPACING: (
             ALL_LISTS - {ListKind.DUTY, ListKind.TRIGGERED},
-            [FMD, None],
-            [ET, TT, PRE_KIDDING, BQ, PPR],
+            [FMD, None, ET, PRE_KIDDING, TT, BQ],
+            [PPR, GOAT_POX, ANTHRAX],
+        ),
+        # dated-repeats-and-young-stock-guards (register Q6, Q17; repair 1,
+        # R39): a juvenile-primed goat's second PPR, Goat Pox or unnamed dose
+        # waits out June to September on every herd-type list.
+        R.JUVENILE_SECOND_DOSE_SEASON: (
+            HERD_TYPE_LISTS,
+            [PPR, GOAT_POX, None],
+            [FMD, ET],
         ),
     }
     assert set(expected) == set(by_reason)

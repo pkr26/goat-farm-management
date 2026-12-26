@@ -5,6 +5,9 @@
  * from the catalog in both languages.
  */
 
+// dated-repeats-and-young-stock-guards re-baseline: the booster round is the
+// 'Booster and repeat round' (register KNOWN-GAP: it also lists dated repeats).
+
 import { describe, expect, it } from "vitest";
 
 import { programmeLabel, resolveTaskTitle } from "./task-title";
@@ -28,14 +31,14 @@ describe("young-stock round titles", () => {
     expect(
       resolveTaskTitle(
         {
-          title: "Booster round (January 2026): Enterotoxaemia (ET) — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+          title: "Booster and repeat round (January 2026): Enterotoxaemia (ET) — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)",
           title_key: "young_stock_booster_round",
           title_args: { components: ["Enterotoxaemia (ET)"], month: "January", year: 2026 },
         },
         "en",
       ),
     ).toBe(
-      "Booster round (January 2026): Enterotoxaemia (ET) — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+      "Booster and repeat round (January 2026): Enterotoxaemia (ET) — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)",
     );
   });
 

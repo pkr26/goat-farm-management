@@ -4,6 +4,9 @@
  * language, with every programme name localized in Telugu.
  */
 
+// dated-repeats-and-young-stock-guards re-baseline: the booster round is the
+// 'Booster and repeat round' (register KNOWN-GAP: it also lists dated repeats).
+
 import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -101,7 +104,7 @@ const ROUNDS: TaskOut[] = [
   makeTask({
     id: 32,
     title:
-      "Booster round (December 2026): Enterotoxaemia (ET) — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+      "Booster and repeat round (December 2026): Enterotoxaemia (ET) — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)",
     category: "VACCINE",
     auto_generated: true,
     title_key: "young_stock_booster_round",
@@ -167,7 +170,7 @@ describe("TasksPage — young-stock rounds and litter checks (independent)", () 
       );
       expect(
         screen.getAllByText(
-          "బూస్టర్ టీకా రౌండ్ (డిసెంబర్ 2026): చిటుకు రోగం (ET) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
+          "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్ (డిసెంబర్ 2026): చిటుకు రోగం (ET) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు లేదా తేదీ ప్రకారం మళ్లీ వేసే డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
         ).length,
       ).toBeGreaterThan(0);
       expect(screen.getAllByText(/NZB-7 పిల్లలకు 4 వారాలు/).length).toBeGreaterThan(0);

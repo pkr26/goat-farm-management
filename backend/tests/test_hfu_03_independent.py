@@ -192,9 +192,20 @@ async def primed_4_month_doses(farm_id: int, animal_id: int, on: date) -> None:
 
 async def et_course(farm_id: int, animal_id: int, four_months: date) -> None:
     """A complete ET course, at 2 months and 28 days later (both before the
-    4-month doses of ``four_months``)."""
+    4-month doses of ``four_months``).
+
+    dated-repeats-and-young-stock-guards re-baseline: the booster carries the
+    vet's yearly date, so no farm-protocol ET repeat (a young female's 4
+    months on: register KNOWN-GAP) lists her ET in an FMD round's month, and
+    holds that FMD to the next month (Q6), while only FMD is under test."""
     await seed_dose(farm_id, animal_id, ET, four_months - timedelta(days=60))
-    await seed_dose(farm_id, animal_id, ET, four_months - timedelta(days=32))
+    await seed_dose(
+        farm_id,
+        animal_id,
+        ET,
+        four_months - timedelta(days=32),
+        next_due=four_months - timedelta(days=32) + timedelta(days=365),
+    )
 
 
 async def api_dose(
@@ -447,7 +458,12 @@ async def test_et_follows_its_own_date_and_ppr_and_goat_pox_get_no_booster_round
     assert await booster_rounds_of(farm_id, GOAT_POX) == []
 
     assert await booster_rounds_of(farm_id, "PPR") == []
-    assert await asking_rounds(animal, "PPR") == []
+    # dated-repeats-and-young-stock-guards re-baseline (register Q17): PPR and
+    # Goat Pox were given at 5 months, under 6, so January's kids' round of
+    # the second dose (7 months) asks both; still never a booster round.
+    (second,) = await young_stock_rounds(farm_id, "young_stock_second_dose_round")
+    assert await asking_rounds(animal, "PPR") == [second.id]
+    assert await asking_rounds(animal, GOAT_POX) == [second.id]
 
 
 async def test_a_kids_round_and_a_booster_round_each_ask_only_their_own_dose(
@@ -505,7 +521,13 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     * BOOSTED: a dose with the vet's 26 Oct and the booster that day: no
       booster round.
     * PRIMED-REPEAT: two doses, the second with the vet's 3 Dec: no booster
-      round (hfu-01's known gap, unchanged)."""
+      round (hfu-01's known gap, unchanged).
+
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP):
+    the gap is closed. A boosted FMD course's vet-dated repeat joins the
+    booster-and-repeat round of its month (the vet's 3 Dec is by the 8th),
+    so December's round lists PRIMED-REPEAT too and still asks it in
+    January."""
     headers, farm_id = await new_farm(client)
     early_only = await kid(client, headers, "EARLY-ONLY", born=date(2025, 8, 1))
     await seed_dose(farm_id, early_only, "FMD", date(2025, 10, 25), next_due=date(2025, 11, 20))
@@ -530,7 +552,9 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     for day in (date(2025, 11, 1), date(2025, 12, 1)):
         await sweep(monkeypatch, farm_id, day)
     assert await listed_by_booster_round(farm_id, "FMD", "November", 2025) == []
-    assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == [early_only]
+    assert await listed_by_booster_round(farm_id, "FMD", "December", 2025) == sorted(
+        [early_only, primed]
+    )
     (kids_round,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
@@ -544,8 +568,8 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
 
     await sweep(monkeypatch, farm_id, date(2026, 1, 1))
     assert await listed_by_booster_round(farm_id, "FMD", "January", 2026) == [then_valid]
-    for animal in (boosted, primed):
-        assert await asking_rounds(animal, "FMD") == []
+    assert await asking_rounds(boosted, "FMD") == []
+    assert await asking_rounds(primed, "FMD") == [december.id]
 
 
 # ---------------------------------------------------------------------------

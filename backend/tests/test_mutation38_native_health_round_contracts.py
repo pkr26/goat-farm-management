@@ -670,7 +670,14 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
     (COURSE-RECENT, 20 days old) keeps its credit while its date is more than
     28 days ahead. A date already due is asked, and an earlier dose without
     a vet date never stands in for the vet-ordered one. Pinned to
-    MID_CYCLE."""
+    MID_CYCLE.
+
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP):
+    a boosted FMD or ET course's vet date now has a duty that asks for it on
+    its date (the booster-and-repeat round of its month), so the round
+    credits it while the date is more than 28 days after the round
+    (dated_repeat_credited's asked_on_date), whatever the reach floor:
+    COURSE-BETWEEN, a day short of the floor, is credited too."""
     day = pin_mid_cycle(monkeypatch)
     threshold = reach_threshold(template, day, SEEDED[template].repeat_months)
     assert threshold is not None
@@ -733,7 +740,7 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         day - timedelta(days=40),
         vet_next_due=floor,
     )
-    await _record_dose(
+    credited_between = await _record_dose(
         client,
         headers,
         course_between["id"],
@@ -768,6 +775,7 @@ async def test_native_booster_programme_follows_a_vet_set_next_due_on_the_latest
         [
             (lone_later["id"], template, credited_lone),
             (course_ahead["id"], template, credited_course),
+            (course_between["id"], template, credited_between),
             (course_recent["id"], template, credited_recent),
         ]
     )
@@ -913,7 +921,12 @@ async def test_native_explicit_addition_follows_a_vet_set_next_due(
     asked for both, since no duty asks on that date yet; a dose 20 days old
     whose own repeat reaches keeps its credit while its date is more than
     28 days ahead. (hfu-08 re-baseline, register Q1, verification round 1;
-    pinned to MID_CYCLE.)"""
+    pinned to MID_CYCLE.)
+
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP):
+    the booster-and-repeat round of its month now asks a boosted course's
+    vet date on that date, so BETWEEN's date, more than 28 days after the
+    round, is credited like AHEAD's: asked only for HS."""
     day = pin_mid_cycle(monkeypatch)
     et = "Enterotoxaemia (ET)"
     threshold = reach_threshold(et, day, SEEDED[et].repeat_months)
@@ -944,7 +957,7 @@ async def test_native_explicit_addition_follows_a_vet_set_next_due(
         day - timedelta(days=40),
         vet_next_due=floor,
     )
-    await _record_dose(
+    credited_between = await _record_dose(
         client,
         headers,
         between["id"],
@@ -970,13 +983,17 @@ async def test_native_explicit_addition_follows_a_vet_set_next_due(
     )
     assert added.status_code == 200, added.text
     body = added.json()
-    # The herd member and DUE and BETWEEN owe ET and HS, AHEAD and RECENT HS.
-    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (5, 0, 8)
+    # The herd member and DUE owe ET and HS, AHEAD, BETWEEN and RECENT HS.
+    assert (body["total_targets"], body["covered_targets"], body["remaining_units"]) == (5, 0, 7)
     rows = {target["animal_id"]: target for target in body["targets"]}
     assert rows[due["id"]]["earlier_dose_components"] == []
-    assert rows[between["id"]]["earlier_dose_components"] == []
+    assert rows[between["id"]]["earlier_dose_components"] == [et]
     assert rows[ahead["id"]]["earlier_dose_components"] == [et]
     assert rows[recent["id"]]["earlier_dose_components"] == [et]
     assert await _coverage_rows(task_id) == sorted(
-        [(ahead["id"], et, credited), (recent["id"], et, credited_recent)]
+        [
+            (ahead["id"], et, credited),
+            (between["id"], et, credited_between),
+            (recent["id"], et, credited_recent),
+        ]
     )

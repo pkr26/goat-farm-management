@@ -6,12 +6,16 @@
  */
 import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
+import type { ClostridialDoseAfterOut } from './clostridialDoseAfterOut';
 import type { DiseaseHoldOut } from './diseaseHoldOut';
 import type { DrenchVaccineGapOut } from './drenchVaccineGapOut';
 import type { EtDoseOut } from './etDoseOut';
+import type { FmdDoseNearOut } from './fmdDoseNearOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
 import type { HealthBulkTargetPreviewOutScope } from './healthBulkTargetPreviewOutScope';
+import type { LiveDoseNearOut } from './liveDoseNearOut';
 import type { PregnancyNoteOut } from './pregnancyNoteOut';
+import type { ProtocolNextDueOut } from './protocolNextDueOut';
 import type { RecentDoseOut } from './recentDoseOut';
 import type { RoundAskOut } from './roundAskOut';
 import type { SameDayOtherProductOut } from './sameDayOtherProductOut';
@@ -37,6 +41,10 @@ export interface HealthBulkTargetPreviewOut {
   same_day_other_products?: SameDayOtherProductOut[];
   pregnancy_notes?: PregnancyNoteOut[];
   recent_et_doses?: EtDoseOut[];
+  protocol_next_dues?: ProtocolNextDueOut[];
+  fmd_doses_near?: FmdDoseNearOut[];
+  clostridial_doses_after?: ClostridialDoseAfterOut[];
+  live_doses_near?: LiveDoseNearOut[];
   drench_vaccine_gaps?: DrenchVaccineGapOut[];
   deferred?: VaccineDeferralOut[];
   open_disease_holds?: DiseaseHoldOut[];

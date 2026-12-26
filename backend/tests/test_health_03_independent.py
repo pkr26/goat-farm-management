@@ -259,8 +259,15 @@ async def test_booster_window_edges_and_lone_valid_dose_rule(
         for name in ("PPR", "Goat Pox"):
             await seed_dose(farm_id, json_int(kid["id"]), name, date(2025, 11, 3))
         # ET first dose at 2 months, boosted: keeps them out of ET rounds.
+        # dated-repeats-and-young-stock-guards re-baseline: the booster
+        # carries the vet's yearly date, so no farm-protocol ET repeat (a
+        # finisher's 1 Dec, a grower's 1 Jan) is asked in these months: an ET
+        # step that month would hold the kids' FMD to the next month
+        # (register Q6).
         await seed_dose(farm_id, json_int(kid["id"]), ET, date(2025, 9, 1))
-        await seed_dose(farm_id, json_int(kid["id"]), ET, date(2025, 9, 29))
+        await seed_dose(
+            farm_id, json_int(kid["id"]), ET, date(2025, 9, 29), next_due=date(2026, 9, 29)
+        )
     await seed_dose(farm_id, json_int(edge_in["id"]), "FMD", date(2025, 12, 11))
     await seed_dose(farm_id, json_int(edge_out["id"]), "FMD", date(2025, 12, 12))
     await seed_dose(farm_id, json_int(early["id"]), "FMD", date(2025, 8, 12))
@@ -275,7 +282,10 @@ async def test_booster_window_edges_and_lone_valid_dose_rule(
     assert await round_target_ids(january.id) == sorted([edge_in["id"], early["id"]])
     assert await round_counts_for(january.id) == (2, 0, 0, 2)
 
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # February is a worm-check month, so the FMD booster round comes on the
+    # 10th.
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     february = await booster_round(farm_id, "FMD", "February")
     assert february is not None
@@ -485,28 +495,37 @@ async def test_course_recorded_through_the_api_feeds_the_boosters_and_et(
         assert (await task_by_id(task.id)).status == "DONE"
     first_doses = sorted([december.id, et_round.id])
 
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6: 'a kid
+    # listed for an ET step in a month gets its FMD the next month'): on the
+    # kids' lists the spacing holds the FMD to January's kids' round, so the
+    # 15 Dec session owes nothing.
+    assert {row.give_from for row in rows.values()} == {date(2026, 1, 1)}
     freeze_business_date(monkeypatch, date(2025, 12, 15))
     await run_ensure(farm_id)
-    assert owed_listing(await owed_rounds(farm_id), date(2025, 12, 15)) == {("FMD",): kids}
-    (owed_fmd,) = await owed_rounds(farm_id)
-    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
-        recorded = await record_round_component(
-            client, headers, owed_fmd.id, bucket=bucket, component="FMD", on=date(2025, 12, 16)
-        )
-        assert recorded.status_code == 201, (bucket, recorded.text)
-    assert (await task_by_id(owed_fmd.id)).status == "DONE"
+    assert owed_listing(await owed_rounds(farm_id), date(2025, 12, 15)) == {}
 
     freeze_business_date(monkeypatch, date(2025, 12, 20))
     await run_ensure(farm_id)
     assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
     assert await young_stock_rounds(farm_id, BOOSTER) == []
 
-    # January asks the ET booster (28 days after 2 Dec); the FMD booster (28
-    # days after 16 Dec, 13 Jan) is February's.
+    # January asks the ET booster (28 days after 2 Dec) and, by January's
+    # 4-month round, the FMD. The ET booster is on January's ET list too, so
+    # the FMD waits again, now 7 days (the month-later spacing applies once
+    # per due dose): owed from 8 January, at the 15 January session.
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
-    assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
+    january_first = [
+        task
+        for task in await young_stock_rounds(farm_id, FIRST_DOSE)
+        if task.title_args.get("month") == "January"
+    ]
+    assert [components_of(task) for task in january_first] == [["FMD", "PPR", "Goat Pox"]]
+    assert await round_target_ids(january_first[0].id) == kids
+    january_rows = await deferral_rows(january_first[0].id)
+    assert set(january_rows) == {(kid_id, "FMD") for kid_id in kids}
+    assert {row.give_from for row in january_rows.values()} == {date(2026, 1, 8)}
     boosters = {components_of(task)[0]: task for task in await young_stock_rounds(farm_id, BOOSTER)}
     assert set(boosters) == {ET}
     assert await round_target_ids(boosters[ET].id) == kids
@@ -517,30 +536,61 @@ async def test_course_recorded_through_the_api_feeds_the_boosters_and_et(
         assert recorded.status_code == 201, recorded.text
     assert (await task_by_id(boosters[ET].id)).status == "DONE"
 
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    freeze_business_date(monkeypatch, date(2026, 1, 15))
     await run_ensure(farm_id)
-    february = [
+    assert owed_listing(await owed_rounds(farm_id), date(2026, 1, 15)) == {("FMD",): kids}
+    (owed_fmd,) = await owed_rounds(farm_id)
+    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
+        recorded = await record_round_component(
+            client, headers, owed_fmd.id, bucket=bucket, component="FMD", on=date(2026, 1, 16)
+        )
+        assert recorded.status_code == 201, (bucket, recorded.text)
+    assert (await task_by_id(owed_fmd.id)).status == "DONE"
+
+    # The FMD booster (28 days after 16 Jan, 13 Feb) falls after February's
+    # window (its 8th), so March's: the herd's 1 March FMD round asks it
+    # (the kids' booster round leaves them to it while April's would take
+    # them). February, a worm-check month, gives its FMD steps from the 10th.
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
+    await run_ensure(farm_id)
+    assert [
         task
         for task in await young_stock_rounds(farm_id, BOOSTER)
         if task.title_args.get("month") == "February"
-    ]
-    assert [components_of(task) for task in february] == [["FMD"]]
-    assert await round_target_ids(february[0].id) == kids
-    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
-        recorded = await record_round_component(
-            client, headers, february[0].id, bucket=bucket, component="FMD", on=date(2026, 2, 2)
-        )
-        assert recorded.status_code == 201, recorded.text
-
+    ] == []
     freeze_business_date(monkeypatch, date(2026, 3, 1))
     await run_ensure(farm_id)
-    # Fully boosted FMD and ET: no third dose asked by the course.
     assert [
         task
         for task in await young_stock_rounds(farm_id, BOOSTER)
         if task.title_args.get("month") == "March"
     ] == []
-    assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
+    (march,) = [
+        task
+        for task in await herd_rounds(farm_id, "fmd_vaccination_round")
+        if task.title_args.get("month") == "March"
+    ]
+    assert set(kids) <= set(await round_target_ids(march.id))
+    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
+        recorded = await record_round_component(
+            client, headers, march.id, bucket=bucket, component="FMD", on=date(2026, 3, 2)
+        )
+        assert recorded.status_code == 201, recorded.text
+    # Fully boosted FMD and ET, never PPR or Goat Pox again: the course's
+    # next ask is the farm protocol's dated ET repeat (the buck's 1 April,
+    # 3 months after his 2 January dose; the doe's 1 May, 4 months).
+    assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == sorted(
+        [*first_doses, january_first[0].id]
+    )
+    freeze_business_date(monkeypatch, date(2026, 4, 1))
+    await run_ensure(farm_id)
+    april = [
+        task
+        for task in await young_stock_rounds(farm_id, BOOSTER)
+        if task.title_args.get("month") == "April"
+    ]
+    assert [components_of(task) for task in april] == [[ET]]
+    assert await round_target_ids(april[0].id) == [buck["id"]]
 
 
 async def test_young_stock_round_refuses_foreign_templates_and_mismatched_targets(
@@ -898,30 +948,44 @@ async def record_what_the_board_asks(
     a goat the one deferral rule defers that day (FMD within 7 days of an ET
     dose or ask, register CAL-FMD), so the worker does not dose her from
     that list: her dose is owed and asked at a later 1st or 15th session.
+
+    dated-repeats-and-young-stock-guards re-baseline: the review is read on
+    the day the worker doses (event_date), as the health form sends it: a
+    kid given an ET dose since the round was declared is left out of its
+    FMD that day (register Q6: FMD next month after an ET step), as the
+    round panel shows her after the next sweep.
     """
     for component in BOARD_VACCINES:
         asking = await rounds_asking(farm_id, animal_id, component, pending_only=True)
-        if not asking:
-            continue
-        reviewed = await client.post(
-            "/api/health/events/preview",
-            json={
-                "scope": "bucket",
-                "bucket": bucket,
-                "task_id": asking[0].id,
-                "round_component": component,
-                "allow_partial": True,
-            },
-            headers=headers,
-        )
-        if reviewed.status_code == 200 and animal_id not in reviewed.json()["target_animal_ids"]:
-            continue
-        recorded = await record_round_component(
-            client, headers, asking[0].id, bucket=bucket, component=component, on=on
-        )
-        assert recorded.status_code == 201, (on, component, asking[0].title, recorded.text)
-        still = await rounds_asking(farm_id, animal_id, component, pending_only=True)
-        assert still == [], (on, component, [task.title for task in still])
+        # dated-repeats-and-young-stock-guards re-baseline: the worker opens
+        # each round listing the goat in turn and doses her from the first
+        # whose review lists her (an earlier round may have deferred her
+        # dose, which a later round asks: the booster after a spacing hold).
+        for task in asking:
+            reviewed = await client.post(
+                "/api/health/events/preview",
+                json={
+                    "scope": "bucket",
+                    "bucket": bucket,
+                    "task_id": task.id,
+                    "round_component": component,
+                    "allow_partial": True,
+                    "event_date": on.isoformat(),
+                },
+                headers=headers,
+            )
+            if (
+                reviewed.status_code == 200
+                and animal_id not in reviewed.json()["target_animal_ids"]
+            ):
+                continue
+            recorded = await record_round_component(
+                client, headers, task.id, bucket=bucket, component=component, on=on
+            )
+            assert recorded.status_code == 201, (on, component, task.title, recorded.text)
+            still = await rounds_asking(farm_id, animal_id, component, pending_only=True)
+            assert still == [], (on, component, [item.title for item in still])
+            break
 
 
 async def vaccine_dates(farm_id: int, animal_id: int) -> dict[str, list[date]]:
@@ -971,8 +1035,21 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
     * May: ET and HS (the ET + HS round: the October ET booster is older
       than the round's 6-month window).
 
-    So by 8 months, when males start to be sold, it has two ET doses, PPR
-    and its FMD course, and no vaccine is ever asked twice for the same dose."""
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP,
+    Q6, Q17):
+
+    * January: the farm protocol's first ET repeat for a meat male, 3 months
+      after the October booster (the booster and repeat round);
+    * March: the second PPR and Goat Pox (his first was given under 6
+      months; 7 months on 1 Feb, and February's FMD, PPR and Goat Pox steps
+      come from the 10th, after this farm's sweep on the 1st), given with
+      the herd round's FMD;
+    * May: ET once, for the protocol's 4-monthly repeat (1 May) and the
+      ET + HS round alike.
+
+    So by 8 months, when males start to be sold, it has its ET course and
+    the protocol's repeats, PPR and its FMD course, and no vaccine is ever
+    asked twice for the same dose."""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "JULY-KID", sex="M", born=date(2025, 7, 1))
@@ -990,10 +1067,10 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
             assert await round_target_ids(september.id) == [adult["id"]]
 
     assert await vaccine_dates(farm_id, kid_id) == {
-        ET: [date(2025, 9, 2), date(2025, 10, 2), date(2026, 5, 2)],
+        ET: [date(2025, 9, 2), date(2025, 10, 2), date(2026, 1, 2), date(2026, 5, 2)],
         "FMD": [date(2025, 11, 2), date(2025, 12, 2), date(2026, 3, 2)],
-        "PPR": [date(2025, 11, 2)],
-        "Goat Pox": [date(2025, 11, 2)],
+        "PPR": [date(2025, 11, 2), date(2026, 3, 2)],
+        "Goat Pox": [date(2025, 11, 2), date(2026, 3, 2)],
         HS: [date(2026, 5, 2)],
     }
 
@@ -1236,7 +1313,13 @@ async def test_r2_an_overdue_fmd_booster_round_does_not_keep_the_kid_out_of_sept
     # the kid's ET, so the one deferral rule holds his FMD booster until 7
     # days after it (register CAL-FMD): his only unit is deferred and the
     # May booster round closes (owing it at a session), never left asking.
-    assert (await task_by_id(may_booster.id)).status == "DONE"
+    # dated-repeats-and-young-stock-guards re-baseline: his ET course now
+    # carries the vet's yearly date (herd_round_deferrals_helpers.et_course),
+    # which the May ET + HS round credits (a vet date more than 28 days
+    # after its day), so no ET is asked in May, nothing holds his FMD
+    # booster and the May booster round stays open, asking it: the overdue
+    # round this test was written for.
+    assert (await task_by_id(may_booster.id)).status == "PENDING"
 
     (september,) = [
         task
@@ -1428,12 +1511,14 @@ async def _work_a_year_of_kids(
     kids: dict[str, tuple[int, str, date]] = {}
 
     # From July 2025: the April kid's 2-month ET (25 Jun, health-07) falls
-    # before the August sweeps.
-    sweep_days = [
+    # before the August sweeps. dated-repeats-and-young-stock-guards
+    # re-baseline (register Q6, H08-GAP): the sweep also runs on the 10th of
+    # the worm-check months, the day their FMD, PPR and Goat Pox steps come.
+    sweep_days = sorted(
         date(year, month, day)
         for year, month in [(2025, m) for m in range(7, 13)] + [(2026, m) for m in range(1, 9)]
-        for day in (1, 15)
-    ]
+        for day in ((1, 10, 15) if month in (2, 6, 8, 10) else (1, 15))
+    )
     for sweep_day in sweep_days:
         for tag, sex, born in YEAR_OF_KIDS:
             if tag not in kids and born <= sweep_day:
@@ -1461,7 +1546,7 @@ async def _work_a_year_of_kids(
     problems: list[str] = []
     # Sweeps every fortnight (twice each day) issue each round once.
     identities: dict[tuple[object, ...], int] = {}
-    for key in (FIRST_DOSE, BOOSTER):
+    for key in (FIRST_DOSE, BOOSTER, "young_stock_second_dose_round"):
         for task in await young_stock_rounds(farm_id, key):
             identity = (
                 key,
@@ -1488,9 +1573,15 @@ async def _work_a_year_of_kids(
             # the ET dose it is spaced from (FMD 7 days after ET, register
             # CAL-FMD) and then for the next 1st or 15th session that may
             # list it, which a board worked late reaches a session later:
-            # up to two sessions (31 days).
-            fmd_wait = 31 if programme == "FMD" else 0
-            if given[0] > milestone + timedelta(days=31 + lag_days + fmd_wait):
+            # up to two sessions (31 days). dated-repeats-and-young-stock-
+            # guards re-baseline (register Q6): a kid on an ET list in its
+            # FMD's month gets its FMD from next month's kids' round, up to
+            # a month and a give-from day (the 10th) later: 40 days; and in
+            # a worm-check month the FMD, PPR and Goat Pox steps come from
+            # the 10th (9 days).
+            fmd_wait = 40 if programme == "FMD" else 0
+            give_from = 9 if programme in ("FMD", "PPR", "Goat Pox") else 0
+            if given[0] > milestone + timedelta(days=31 + lag_days + fmd_wait + give_from):
                 problems.append(f"{tag} {programme}: first dose {given[0]} late for {milestone}")
             for index in range(1, len(given)):
                 gap = (given[index] - given[index - 1]).days
@@ -1498,7 +1589,7 @@ async def _work_a_year_of_kids(
                 # booster may wait for an ET dose (the May ET round, a kid's
                 # ET booster) and the next sessions that may list it, as the
                 # first dose may (fmd_wait).
-                if index < primary and not 18 <= gap <= 70 + fmd_wait:
+                if index < primary and not 18 <= gap <= 70 + fmd_wait + give_from:
                     problems.append(f"{tag} {programme}: booster gap {gap} days {given}")
                 # hfu-08 re-baseline (register Q1, the reach rule): a herd
                 # round credits a completed FMD or ET course only while its
@@ -1506,8 +1597,12 @@ async def _work_a_year_of_kids(
                 # next round may give one more dose, which puts the kid on
                 # the herd's cycle (never sooner than a booster is asked, 21
                 # days); and a PPR or Goat Pox dose given under 6 months is
-                # repeated from 7 months, three months or more later.
-                floor = 80 if programme in ("PPR", "Goat Pox") else 21
+                # repeated from 7 months. dated-repeats-and-young-stock-guards
+                # re-baseline (register Q6, Q17; R35): the kids' second-dose
+                # round repeats it at 7 months, never sooner than 28 days
+                # after the first; the farm protocol's dated ET repeats come
+                # months after the course.
+                floor = 28 if programme in ("PPR", "Goat Pox") else 21
                 if index >= primary and gap < floor:
                     problems.append(f"{tag} {programme}: extra dose {gap} days later {given}")
         # The May ET + HS round's gate is HS's 4 months since health-07.
@@ -1600,7 +1695,9 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
     )
     assert skipped.status_code == 200, skipped.text
 
-    freeze_business_date(monkeypatch, date(2025, 10, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # October is a worm-check month, so its 4-month round comes on the 10th.
+    freeze_business_date(monkeypatch, date(2025, 10, 10))
     await run_ensure(farm_id)
     october = [
         task
@@ -1684,7 +1781,9 @@ async def test_r4_herd_round_leaves_a_kid_to_the_course_only_while_next_months_r
     )
     assert skipped.status_code == 200, skipped.text
 
-    freeze_business_date(monkeypatch, date(2025, 10, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # October is a worm-check month, so its 4-month round comes on the 10th.
+    freeze_business_date(monkeypatch, date(2025, 10, 10))
     await run_ensure(farm_id)
     october = [
         task
@@ -1749,12 +1848,14 @@ async def _work_a_year_with_a_manager(
     kids: dict[str, tuple[int, str, date]] = {}
     excluded: set[int] = set()
     # From July 2025: the April kid's 2-month ET (25 Jun, health-07) falls
-    # before the August sweeps.
-    sweep_days = [
+    # before the August sweeps. dated-repeats-and-young-stock-guards
+    # re-baseline (register Q6, H08-GAP): the sweep also runs on the 10th of
+    # the worm-check months, the day their FMD, PPR and Goat Pox steps come.
+    sweep_days = sorted(
         date(year, month, day)
         for year, month in [(2025, m) for m in range(7, 13)] + [(2026, m) for m in range(1, 9)]
-        for day in (1, 15)
-    ]
+        for day in ((1, 10, 15) if month in (2, 6, 8, 10) else (1, 15))
+    )
     for sweep_day in sweep_days:
         for tag, sex, born in YEAR_OF_KIDS:
             if tag not in kids and born <= sweep_day:
@@ -1805,7 +1906,7 @@ async def _work_a_year_with_a_manager(
 
     problems: list[str] = []
     identities: dict[tuple[object, ...], int] = {}
-    for key in (FIRST_DOSE, BOOSTER):
+    for key in (FIRST_DOSE, BOOSTER, "young_stock_second_dose_round"):
         for task in await young_stock_rounds(farm_id, key):
             identity = (
                 key,
@@ -1834,16 +1935,22 @@ async def _work_a_year_with_a_manager(
                 continue
             if given[0] < milestone - timedelta(days=14):
                 problems.append(f"{tag} {programme}: first dose {given[0]} before {milestone}")
-            if given[0] > milestone + timedelta(days=64):
+            # dated-repeats-and-young-stock-guards re-baseline: the waits of
+            # _work_a_year_of_kids (FMD next month after an ET step, 40 days;
+            # the 10th in a worm-check month, 9).
+            fmd_wait = 40 if programme == "FMD" else 0
+            give_from = 9 if programme in ("FMD", "PPR", "Goat Pox") else 0
+            if given[0] > milestone + timedelta(days=64 + fmd_wait + give_from):
                 problems.append(f"{tag} {programme}: first dose {given[0]} late for {milestone}")
             for index in range(1, len(given)):
                 gap = (given[index] - given[index - 1]).days
-                if index < primary and not 18 <= gap <= 100:
+                if index < primary and not 18 <= gap <= 100 + fmd_wait + give_from:
                     problems.append(f"{tag} {programme}: booster gap {gap} days {given}")
                 # hfu-08 re-baseline: the floors of _work_a_year_of_kids (a
                 # herd round's reach-rule dose, a juvenile PPR or Goat Pox
-                # dose repeated from 7 months).
-                floor = 80 if programme in ("PPR", "Goat Pox") else 21
+                # dose repeated at 7 months by the kids' second-dose round,
+                # dated-repeats-and-young-stock-guards).
+                floor = 28 if programme in ("PPR", "Goat Pox") else 21
                 if index >= primary and gap < floor:
                     problems.append(f"{tag} {programme}: extra dose {gap} days later {given}")
     return problems

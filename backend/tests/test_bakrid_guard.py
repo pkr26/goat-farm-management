@@ -517,10 +517,14 @@ def test_the_signoff_page_states_the_module_and_marks_it_built() -> None:
         "Bakrid for the lot) and the owed round on the day after the holds end built by "
         "herd-round-deferrals-and-spacing."
     ) in answer, answer
-    for cluster in (
-        "dated-repeats-and-young-stock-guards",
-        "herd-vaccines-01-cadence",
-    ):
+    # dated-repeats-and-young-stock-guards re-baseline: it marks built the
+    # Qurbani lot's ET pulled forward and the second dose's Bakrid exemption.
+    assert (
+        "The Qurbani lot's ET pulled forward into the last kids' round before the 28 day hold, "
+        "and the kids' second dose for a male ready for market only while he is held for "
+        "Bakrid, built by dated-repeats-and-young-stock-guards."
+    ) in answer, answer
+    for cluster in ("herd-vaccines-01-cadence",):
         assert f"built by {cluster}" not in answer, cluster
     stated = {row[0]: (row[1], row[2]) for row in checked_rows("constants")}
     for name, value in (

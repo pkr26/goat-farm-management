@@ -82,7 +82,22 @@ const CHANGED_ELSEWHERE: readonly MessageKey[] = [
 // Only placeholders and punctuation: the Telugu may equal the English.
 const PLACEHOLDER_ONLY = new Set<MessageKey>(["health.deferral.line"]);
 
-const PREFIXED = KEYS.filter((key) => NEW_PREFIXES.some((prefix) => key.startsWith(prefix)));
+// dated-repeats-and-young-stock-guards re-baseline: the deferral strings it
+// added under these prefixes carry its own flags (review-packet.dated-repeats
+// .test.ts; its repair 1's two, review-packet.dated-repeats-repair1.test.ts),
+// not this cluster's.
+const DATED_REPEATS_KEYS: ReadonlySet<string> = new Set([
+  "health.vaxGuide.reason.secondDoseSeason",
+  "health.deferral.spacingMonthDose",
+  "health.deferral.spacingMonthListed",
+  "health.deferral.spacingMonthHold",
+  "health.deferral.secondDoseSeason",
+  "health.deferral.spacingFmdFirstDose",
+  "health.deferral.spacingFmdFirstDue",
+]);
+const PREFIXED = KEYS.filter(
+  (key) => NEW_PREFIXES.some((prefix) => key.startsWith(prefix)) && !DATED_REPEATS_KEYS.has(key),
+);
 const EXTRA_ROWS = [...PREFIXED, ...NEW_FORM_KEYS, ...NEW_SKIP_KEYS];
 const NEW_KEYS = [...EXTRA_ROWS, ...NEW_ROUND_KEYS, ...NEW_DUTY_KEYS, ...NEW_REFUSAL_KEYS];
 const ROWS = new Map(reviewSections().flatMap((section) => section.rows).map((row) => [row.key, row]));

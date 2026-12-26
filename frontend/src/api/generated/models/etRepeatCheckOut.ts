@@ -4,7 +4,11 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { ClostridialDoseAfterOut } from './clostridialDoseAfterOut';
 import type { EtDoseOut } from './etDoseOut';
+import type { FmdDoseNearOut } from './fmdDoseNearOut';
+import type { LiveDoseNearOut } from './liveDoseNearOut';
+import type { ProtocolNextDueOut } from './protocolNextDueOut';
 
 /**
  * health-fu-03: GET /api/health/events/et-repeat-check, for a one-animal
@@ -12,8 +16,23 @@ import type { EtDoseOut } from './etDoseOut';
  * ET dose the record route would refuse it for (ET_REPEAT), or an empty
  * list. The form then shows the mark and asks whether the vet ordered
  * another dose or it was already given.
+ *
+ * dated-repeats-and-young-stock-guards: ``protocol_next_due``, the farm
+ * protocol's date the record would store when no next-due date is typed
+ * (None: the record gets none, e.g. a lone first dose or an animal outside
+ * the protocol's groups). The form shows it as a hint.
+ *
+ * Repair 1: the spacing warnings (``fmd_doses_near``,
+ * ``clostridial_doses_after``, ``live_doses_near``) are set whatever
+ * ``gives_et`` says, each read from the record's own programmes by the
+ * evidence rule on its dose day (``dosed_on`` when given), and never
+ * refuse.
  */
 export interface EtRepeatCheckOut {
   gives_et: boolean;
   recent_et_doses?: EtDoseOut[];
+  protocol_next_due?: ProtocolNextDueOut | null;
+  fmd_doses_near?: FmdDoseNearOut[];
+  clostridial_doses_after?: ClostridialDoseAfterOut[];
+  live_doses_near?: LiveDoseNearOut[];
 }

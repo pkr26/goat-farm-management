@@ -115,7 +115,7 @@ decided values are on the decisions' **Answer** lines and in the register.
 | Constant | Value | File | Used in |
 | --- | --- | --- | --- |
 | `PRECREDIT_REACH_TOLERANCE_DAYS` | `28` | `backend/app/services/health_rounds.py` | Q1 |
-| `JUVENILE_DOSE_MAX_AGE_MONTHS` | `6` | `backend/app/services/health_rounds.py` | Q1, Q17 |
+| `JUVENILE_DOSE_MAX_AGE_MONTHS` | `6` | `backend/app/services/young_stock.py` | Q1, Q17 |
 | `JUVENILE_CREDIT_MAX_AGE_MONTHS` | `7` | `backend/app/services/health_rounds.py` | Q1, Q17 |
 | `COHORT_LEAD_DAYS` | `7` | `backend/app/services/young_stock.py` | Q6 |
 | `COHORT_CATCH_UP_DAYS` | `240` | `backend/app/services/young_stock.py` | Q2, Q6 |
@@ -157,7 +157,7 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `BAKRID_CATCH_UP_DAYS` | `7` | `backend/app/services/bakrid_guard.py` | CAL-BAKRID |
 | `DEWORM_VACCINE_WARN_DAYS` | `7` | `backend/app/services/health_rounds.py` | H08-GAP |
 | `DEWORM_TO_VACCINE_PLAN_DAYS` | `15` | `backend/app/services/health_rounds.py` | H08-GAP |
-| `DEWORM_GAP_PROGRAMMES` | `PPR, Goat Pox, FMD, Haemorrhagic Septicaemia (HS), CCPP` | `backend/app/services/health_rounds.py` | H08-GAP |
+| `DEWORM_GAP_PROGRAMMES` | `PPR, Goat Pox, FMD, Haemorrhagic Septicaemia (HS), CCPP` | `backend/app/services/health.py` | H08-GAP |
 | `WORM_CHECK_DRENCH_BY_DAY` | `5` | `backend/app/services/health_rounds.py` | CAL-DEWORMING, H08-GAP |
 | `KID_PEN_DRENCH_BY_DAY` | `3` | `backend/app/services/health_rounds.py` | CAL-DEWORMING, H08-GAP |
 | `KID_PEN_COUNT_DAY` | `15` | `backend/app/services/cadence.py` | LITTER-CHECKS, Q6 |
@@ -217,6 +217,17 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `FITNESS_MAX_RECHECKS` | `2` | `backend/app/services/vaccine_deferrals.py` | Q17 |
 | `FITNESS_KILLED_PROGRAMMES` | `FMD, Enterotoxaemia (ET), ET + TT pre-kidding, Tetanus (TT), Haemorrhagic Septicaemia (HS), CCPP, Black Quarter, Johne's Disease` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-FMD |
 | `MARKET_READY_FMD_OWED_AFTER_DAYS` | `60` | `backend/app/services/vaccine_deferrals.py` | CAL-FMD |
+| `ET_FINISHER_FIRST_REPEAT_MONTHS` | `3` | `backend/app/services/health.py` | Known gap, Q6 |
+| `ET_FINISHER_REPEAT_MONTHS` | `4` | `backend/app/services/health.py` | Known gap, Q6 |
+| `ET_GROWER_REPEAT_MONTHS` | `4` | `backend/app/services/health.py` | Known gap, Q6 |
+| `ET_EARLY_COURSE_RESTARTS_PROTOCOL` | `True` | `backend/app/services/health.py` | Known gap, Q6 |
+| `DATED_REPEAT_MIN_DAYS` | `15` | `backend/app/services/health.py` | Known gap, Q2, CAL-ET-HS |
+| `KIDS_ROUND_GIVE_FROM_DAY` | `10` | `backend/app/services/young_stock.py` | H08-GAP, Q6 |
+| `KIDS_ROUND_GIVE_FROM_MONTHS` | `2, 6, 8, 10` | `backend/app/services/young_stock.py` | H08-GAP, Q6 |
+| `JUVENILE_SECOND_DOSE_AGE_MONTHS` | `7` | `backend/app/services/young_stock.py` | Q17, CAL-GOAT-POX |
+| `JUVENILE_SECOND_DOSE_BLOCKED_MONTHS` | `6, 7, 8, 9` | `backend/app/services/young_stock.py` | Q17, CAL-GOAT-POX |
+| `JUVENILE_SECOND_DOSE_MIN_GAP_DAYS` | `28` | `backend/app/services/young_stock.py` | Q17, CAL-GOAT-POX |
+| `KIDDING_LATEST_AFTER_EKD_DAYS` | `5` | `backend/app/services/young_stock.py` | Q2, Known gap |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` and `VACCINE_TEMPLATE_METADATA` in
@@ -497,8 +508,9 @@ overrode.
 | `LIVE_VACCINE_POSSIBLE_PREGNANCY` | Goat Pox, Anthrax and an unnamed vaccine | every list except a triggered one | kidding or abortion + 14, a not-pregnant scan, or a move out of the breeding and pregnancy pens |
 | `PPR_PREGNANCY_DAY_UNKNOWN` | PPR and an unnamed vaccine | the herd, kids', booster, owed and record lists | her service, scan or kidding recorded |
 | `EARLY_PREGNANCY` | every vaccine | the herd, kids', booster, owed and record lists | service + 42 |
-| `FMD_CLOSTRIDIAL_SPACING` | FMD and an unnamed vaccine | every list except a goat's own duty and a triggered one | 7 days after the ET, ET + TT, tetanus or Black Quarter dose |
+| `FMD_CLOSTRIDIAL_SPACING` | FMD and an unnamed vaccine; for a Bakrid sale male in the week before his 60 days without FMD, also ET, ET + TT, tetanus and Black Quarter (a wound tetanus on a record excepted) | every list except a goat's own duty and a triggered one | 7 days after the ET, ET + TT, tetanus or Black Quarter dose (on the kids' and booster lists, once per FMD dose: one that month, or listed, holds FMD to next month's kids' round day, never past a Bakrid sale male's 60 days without FMD); for a Bakrid sale male's ET, ET + TT, tetanus or Black Quarter in that week, 7 days after his FMD dose or after the day his FMD is due |
 | `FITNESS` | every vaccine (a killed one waits for a fever or illness only) | every list except a triggered one | 14 days after the mark (7 for a fever or illness on a batch dose) |
+| `JUVENILE_SECOND_DOSE_SEASON` | PPR, Goat Pox and an unnamed vaccine, for a goat whose every valid dose of it was given under 6 months (her second dose) | the herd (not a round a person declared), kids', booster, owed and record lists | 10 October |
 <!-- /checked:deferrals -->
 
 ## Decisions
@@ -541,7 +553,10 @@ credited a dose dated within half its repeat interval (the `fraction` rule and i
 `PRECREDIT_REPEAT_FRACTION`, deleted by health-08-worm-checks with migration
 `c8e0a2b4d6f9`), and the next ask came a full cycle later. So:
 
-- ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) is not
+- ET: a dose on 2 November 2025 (the second dose of a course, or a yearly repeat) of an
+  adult outside the farm protocol's ET groups (a doe in the does' pens, a buck in the
+  breeding pen: the meat males and young females get the protocol's dated repeats, the
+  [Known gap](#known-gap-a-vet-set-next-due-date-on-an-already-primed-animal)) is not
   credited by the round declared on 1 May 2026: its repeat date, 2 November 2026, falls
   short of 3 April 2027 (the 1 May 2027 round less 28 days), so the round gives the dose,
   and no ET gap runs past 12 months and 28 days. Its schedule page shows ET due on
@@ -649,7 +664,13 @@ day her quiet period reaches the round, and her booster is owed: the owed-dose r
 first 1st or 15th from 14 days after kidding asks it, unless another open round or one of
 her own duties already does (`_ensure_owed_dose_sessions` in
 `backend/app/services/cadence.py`). Before, the round left her out over its first week and
-a later month's round asked her. A dose is valid when it is given no earlier than
+a later month's round asked her. Since dated-repeats-and-young-stock-guards a doe whose
+service is still open with no kidding or loss recorded is quiet through her expected
+kidding date plus `KIDDING_LATEST_AFTER_EKD_DAYS` (5, her latest planned kidding) plus 13,
+EKD + 18, and owed from EKD + 19 (it was service + 213); the Kidding page's overdue list
+asks for her kidding or loss from her expected date, and her live vaccines keep the
+possible-pregnancy rule to service + 213 (owner research item R27). A dose is valid when it
+is given no earlier than
 `VALID_DOSE_EARLY_DAYS` (14) before the first-dose age (`_valid_dose` in
 `backend/app/services/young_stock.py`; 7 for a live vaccine since health-07). There is no
 upper age, and for an animal with no birth date any dose counts. So an adult whose first
@@ -697,8 +718,15 @@ doses under 14 days apart merged, a computed booster asked from day 21 and a dat
 from day 14, course rounds that look back 240 days, the booster rounds' quiet period
 around kidding, and step 1 of the checklist for going live); built by
 herd-round-deferrals-and-spacing (a booster round's doe in her quiet period left out with a
-deferral row, her booster owed at the first 1st or 15th from kidding + 14). Confidence:
-high. Full record: [Clinical decisions, Q2](clinical-decisions-2026-12.md#q2).
+deferral row, her booster owed at the first 1st or 15th from kidding + 14); the booster
+round's dated repeats of a boosted course, asked from day 15, built by
+dated-repeats-and-young-stock-guards. Confidence: high. A booster asked late (a computed
+one due after the 8th waits for the next month's round, up to 23 days; in a worm-check
+month the round comes on the 10th) costs no protection: longer intervals between doses
+typically do not reduce the final antibody concentrations (CDC, General Best Practice
+Guidelines for Immunization, timing and spacing), and one FMD dose held antibody to about
+day 60 in sheep and goats (Kumar and others, 2020); this closes research item R24. Full
+record: [Clinical decisions, Q2](clinical-decisions-2026-12.md#q2).
 
 ### Q3. Does live Goat Pox need a booster?
 
@@ -1004,6 +1032,21 @@ decisions, Q5](clinical-decisions-2026-12.md#q5).
   its booster is on record). A dose of ET recorded any other way closes the kid's duty.
   Built by kidding-litter-and-colostrum (verification round 1 repair: every path).
 
+Since the repair 1 of dated-repeats-and-young-stock-guards the second-dose step lists a kid
+only 28 days or more after its latest live dose, PPR or goat pox, either one
+(`_second_dose_gap_clear` in `backend/app/services/young_stock.py`), so both are given in
+one handling, and a component's own dose under 28 days old is credited, never asked again;
+PPR and goat pox given on different days less than 4 weeks apart are warned, never refused
+(`live_doses_near`; owner research item R38). The season is judged by the dose on its dose
+day (`juvenile_second_dose` in `backend/app/services/vaccine_deferrals.py`: a PPR, goat pox
+or unnamed dose to a goat whose every valid dose of it was given under 6 months) on the
+herd, kids', booster, owed and record lists, never on a round a person declares (the
+outbreak tool until herd-vaccines-02); and a male ready for market whose dose the season
+holds is asked it at the October owed session (R44). The IIL Raksha PPR label asks for
+vaccination 'at least one month prior to monsoons', so a second dose given from 25 to 31
+May is within a month of Nizamabad's June rains: the register blocks June to September
+only (owner item R42).
+
 **Options.**
 
 For the booster lead (the 21-day gap above), one of:
@@ -1056,7 +1099,13 @@ that look back 240 days, a computed booster from day 21 and a dated one from day
 the early ET course of a kid of an unprotected dam in the kids' rounds built by hfu-08; the
 ET at 7 days old of a kid without colostral protection, from a duty of its own with its
 booster dated 28 days later (a second duty while the kid is still in quarantine on that
-date), built by kidding-litter-and-colostrum.
+date), built by kidding-litter-and-colostrum; the second PPR and Goat Pox dose at 7 months
+for a first dose under 6 months (never June to September, a male ready for market left out
+unless held for Bakrid), the FMD, PPR and Goat Pox steps from the 10th of February, June,
+August and October (ET steps on the 1st), and a kid's FMD a month after an ET step built
+by dated-repeats-and-young-stock-guards; its repair 1 lists a kid for the second dose only
+28 days or more after its latest live dose of either vaccine, and judges the season by the
+dose on its dose day (owner items R38, R39, R42 and R44 under the known gap).
 Confidence: medium. Full record:
 [Clinical decisions, Q6](clinical-decisions-2026-12.md#q6).
 
@@ -1596,10 +1645,12 @@ record: [Clinical decisions, Q16](clinical-decisions-2026-12.md#q16).
 
 **Current behaviour.** The PPR template's `repeat_months` is 36 (`VACCINE_TEMPLATES` in
 `backend/app/seed.py`, since health-07), noted "Live vaccine. Kids at 4 months with Goat
-Pox (other side of the neck); no booster. Adults every 3 years. 1 ml under the skin; mix on
-site, keep on ice, use within 1 hour. Record every camp dose." Migration `a7c9e1b3d5f8`
-rewrote the 12 noted "Core vaccine; annual revaccination (department camp schedule)",
-which followed the department camps' yearly schedule. The template sets two things: the schedule page's
+Pox (other side of the neck); again at 7 months if the first was under 6 months, never
+June-September. Adults every 3 years. 1 ml under the skin; mix on site, on ice, use within 1
+hour. Record every camp dose." Migration `a7c9e1b3d5f8` rewrote the 12 noted "Core
+vaccine; annual revaccination (department camp schedule)", which followed the department
+camps' yearly schedule, and migration `b9d1f3a5c7e2` (dated-repeats-and-young-stock-guards)
+rewrote health-07's note where it still stood, naming the kids' second dose. The template sets two things: the schedule page's
 next PPR date, 36 months after the last dose (`vaccination_schedule_for_animal` in
 `backend/app/services/health.py`), and, through Q1's reach rule (hfu-08), how far back a
 round credits an adult dose: while its 36-month repeat date reaches the coming 15 December
@@ -1668,7 +1719,12 @@ herd-vaccines-01-cadence, herd-vaccines-02-conditional, tst-scores; the 4 / none
 template built by health-07; the pregnancy deferrals (previously vaccinated does while
 possibly pregnant, none from day 90 or EKD-14 to kidding + 14) and the one fitness rule on
 every vaccine list, each dose owed at the 1st or 15th, built by
-herd-round-deferrals-and-spacing. Confidence: medium. Full record: [Clinical decisions,
+herd-round-deferrals-and-spacing; the kids' second dose at 7 months for a first dose under
+6 months, never June to September, built by dated-repeats-and-young-stock-guards (its
+repair 1: never June to September judged by the dose on its dose day, on every list of the
+herd, the kids' rounds, the owed rounds and the records but a round a person declares,
+owed from 10 October; owner research item R39 under the known gap).
+Confidence: medium. Full record: [Clinical decisions,
 Q17](clinical-decisions-2026-12.md#q17).
 
 ### Q18. Quarantine protocol duties and doses given since arrival (hfu-17)
@@ -1767,21 +1823,37 @@ Q18](clinical-decisions-2026-12.md#q18).
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
-**Current behaviour.** A booster round takes only an unboosted course (`_booster_due` in
-`backend/app/services/young_stock.py`), so nothing turns a vet-set next-due date on a
-primed animal's dose into a duty. Example: a breeding buck gets ET in the May round with a
-vet next-due date 6 months later; no duty appears in November. The schedule page shows the
-dose due, then OVERDUE. Since hfu-08 a whole-herd round credits such a dated repeat only
-while the vet's date is more than 28 days ahead and also reaches the programme's next
-whole-herd round less 28 days (`dated_repeat_floor` in
-`backend/app/services/health_rounds.py`, Q1), so a round declared before an older dose's
-shorter date gives the dose early rather than leaving it to the round after the date. A
-date set on a round's own dose (one given while the round is open, or on the day it is
-declared, whatever the date: a lapsed course the vet restarts with the booster 21 days on,
-say), or on a dose from the 28 days before a round, has no duty: that round counts the
-dose, and the next round of the programme asks for it (for ET, the following May). A lone
-first dose with a vet-set date is not in this gap: the booster round of the month the
-vet's date falls in lists it (hfu-03).
+**Current behaviour.** Since dated-repeats-and-young-stock-guards the monthly booster
+round is the booster-and-repeat round (its key `young_stock_booster_round` kept;
+`booster_or_repeat_due` in `backend/app/services/young_stock.py`): besides an unboosted
+course's booster it lists a boosted FMD or ET course's dated repeat (`dated_repeat_of` in
+`backend/app/services/health.py`, the date the schedule page shows). That is the vet's
+date on the course's latest dose (a date by the 8th is that month's round, a later one the
+next month's), else, for ET only, the farm protocol's date (`et_protocol_due`): for a meat
+male (a male not in the breeding pen who has never served)
+`ET_FINISHER_FIRST_REPEAT_MONTHS` (3) months after the dose that completes the course,
+then every `ET_FINISHER_REPEAT_MONTHS` (4); for a young female (the kid or foundation pen
+with no open service, or a kid with her dam in the recovery or quarantine pen) every
+`ET_GROWER_REPEAT_MONTHS` (4). A protocol date is the 1st of the month those months fall
+in, never before the first 1st at least `DATED_REPEAT_MIN_DAYS` (15) days after the
+latest dose, and no round asks a dated repeat sooner than that day 15. With
+`ET_EARLY_COURSE_RESTARTS_PROTOCOL` an early course (a kid of an unprotected dam dosed at 7
+and 35 days) does not start the clock: the date is the 1st of the month the kid turns 2
+months. The record route stamps the protocol date on the dose that sets it (next-due
+authority "Farm protocol: finisher ET" or "Farm protocol: grower ET", the group read when
+it is saved); the vet's date always wins, and a pre-kidding ET + TT dose gets none. Example:
+a breeding buck given ET in the May round with the vet's next-due date 6 months later is
+listed by November's booster-and-repeat round. A whole-herd FMD or ET round credits a
+boosted course's vet date, or a stamped protocol date, while it is more than 28 days after
+the round's day (the booster-and-repeat round of its month asks it); a Qurbani-lot male's
+FMD date inside the 60-day FMD hold keeps hfu-08's reach floor
+(`dated_repeat_floor`, Q1), so the last whole-herd FMD round before the hold gives it.
+A Qurbani-lot male's ET repeat or booster whose month's round week falls in the 28-day hold
+is pulled into the last kids' round before it, from 15 days after his latest dose
+(`et_pull_forward`: April 2027, March 2028); FMD is never pulled forward. A lot male whose
+only ET dose is less than 15 days before that round (25 March 2027 against the 1 April
+round) has no ask before the hold, and June's round lists him: a named gap (owner item
+R32 below).
 
 **Options.**
 
@@ -1798,8 +1870,82 @@ after the course then every 4; FEMALE_KIDS and FOUNDATION every 4 months until B
 Bakrid guard on kids' rounds (28-day window, ET pulled forward, FMD 60 days); does skipped
 EKD-14 to kidding + 14. Sources: MSD enterotoxemias
 <https://www.msdvetmanual.com/generalized-conditions/clostridial-diseases/enterotoxemias-in-animals>.
-Building clusters: dated-repeats-and-young-stock-guards. Confidence: medium. Full record:
-[Clinical decisions, KNOWN-GAP](clinical-decisions-2026-12.md#known-gap).
+Building clusters: dated-repeats-and-young-stock-guards; the booster and repeat round with
+the vet's and the farm protocol's dated repeats, the protocol's dates stamped on the dose
+and shown on the schedule page, the herd rounds' credit of a dated repeat and the Qurbani
+lot's ET pulled forward built by dated-repeats-and-young-stock-guards. Confidence: medium.
+Owner sign-off items it records: R29, a protocol date is asked in its own month, on the 1st
+(the 3 and 4 months are the sources' upper ends; about one more toxoid dose a year for a
+growing animal); R30, an early course does not start the protocol's clock
+(`ET_EARLY_COURSE_RESTARTS_PROTOCOL`; False reads the day 7 row literally); R31, a lot
+male's ET booster is pulled forward from day 15 after the first dose, under Q2's aim of day
+21; R2, the kids' rounds read the one deferral rule's Bakrid holds on the round's day and
+again on every sweep's day (no FMD from Bakrid - 60, no other vaccine from Bakrid - 28,
+each held dose owed on the catch-up day, Bakrid + 7), and the ET pull-forward goes into the
+last round whose first week is clear of the 28 day hold, built (repair 1: the 2028 lot
+keeps its 1-5 March FMD, its pulled-forward ET a week later and before the 28-day hold);
+R27, an open pregnancy with no kidding recorded is quiet through EKD + 18, not service +
+213; R32, the named gap above (follow-up: an owed ET dose at the 15th before the hold).
+Repair 1 adds owner items R37 to R44:
+
+- R37 (decided by research, reported; builds R2). For a Bakrid sale male, FMD goes before
+  an ET, ET + TT or Black Quarter dose only in the 7 days before his 60 days without FMD
+  (Bakrid - 67 to Bakrid - 61). His clostridial dose then waits 7 days after his FMD dose,
+  or after the day his FMD is still due and possible before the hold. A lot-only 'Owed
+  FMD doses' list on each day before the 60 days (from the day after the last regular FMD
+  session; in worm-check months from the 10th unless the hold opens by then) asks his owed
+  FMD, so the 2027 lot gets FMD by 17 March and the 2028 lot keeps its 1-5 March FMD, and
+  everyone else keeps ET first. Evidence: Wang 2026 (Front Cell Infect Microbiol) measured
+  harm from giving FMD and a clostridial vaccine the same day, not from their order; the
+  NADCP and CDC rules are separations either way. The register's 7 days are shorter than
+  the Telangana V&AH guide's ambiguous '14 days between two subsequent vaccinations'; the
+  design fits 14 days if the owner adopts it.
+- R38 (decided, the conservative reading of R35; research follow-up). The kids'
+  second-dose round lists a kid only 28 days or more after its latest live PPR or goat pox
+  dose, either one, so both are given in one handling; given on different days less than
+  4 weeks apart they are warned, never refused. Questions: should such a dose count, given
+  CDC's 'not counted, repeat it'; should it become a hold; should four-week spacing reach
+  the 4-month catch-ups, the herd rounds, quarantine and anthrax? The evidence supports
+  the register's one handling: a combined PPR + sheep pox vaccine protected against both
+  (Fakri et al. 2015); ICAR 2020 finds no interference either way; a 2021 sheep study saw
+  concurrent use dampen goat pox titres, which recovered by day 28; an Ethiopian trial saw
+  no seroconversion even to the pox vaccine given alone, so it says nothing on giving them
+  together. Revisit only on a monitoring trigger, such as post-vaccination serology.
+- R39 (decided, register Q6 and Q17 wording). The second-dose season is judged on the dose
+  day by what the dose is: a PPR, goat pox or unnamed dose to a goat whose valid doses of
+  it were all given under 6 months, on the kids', booster, owed, record and cadence herd
+  lists, owed from 10 October. It never holds a first dose, a round a person declares (the
+  farm's outbreak response until herd-vaccines-02), or batch, outbreak or own-duty lists.
+  On a record list a camp or outbreak team's dose already given is saved with 'Vaccinated
+  anyway'. Follow-up: a bought adult whose only PPR is a juvenile seller dose given years
+  ago is held June to September too; is that wanted?
+- R40 (built; R33's hardening stays a research follow-up). The FMD-clostridial warning uses
+  the rule's whole clostridial set (ET, ET + TT, tetanus, Black Quarter) in both orders: a
+  clostridial record shows FMD within 6 days either side, and an FMD record a clostridial
+  dose up to 6 days after it. It is judged on the record's dose day, never refuses, and is
+  hidden beside a refusal for the same pair.
+- R41 (owner decision; built behaviour is the register's values). See H08-GAP.
+- R42 (owner decision; built behaviour is the register's June to September block). The IIL
+  Raksha PPR label says 'Vaccination should be completed at least one month prior to
+  monsoons'; Nizamabad's rains start in June, so a second dose given on 25-31 May is within
+  a month of the monsoon. Option: add May to `JUVENILE_SECOND_DOSE_BLOCKED_MONTHS`, at the
+  cost of a few May catch-up kids waiting for October.
+- R43 (the named residuals of R37, for sign-off). Each still costs a lot male his last
+  pre-hold FMD, or delays his ET: (a) an ET, ET + TT or Black Quarter dose actually given in
+  his FMD-first week before any list asks his FMD (2028: 28-29 February; 2030: 6-9
+  February), given off the lists, or with 'Vaccinated anyway', still holds his FMD (CAL-FMD
+  (3) stays a hard rule; the field guide's kids' item 10 says none in that week before his
+  FMD); (b) his own ET duty in the week yields his FMD (hand-off to
+  ration-steps-and-et-gates); (c) a wound tetanus in the 7 days before his last FMD day
+  holds it; (d) a lot male whose ET date falls in that week while his FMD is due gets the
+  ET at the first session after FMD + 7: in 2028, 15 March for a 1 March date, 4.5 months
+  after a 1 November dose.
+- R44 (owner sign-off). A male whose second dose a season row owes, and who is market-ready
+  by October, is asked it at the October owed session: the kids' step's market-ready skip
+  applies only to its own cohort. The cost is one PPR and one goat pox dose that would not
+  have been given; it is never a missed dose.
+
+Full record: [Clinical decisions, KNOWN-GAP](clinical-decisions-2026-12.md#known-gap).
 
 ## Further decisions of 18 December 2026
 
@@ -2026,9 +2172,24 @@ ivermectin, doramectin or moxidectin (a mange injection); ET, TT and the pre-kid
 ET + TT are not spaced. The worm checks are drenched by the 5th (kid pens by the 3rd), at
 least `DEWORM_TO_VACCINE_PLAN_DAYS` (15) before the next whole-herd round of those
 vaccines. The quarantine protocol still gives PPR on day 10, 6 days after its day-4 drench,
-so that duty's review shows the warning until quarantine-v2 moves PPR to day 11; the kids'
-rounds still give FMD, PPR and Goat Pox on the 1st of a worm-check month until
-dated-repeats-and-young-stock-guards moves them to the 10th.
+so that duty's review shows the warning until quarantine-v2 moves PPR to day 11. Since
+dated-repeats-and-young-stock-guards the kids' rounds of FMD, PPR and Goat Pox (the 4-month,
+booster-and-repeat and second-dose steps) come on `KIDS_ROUND_GIVE_FROM_DAY` (the 10th) of
+a worm-check month (`KIDS_ROUND_GIVE_FROM_MONTHS`: February, June, August and October)
+and ask what is due by the 8th (the window stays counted from the 1st); the ET steps stay
+on the 1st (`give_from_day` in `backend/app/services/young_stock.py`). The 10th is 7 days
+after the kid pens' drench (the 3rd), which meets the 7-day soft rule for them, but 5 days
+after the other pens' (the 5th): an older goat on such a list drenched on the 4th or 5th
+shows the soft warning (owner item R41 below; the Telangana V&AH guide allows the 4th to
+28th day after deworming, ICAR-IVRI 7 to 14 days and ICAR-CIRG 15 or more).
+`DEWORM_TO_VACCINE_PLAN_DAYS` (15) is for planning the whole-herd rounds.
+
+**Owner item R41 (repair 1, built behaviour = the register's values, the recommended
+option).** The kids' FMD, PPR and goat pox steps on the 10th of February, June, August and
+October are 7 days after the kid pens' drench but 5 days after the other pens': an older
+goat on that list drenched on the 4th or 5th shows the soft warning. Options from the
+register's own numbers: drench a pen by the 3rd when it holds a goat on that month's 10th
+list, or give the members outside the kid pens from the 12th.
 
 **Answer.** Decided 2026-12-18: Plan 15 days from drench to PPR, pox, FMD, HS or CCPP
 where it costs no protection (worm-check drenches by the 5th; kids' live/FMD steps from
@@ -2037,7 +2198,9 @@ injections count); no warning for clostridial toxoids; never a block. Sources: I
 calendar <https://www.cirg.res.in/assets/downloads/hcalender.pdf>. Building clusters:
 health-08-worm-checks, dated-repeats-and-young-stock-guards. Confidence: medium. Full
 record: [Clinical decisions, H08-GAP](clinical-decisions-2026-12.md#h08-gap). The soft
-warning in either order and the worm checks' drench-by days built by health-08-worm-checks.
+warning in either order and the worm checks' drench-by days built by health-08-worm-checks;
+the kids' FMD, PPR and Goat Pox steps from the 10th built by
+dated-repeats-and-young-stock-guards.
 
 ### CAL-FMD. FMD rounds
 
@@ -2059,7 +2222,29 @@ past the day, so no sale can fall within the 60 days. Since medicine-register a 
 vaccine included) shows a carcass-blemish caution in the status dialog and starts the
 sale's notes with it; the sale goes ahead. On a vaccination the dose day moves only the sale
 hold, the Bakrid caution, the carcass-blemish caution and the day its deferrals are judged:
-its dose counts, its round credit and its next due date read the record's date.
+its dose counts, its round credit and its next due date read the record's date. Since
+dated-repeats-and-young-stock-guards, on the kids' and booster lists an ET or tetanus dose
+given that month, or one listed for the kid, holds its FMD to next month's kids' round day
+(register Q6), once per FMD dose; and the other order is a warning only: an ET, tetanus or
+Black Quarter record shows, before it is saved, a goat's FMD dose less than 7 days from its
+dose day, either side, and an FMD record a clostridial dose 1 to 6 days after it
+(`spacing_doses_near` in `backend/app/services/health_rounds.py`: `fmd_doses_near` and
+`clostridial_doses_after`, read from the record's own programmes by the evidence rule on its
+dose day; never refused, owner research items R33 and R40, the register's 7 days read either
+way round). Since its repair 1 (owner research item R37, building R2) a Bakrid sale male
+turns the order round only in the week before his 60 days without FMD (from
+`fmd_first_from`, Bakrid - 67, to Bakrid - 61): his FMD goes first, and his ET, ET + TT,
+tetanus or Black Quarter dose waits 7 days after his FMD dose or after the day his FMD is
+still due and possible before the hold (`clostridial_first_reaches` and `fmd_first_holds`
+in `backend/app/services/vaccine_deferrals.py`, one pair of predicates for both sides); a
+month-later spacing never pushes his FMD past the hold; and a lot-only 'Owed FMD doses'
+list on each pre-hold day (`_pre_hold_fmd_festival` in `backend/app/services/cadence.py`:
+from the day after the last regular FMD session before the hold up to Bakrid - 61; in a
+worm-check month from the 10th, unless the hold opens by then) asks an owed FMD dose whose
+day falls after the last regular FMD session before the hold. The 7 days are the register's; the
+Telangana V&AH guide's '14 days between two subsequent vaccinations' is ambiguous (the
+same slides give a booster at 14 days), and the design fits 14 days if the owner adopts it
+(owner item R37 below).
 
 **Answer.** Decided 2026-12-18: FMD every 6 months on 1 Mar and 1 Sep, 1 ml deep IM,
 goat-labelled oil vaccine, template 4/4/6; left out with owed doses: early pregnancy,
@@ -2078,7 +2263,10 @@ CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
 
 **Current behaviour.** The ET + HS pre-monsoon round comes on 1 May and asks every animal
 from 4 months for both vaccines (the checked gates table); a pregnant doe stays on its
-list whatever her pre-kidding duties (Q4).
+list whatever her pre-kidding duties (Q4). Since dated-repeats-and-young-stock-guards the
+growing stock's dated ET repeats (meat males 3 months after the course, then every 4;
+young females every 4) come in the kids' booster-and-repeat round of their month, and the
+May round credits a stamped protocol date more than 28 days after its day (Known gap).
 
 **Answer.** Decided 2026-12-18: 1 May ET-only round (ET+TT vial, 2 ml SC, gate 2 months),
 finished by 31 May; skips B does (window within 60 days), the Qurbani lot (catch-up after
@@ -2086,7 +2274,9 @@ Bakrid) and quiet-period does; growing stock get dated ET repeats (males 3 then 
 females 4 months); HS round only where enabled. Sources: IVRI 2025
 <https://ivri.nic.in/Extension/Download/Literature_2025_10.pdf>. Building clusters:
 herd-vaccines-01-cadence, dated-repeats-and-young-stock-guards,
-herd-round-deferrals-and-spacing, pregnancy-et-planner. Confidence: medium. Full record:
+herd-round-deferrals-and-spacing, pregnancy-et-planner; the growing stock's dated ET
+repeats (males 3 then 4 months, females 4 months) built by
+dated-repeats-and-young-stock-guards. Confidence: medium. Full record:
 [Clinical decisions, CAL-ET-HS](clinical-decisions-2026-12.md#cal-et-hs).
 
 ### CAL-GOAT-POX. Goat Pox
@@ -2100,7 +2290,15 @@ out (LIVE_VACCINE_POSSIBLE_PREGNANCY) while she is 6 months or older, or of unkn
 in the breeding or pregnancy pens, has a recorded service still open, or was bought within
 `POSSIBLE_PREGNANCY_BOUND_DAYS` (213) with no not-pregnant scan from quarantine day 30. Her
 dose is owed after kidding or abortion + 14, a not-pregnant scan or a move out of those
-pens.
+pens. Since dated-repeats-and-young-stock-guards a kid whose first Goat Pox (or PPR) dose
+was given under `JUVENILE_DOSE_MAX_AGE_MONTHS` (6) months is asked again at
+`JUVENILE_SECOND_DOSE_AGE_MONTHS` (7) by the kids' second-dose round, never in June to
+September (`JUVENILE_SECOND_DOSE_BLOCKED_MONTHS`: judged by the dose on its dose day on the
+herd, kids', booster, owed and record lists, never on a round a person declares; the dose
+is owed from 10 October), at least `JUVENILE_SECOND_DOSE_MIN_GAP_DAYS` (28) days after its
+latest live dose, PPR or goat pox, either one, so both are given in one handling; PPR and
+goat pox given on different days less than 4 weeks apart are warned, never refused (owner
+research item R38).
 
 **Answer.** Decided 2026-12-18: Adults every 3 years (explicitly off-label); kids at 4
 months + second dose at 7 months; 15 December round with PPR; no goat pox in any possible
@@ -2112,7 +2310,8 @@ round with a 36-month credit for pregnant does. Sources: Hester goat pox
 herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards, quarantine-v2,
 herd-vaccines-01-cadence, herd-vaccines-02-conditional; the 4 / none / 36 template built
 by health-07; no goat pox in any possible pregnancy, owed after kidding + 14, an open scan or
-a move out of the breeding and pregnancy pens, built by herd-round-deferrals-and-spacing.
+a move out of the breeding and pregnancy pens, built by herd-round-deferrals-and-spacing;
+the kids' second dose at 7 months built by dated-repeats-and-young-stock-guards.
 Confidence: medium (low for the 36-month interval). Full record: [Clinical
 decisions, CAL-GOAT-POX](clinical-decisions-2026-12.md#cal-goat-pox).
 
@@ -2334,7 +2533,21 @@ owed-dose round asks them (`_ensure_owed_dose_sessions` in `backend/app/services
 Outside the lot's festival hold a male ready for sale (`fmd_sale_stock_clause`) waits for
 FMD 60 days after the first list that left him out, on every list; a weigh-in dip or a
 withdrawal does not end that hold, unless the withdrawal rules out any sale within the 60
-days.
+days. Since dated-repeats-and-young-stock-guards the kids' rounds read the guard too
+(`backend/app/services/young_stock.py`): a lot male's ET repeat or booster whose month's
+round week falls in the 28-day hold (`vaccine_hold_bakrid`) is pulled into the last kids'
+round before it (`et_pull_forward`), from 15 days after his latest dose, and the kids'
+second-dose round leaves out a male ready for market unless he is in the lot the festival
+hold keeps for Bakrid (`festival_hold_bakrid`); on the dose day each open list's deferral
+refresh leaves a lot male out once his hold has opened. FMD is never pulled forward. Since
+its repair 1 (owner research item R37, building R2) the lot's last FMD dose before the
+60-day hold is kept: in the week before the hold (Bakrid - 67 to Bakrid - 61) a lot male's
+FMD goes first and his ET, ET + TT, tetanus or Black Quarter dose waits 7 days after it
+(`fmd_first_holds`; his own ET duty and a wound tetanus are never held), and on each day
+after the last regular FMD session before the hold a lot-only 'Owed FMD doses' list asks his
+owed FMD (`_pre_hold_fmd_festival`), so the 2027 lot gets its FMD by 17 March and the 2028
+lot keeps its 1-5 March FMD, with its pulled-forward ET a week later and before the 28-day
+hold.
 
 **Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
 before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
@@ -2350,8 +2563,13 @@ dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence; the withdrawal t
 blemish caution and the Bakrid lot's withdrawal caution built by medicine-register; the guard module and its
 constants built by bakrid-guard-core. The holds on every vaccine list (no FMD for 60 days
 and no vaccine for 28 days before Bakrid for the lot) and the owed round on the day after
-the holds end built by herd-round-deferrals-and-spacing. Confidence: medium (high for the 28-day default and
-prohibited list). Full record: [Clinical decisions,
+the holds end built by herd-round-deferrals-and-spacing. The Qurbani lot's ET pulled
+forward into the last kids' round before the 28 day hold, and the kids' second dose for a
+male ready for market only while he is held for Bakrid, built by
+dated-repeats-and-young-stock-guards. The lot's FMD first in the week before its 60 days
+without FMD, and the lists that ask an owed FMD dose on the days before that hold, built by
+dated-repeats-and-young-stock-guards repair 1 (owner items R2, R37, R43).
+Confidence: medium (high for the 28-day default and prohibited list). Full record: [Clinical decisions,
 CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).
 
 ## Carried over from the earlier hand-offs

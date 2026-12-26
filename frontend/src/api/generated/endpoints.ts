@@ -9709,6 +9709,18 @@ export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl = (params: EtRep
  * the typed name, read through the resolver (their canonical name, and
  * their programmes filling a blank target, as the write fills it); an id
  * not on this farm's active vaccine list answers its 422.
+ *
+ * dated-repeats-and-young-stock-guards repair 1 (R38, R40): the spacing
+ * warnings are computed whatever ``gives_et`` says, each family on its
+ * own, from the record's programmes as the evidence rule reads them
+ * (record_programme_names over the template it links, its product and
+ * target): an ET, ET + TT, tetanus or Black Quarter record lists the FMD
+ * dose less than 7 days from it, an FMD record a clostridial dose 1 to 6
+ * days after it, a PPR or goat pox record another live dose 1 to 27 days
+ * from it. They are judged on the record's dose day: ``dosed_on`` when it
+ * is after ``on``, at most DOSED_ON_MAX_LAG_DAYS later and not in the
+ * future, else ``on``. The ET-repeat marks and the protocol date keep the
+ * record's date, as the route does. Never a refusal.
  * @summary Et Repeat Check
  */
 export const etRepeatCheckApiHealthEventsEtRepeatCheckGet = async (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse> => {

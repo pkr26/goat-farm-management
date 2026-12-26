@@ -45,7 +45,12 @@ from app.services.cadence import (
 from app.services.health import programme_components_for_task, template_names_for_task
 from app.services.health_rounds import earliest_reaching_dose_day, reach_threshold
 from app.services.notifications.service import _digest_text_for_recipient
-from app.services.young_stock import VALID_DOSE_EARLY_DAYS, VALID_DOSE_EARLY_DAYS_LIVE
+from app.services.young_stock import (
+    KIDS_ROUND_GIVE_FROM_DAY,
+    KIDS_ROUND_GIVE_FROM_MONTHS,
+    VALID_DOSE_EARLY_DAYS,
+    VALID_DOSE_EARLY_DAYS_LIVE,
+)
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
@@ -263,7 +268,11 @@ async def test_an_fmd_arrival_excluded_by_hand_gets_its_booster_from_the_booster
     """BOOSTER_ONLY holds: the owner excludes a quarantine arrival from a
     pre-fix FMD round, the protocol gives its day-40 FMD dose and the batch is
     released; the young-stock FMD booster round of the month its booster date
-    falls in lists the arrival."""
+    falls in lists the arrival.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): in a
+    worm-check month the FMD booster round is given from the 10th, so the
+    sweep runs on that month's round day (the dates follow today)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -281,6 +290,8 @@ async def test_an_fmd_arrival_excluded_by_hand_gets_its_booster_from_the_booster
 
     booster_day = arrival_day + timedelta(days=40) + timedelta(days=25)
     anchor = (booster_day + timedelta(days=30)).replace(day=1)
+    if anchor.month in KIDS_ROUND_GIVE_FROM_MONTHS:
+        anchor = anchor.replace(day=KIDS_ROUND_GIVE_FROM_DAY)
     freeze_business_date(monkeypatch, anchor)
     await run_ensure(farm_id)
     boosters = [

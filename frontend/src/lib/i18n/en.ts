@@ -560,8 +560,12 @@ const en = {
   // name who to dose.
   "taskGen.young_stock_first_dose_round":
     "Kids' first vaccinations at {age_months} months ({month} {year}): {components} — listed kids only (younger kids get theirs in a later month's round)",
+  // dated-repeats-and-young-stock-guards: the booster round also lists the
+  // dated repeats (its key kept), and the kids' second PPR and goat pox dose.
   "taskGen.young_stock_booster_round":
-    "Booster round ({month} {year}): {components} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+    "Booster and repeat round ({month} {year}): {components} — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)",
+  "taskGen.young_stock_second_dose_round":
+    "Kids' second PPR and goat pox at {age_months} months ({month} {year}): {components} — listed kids only (first dosed young; a kid missing one of them gets its first dose)",
   // hfu-02: issued by a purchase batch's release for the vaccines the herd
   // had while the batch was in quarantine (CCPP, HS); lists that batch only.
   "taskGen.quarantine_release_catch_up_round":
@@ -928,15 +932,18 @@ const en = {
   "health.vaxGuide.reason.bakridLot":
     "the Bakrid lot in the weeks before Bakrid;",
   "health.vaxGuide.reason.spacing":
-    "FMD within a week of an ET or tetanus dose;",
+    "FMD within a week of an ET, tetanus or Black Quarter dose (a kid given or listed for ET this month: FMD in next month's kids' round; a Bakrid sale male in the week before his 60 days without FMD: his FMD first, his ET a week later);",
   "health.vaxGuide.reason.marketReady":
     "males ready for sale (no FMD);",
+  // dated-repeats-and-young-stock-guards: the kids' second-dose season.
+  "health.vaxGuide.reason.secondDoseSeason":
+    "a second PPR or goat pox dose after a first one under 6 months, from June to September (given from 10 October);",
   "health.vaxGuide.reason.notFit":
     "a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).",
   "health.vaxGuide.step2":
     "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
   "health.vaxGuide.step3":
-    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.",
+    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. Mix a live vial where you vaccinate, use it within 1 hour (never after 2 hours) and throw away the rest. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits. Use a new needle for every goat.",
   "health.vaxGuide.step4":
     "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:",
   "health.vaxGuide.step4Drench":
@@ -985,6 +992,22 @@ const en = {
     "ET or tetanus dose on {on}: FMD waits 7 days after it",
   "health.deferral.spacingListed":
     "An ET or tetanus dose is due for her ({due}): FMD waits 7 days after it",
+  // dated-repeats-and-young-stock-guards (register Q6): a kid listed for ET
+  // in a month gets its FMD in the next month's kids' round.
+  "health.deferral.spacingMonthDose":
+    "ET or tetanus dose on {on}: a kid's FMD waits for next month's kids' round",
+  "health.deferral.spacingMonthListed":
+    "An ET or tetanus dose is due for her ({due}): a kid's FMD waits for next month's kids' round",
+  "health.deferral.spacingMonthHold":
+    "After her ET or tetanus dose, a kid's FMD waits for the kids' round on {until}",
+  // dated-repeats-and-young-stock-guards repair 1 (R37): a Bakrid sale male's
+  // FMD goes first in the week before his 60 days without FMD.
+  "health.deferral.spacingFmdFirstDose":
+    "Bakrid sale male: his FMD on {fmd_on} went first; this vaccine waits 7 days after it",
+  "health.deferral.spacingFmdFirstDue":
+    "Bakrid sale male: his FMD goes first (due from {fmd_due}, by {fmd_by}); this vaccine waits 7 days after it",
+  "health.deferral.secondDoseSeason":
+    "A second {programme} dose after a first one under 6 months: never given from June to September (a camp or outbreak team's dose already given: tick 'Vaccinated anyway')",
   "health.deferral.fitness":
     "Marked not fit on {marked_on} ({signs}): waits for a re-check",
   "health.deferral.unknown":
@@ -1172,14 +1195,60 @@ const en = {
   // pen review that lists such a kid (the server dates it on every path).
   "health.form.kidEarlyEtNextDueHint":
     "Leave the next due date empty: the booster is dated 28 days after this dose (the farm protocol for a kid without colostral protection).",
+  // dated-repeats-and-young-stock-guards (register KNOWN-GAP, CAL-ET-HS):
+  // with the next due date empty, the server dates a meat male's or a young
+  // female's next ET dose by the farm protocol, always on the 1st of a month
+  // (GET /api/health/events/et-repeat-check protocol_next_due; a pen review's
+  // protocol_next_dues). Shown while the date is empty; a typed date is the
+  // vet's (docs/field-workflows.md, recording a kids' or repeat dose).
+  "health.form.etProtocolNextDueHintFinisher":
+    "Leave the next due date empty unless the vet wrote a date: the app then dates the next ET dose {date}, the 1st of the month {months} months after this dose (farm protocol for meat males).",
+  "health.form.etProtocolNextDueHintGrower":
+    "Leave the next due date empty unless the vet wrote a date: the app then dates the next ET dose {date}, the 1st of the month {months} months after this dose (farm protocol for young females).",
+  "health.form.etProtocolNextDueHintEarlyCourse":
+    "Leave the next due date empty unless the vet wrote a date: the app then dates this kid's next ET dose {date}, the month it turns {age_months} months old (farm protocol: ET doses in its first weeks may not take while its mother's antibodies last).",
+  "health.form.etProtocolNextDuePenHint":
+    "Leave the next due date empty unless the vet wrote a date for every animal on this list: the app then dates the next ET dose of each meat male and young female by the farm protocol, on the 1st of a month.",
+  // dated-repeats-and-young-stock-guards: a date typed on a kids' first
+  // vaccinations round becomes every recorded kid's next date for it.
+  "health.form.firstDoseRoundNextDueWarning":
+    "On a kids' first-vaccinations round this date becomes the next due date of every kid you record. Leave it empty unless the vet set it for all of them.",
+  // dated-repeats-and-young-stock-guards (register CAL-FMD (3) read either
+  // way round, research item R33): an ET, tetanus or Black Quarter record with
+  // an FMD dose less than a week from its date. Only a warning: never blocks
+  // the save.
+  "health.form.fmdNearClostridialOne":
+    "This goat had an FMD dose on {date}. Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  "health.form.fmdNearClostridialPen":
+    "{count} listed goats had an FMD dose less than a week from this date ({tags}). Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  "health.form.fmdNearClostridialPenOne":
+    "One listed goat ({tags}) had an FMD dose less than a week from this date. Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  // dated-repeats-and-young-stock-guards repair 1 (R40): an FMD record with a
+  // clostridial dose recorded less than a week after its date; (R38) a PPR or
+  // goat pox record with another live dose less than 4 weeks from it. Only
+  // warnings: never block the save.
+  "health.form.clostridialAfterFmdOne":
+    "This goat has a {programme} dose recorded on {date}, less than a week after this FMD dose. Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  "health.form.clostridialAfterFmdPen":
+    "{count} listed goats have an ET, tetanus or Black Quarter dose recorded less than a week after this FMD date ({tags}). Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  "health.form.clostridialAfterFmdPenOne":
+    "One listed goat ({tags}) has an ET, tetanus or Black Quarter dose recorded less than a week after this FMD date. Keep at least a week between FMD and an ET, tetanus or Black Quarter vaccine, either way round. Only a warning.",
+  "health.form.liveDoseNearOne":
+    "This goat had a {programme} dose on {date}, less than 4 weeks from this one. Give PPR and goat pox in one handling, or at least 4 weeks apart. Only a warning.",
+  "health.form.liveDoseNearPen":
+    "{count} listed goats had a PPR or goat pox dose less than 4 weeks from this date ({tags}). Give PPR and goat pox in one handling, or at least 4 weeks apart. Only a warning.",
+  "health.form.liveDoseNearPenOne":
+    "One listed goat ({tags}) had a PPR or goat pox dose less than 4 weeks from this date. Give PPR and goat pox in one handling, or at least 4 weeks apart. Only a warning.",
   // hfu-16: a vaccine or deworming next-due date closer to the dose than the
   // programme's earliest booster ask (21 days as seeded since health-07; 14
   // days without a booster). The booster wording is for FMD and ET (a
   // young-stock booster round), the repeat wording for every other programme.
+  // dated-repeats-and-young-stock-guards (REQ-21): the booster wording carries
+  // the one timing sentence of docs/field-workflows.md word for word.
   "health.form.nextDueShortWarning":
-    "The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+    "The vet's next-due date is only {days} days after this dose. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose. Check the date before saving.",
   "health.form.nextDueShortWarningOne":
-    "The vet's next-due date is only 1 day after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+    "The vet's next-due date is only 1 day after this dose. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose. Check the date before saving.",
   "health.form.nextDueShortWarningRepeat":
     "The vet's next-due date is only {days} days after this dose. From that date the herd rounds ask for this dose again. Check the date before saving.",
   "health.form.nextDueShortWarningRepeatOne":
@@ -1356,6 +1425,12 @@ const en = {
   "health.log.isolationStarted": "Isolation started: {date}",
   "health.log.scheduledDiseaseSuspected": "Scheduled disease suspected",
   "health.log.noNextDue": "No next due date",
+  // dated-repeats-and-young-stock-guards: the next-due authorities the server
+  // writes, shown in the reader's language (lib/next-due-authority.ts); the
+  // English equals the server's string.
+  "health.log.nextDueAuthority.finisherEt": "Farm protocol: finisher ET",
+  "health.log.nextDueAuthority.growerEt": "Farm protocol: grower ET",
+  "health.log.nextDueAuthority.kidEarlyEt": "Farm protocol: dam not protected",
   "health.table.date": "Date",
   "health.table.type": "Type",
   "health.table.animal": "Animal",
@@ -4759,8 +4834,8 @@ const en = {
     "{count} goats in purchase-batch quarantine are not on this list: their batch's schedule deworms them. This check is also their eyelid and Five Point Check: score those 1 month and older in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once about one at eyelid score 4-5 or with bottle jaw, and do not deworm them from this round. If the check is still open when the batch is released, those 2 months and older join it and are checked like the rest; a deworming given before the release day does not count on this check. Do not add them before release.",
   "health.round.quarantineNoteWetCheckOne":
     "{count} goat in purchase-batch quarantine is not on this list: its batch's schedule deworms it. This check is also its eyelid and Five Point Check: if it is 1 month or older, score it in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once if it scores 4-5 or has bottle jaw, and do not deworm it from this round. If the check is still open when the batch is released, it joins if it is 2 months or older and is checked like the rest; a deworming given before the release day does not count on this check. Do not add it before release.",
-  "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
-  "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
+  "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' rounds and the booster and repeat rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' round or a booster and repeat round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
+  "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' rounds and the booster and repeat rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' round or a booster and repeat round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
   "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
   "health.round.youngStockNoteGapOne": "{count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round.",
   // health-07: a round with no course programme, gated by its own first-dose

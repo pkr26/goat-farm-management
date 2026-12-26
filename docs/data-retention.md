@@ -57,7 +57,9 @@ Two settings now protect this history. Both are validated at boot:
   kid-pen count), `ppr_vaccination_round`, `ccpp_round` (the January CCPP round, which
   the cadence no longer issues since cadence-jan27: its rows are kept as history,
   `RETIRED_HERD_ROUND_KEYS` in `cadence.py`), the young-stock course's
-  `young_stock_first_dose_round` and `young_stock_booster_round`, and the
+  `young_stock_first_dose_round`, `young_stock_booster_round` (the booster and repeat
+  round) and `young_stock_second_dose_round` (the kids' second PPR and Goat Pox dose,
+  dated-repeats-and-young-stock-guards), and the
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
   HS the herd had while the batch was in quarantine, and the
   `health_record_void_catch_up_round` a voided health record issues for the vaccines its

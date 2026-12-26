@@ -226,10 +226,10 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
 
   it("carries the spec's strings byte for byte in English and Telugu", () => {
     expect(EN("health.form.nextDueShortWarning", { days: 2 })).toBe(
-      "The vet's next-due date is only 2 days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+      "The vet's next-due date is only 2 days after this dose. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose. Check the date before saving.",
     );
     expect(TE("health.form.nextDueShortWarning", { days: 2 })).toBe(
-      "పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత 2 రోజులకే ఉంది. ఆ తేదీకి వారం ముందు నుంచే బూస్టర్ రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది. సేవ్ చేసే ముందు తేదీని సరిచూడండి.",
+      "పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత 2 రోజులకే ఉంది. ఆ తేదీ ఉన్న నెల బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది (తేదీ 8వ తారీఖు తర్వాత అయితే వచ్చే నెల రౌండ్), కానీ డోసు పడిన రెండు వారాల లోపు ఎప్పుడూ చూపించదు. సేవ్ చేసే ముందు తేదీని సరిచూడండి.",
     );
     expect(EN("health.form.nextDueShortConfirm")).toBe("The vet set this date");
     expect(TE("health.form.nextDueShortConfirm")).toBe("ఈ తేదీని పశువైద్యుడే చెప్పారు");

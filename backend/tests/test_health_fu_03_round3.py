@@ -334,7 +334,18 @@ async def test_the_one_animal_check_reads_as_the_record_route(
     hs = await check(
         client, owner, animal_id=doe, schedule_template_name="Haemorrhagic Septicaemia (HS)"
     )
-    assert hs == {"gives_et": False, "recent_et_doses": []}
+    # dated-repeats-and-young-stock-guards re-baseline (plan REQ-20, additive
+    # response): the check also carries the farm protocol's date the record
+    # would store and the FMD doses less than 7 days away (none here); its
+    # repair 1 (additive, R38 and R40): the clostridial dose just after an FMD
+    # record and the other live dose near a PPR or goat pox one (none here).
+    no_protocol: dict[str, object] = {
+        "protocol_next_due": None,
+        "fmd_doses_near": [],
+        "clostridial_doses_after": [],
+        "live_doses_near": [],
+    }
+    assert hs == {"gives_et": False, "recent_et_doses": [], **no_protocol}
     far = await check(
         client,
         owner,
@@ -342,13 +353,13 @@ async def test_the_one_animal_check_reads_as_the_record_route(
         schedule_template_name=ET,
         on=iso(six_days_ago - timedelta(days=15)),
     )
-    assert far == {"gives_et": True, "recent_et_doses": []}
+    assert far == {"gives_et": True, "recent_et_doses": [], **no_protocol}
     future = await check(
         client, owner, animal_id=doe, schedule_template_name=ET, on=iso(today() + timedelta(days=1))
     )
     assert future["recent_et_doses"] == []
     unknown = await check(client, owner, animal_id=doe, schedule_template_name="No such")
-    assert unknown == {"gives_et": False, "recent_et_doses": []}
+    assert unknown == {"gives_et": False, "recent_et_doses": [], **no_protocol}
 
     other = await owner_with_farm(client, "other@farm.in", "Beta Farm")
     assert (await check(client, other, animal_id=doe, schedule_template_name=ET))[

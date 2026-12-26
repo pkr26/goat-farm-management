@@ -322,6 +322,24 @@ REQUIRED_CONSTANTS = frozenset(
         "SPOT_TREAT_ONLY_FROM_GESTATION_DAY",
         "RESERVE_BAKRID_WINDOW_DAYS",
         "TICK_COUNT_MAX",
+        # dated-repeats-and-young-stock-guards: the farm protocol's dated ET
+        # repeats and their early-course rule (KNOWN-GAP, Q6), the dated
+        # repeats' day-15 floor (Q2, CAL-ET-HS), the kids' rounds' give-from
+        # day after a worm check (H08-GAP) and the kids' second PPR and Goat
+        # Pox dose (Q17).
+        "ET_FINISHER_FIRST_REPEAT_MONTHS",
+        "ET_FINISHER_REPEAT_MONTHS",
+        "ET_GROWER_REPEAT_MONTHS",
+        "ET_EARLY_COURSE_RESTARTS_PROTOCOL",
+        "DATED_REPEAT_MIN_DAYS",
+        "KIDS_ROUND_GIVE_FROM_DAY",
+        "KIDS_ROUND_GIVE_FROM_MONTHS",
+        "JUVENILE_SECOND_DOSE_AGE_MONTHS",
+        "JUVENILE_SECOND_DOSE_BLOCKED_MONTHS",
+        "JUVENILE_SECOND_DOSE_MIN_GAP_DAYS",
+        # The quiet period's bound for an open pregnancy with no kidding
+        # recorded (EKD + 18, owner research item R27).
+        "KIDDING_LATEST_AFTER_EKD_DAYS",
     }
 )
 # The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
@@ -501,8 +519,20 @@ def test_stated_constants_equal_the_code() -> None:
         actual = getattr(importlib.import_module(module_for(path)), name)
         if isinstance(actual, tuple):
             assert tuple(item.strip() for item in value.split(",")) == actual, name
+        elif (
+            isinstance(actual, frozenset)
+            and actual
+            and all(isinstance(member, int) for member in actual)
+        ):
+            # dated-repeats-and-young-stock-guards: a set of months is stated
+            # as its month numbers.
+            assert frozenset(int(item) for item in value.split(",")) == actual, name
         elif isinstance(actual, frozenset):
             assert frozenset(item.strip() for item in value.split(",")) == actual, name
+        elif isinstance(actual, bool):
+            # dated-repeats-and-young-stock-guards: a switch is stated as
+            # True or False (checked before int: a bool is an int).
+            assert value == str(actual), f"{name}: doc {value}, code {actual}"
         elif isinstance(actual, Decimal):
             assert Decimal(value) == actual, f"{name}: doc {value}, code {actual}"
         else:

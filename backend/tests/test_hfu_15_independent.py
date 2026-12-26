@@ -1148,14 +1148,18 @@ async def test_r2_last_months_kids_round_exclusion_still_holds_the_grower_back(
     line names it (series=young_stock_first_dose_round, the month October)
     and offers no round to add him to. (hfu-08: born 2026-02-15 and read on
     2026-11-25 before the 240-day catch-up; on 25 November he would be an
-    adult now, whose lines are never offered a round.)"""
+    adult now, whose lines are never offered a round.)
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): October is a
+    worm-check month, whose 4-month round is given from the 10th, so it is
+    issued, and he is excluded, on 2026-10-10 (2026-10-05 before)."""
     script = _load()
     headers, farm_id = await _farm(client)
     grower = json_int(
         (await make_kid(client, headers, "GROW-OCT", sex="M", born=HELD_GROWER_BORN))["id"]
     )
     await make_kid(client, headers, "KID-JUL", sex="F", born=date(2026, 7, 1))
-    freeze_business_date(monkeypatch, date(2026, 10, 5))
+    freeze_business_date(monkeypatch, date(2026, 10, 10))
     await run_ensure(farm_id)
     october = await _young_stock_round(farm_id, FIRST_DOSE, FOUR_MONTH)
     await _exclude(client, headers, october, grower, "Sick, vet to see")

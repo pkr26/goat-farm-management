@@ -43,6 +43,7 @@ from typing import Any
 import httpx
 import pytest
 from sqlalchemy import select
+from sqlalchemy import text as sql_text
 
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, Task, WeightRecord
@@ -819,7 +820,12 @@ async def test_r1_q1s_schedule_dates_read_from_the_page_are_the_schedules(
 ) -> None:
     """R1: each "shows <programme> due on <D> and OVERDUE from <D+1>" on the
     page, run on the schedule page for an animal whose course completed a
-    repeat interval before D: DONE on D, OVERDUE on the next day."""
+    repeat interval before D: DONE on D, OVERDUE on the next day.
+
+    dated-repeats-and-young-stock-guards re-baseline: the page's ET example
+    is an adult outside the farm protocol's ET groups (register KNOWN-GAP),
+    so the adult is a doe in the resting pen: in FOUNDATION, the young
+    females' pen, her next ET would be the protocol's 4-month date."""
     current = section_field("Q1", "Current behaviour")
     found = re.findall(
         r"shows (ET|FMD) due on (\d+ \w+ \d{4}) and OVERDUE from (\d+ \w+ \d{4})", current
@@ -832,6 +838,12 @@ async def test_r1_q1s_schedule_dates_read_from_the_page_are_the_schedules(
         template = ET if label == "ET" else "FMD"
         last = add_months(due, -12 if label == "ET" else -6)
         animal = await _adult(client, headers, f"H18-R1-{label}")
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                sql_text("UPDATE animals SET current_bucket = 'RESTING' WHERE id = :id"),
+                {"id": animal},
+            )
+            await db.commit()
         await _event(farm_id, animal, template, last - timedelta(days=25))
         await _event(farm_id, animal, template, last)
         assert await _schedule_status(monkeypatch, animal, template, due) == (due, "DONE")

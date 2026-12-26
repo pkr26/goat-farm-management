@@ -116,7 +116,10 @@ async def test_only_last_months_open_booster_round_keeps_a_kid_off_the_herd_fmd_
     assert july is not None
     assert await round_target_ids(july.id) == [kid_b]
 
-    freeze_business_date(monkeypatch, date(2026, 8, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
+    # the 10th.
+    freeze_business_date(monkeypatch, date(2026, 8, 10))
     await run_ensure(farm_id)
     august = await fmd_booster_round(farm_id, "August", 2026)
     assert august is not None
@@ -226,7 +229,10 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
 
     # hfu-03: the vet's 15 Jan is the credited VET-LATE dose's booster date,
     # after January's window (8 Jan), so February's round asks for it.
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
+    # the 10th.
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     february = await fmd_booster_round(farm_id, "February", 2026)
     assert february is not None

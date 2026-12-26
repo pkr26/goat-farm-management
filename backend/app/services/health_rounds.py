@@ -92,7 +92,7 @@ by programme, so that no animal loses a dose to another round:
 """
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from types import MappingProxyType
@@ -116,6 +116,7 @@ from sqlalchemy import (
     tuple_,
     union_all,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import array as postgresql_array
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
@@ -163,10 +164,21 @@ from ..models.medicine_reference import MACROCYCLIC_LACTONES
 from ..utils import add_months, business_date, today, utcnow
 from . import vaccine_deferrals
 from ._common import _add_task
-from .bakrid_guard import festival_hold_bakrid, qurbani_cohort, vaccine_hold_bakrid
+from .bakrid_guard import (
+    BAKRID_CATCH_UP_DAYS,
+    BAKRID_NO_FMD_DAYS,
+    bakrid_catch_up_day,
+    festival_hold_bakrid,
+    no_fmd_from,
+    qurbani_cohort,
+    vaccine_hold_bakrid,
+)
 from .breeding import open_pregnancy_days
 from .dashboard import fmd_sale_stock_clause
+from .health import DATED_REPEAT_MIN_DAYS as DATED_REPEAT_MIN_DAYS
+from .health import DEWORM_GAP_PROGRAMMES as DEWORM_GAP_PROGRAMMES
 from .health import (
+    ET_PROTOCOL_AUTHORITIES,
     ET_REPEAT_WINDOW_DAYS,
     ET_TEMPLATE,
     OWED_DOSE_SESSION_ROUND_KEY,
@@ -180,15 +192,20 @@ from .health import (
     YOUNG_STOCK_BOOSTER_ROUND_KEY,
     YOUNG_STOCK_FIRST_DOSE_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
+    YOUNG_STOCK_SECOND_DOSE_ROUND_KEY,
+    DatedRepeat,
+    DatedRepeatInputs,
     ProgrammeEvidence,
     ProgrammeSpec,
     _booster_interval,
     dose_template_names,
     et_dam_protection,
     is_owed_session_round,
+    is_protocol_authority,
     is_quarantine_catch_up_round,
     is_void_catch_up_round,
     is_young_stock_round,
+    load_dated_repeat_inputs,
     load_dose_evidence,
     owes_on_schedule,
     programme_components_for_task,
@@ -201,9 +218,10 @@ from .health import (
     target_matches_template,
     template_names_for_task,
     title_gives_tetanus,
+    vet_next_due,
 )
 from .herd_series import next_whole_herd_round_date
-from .vaccine_course import BOOSTER_COUNT_MIN_DAYS, next_vaccination_session
+from .vaccine_course import BOOSTER_COUNT_MIN_DAYS, next_vaccination_session, valid_dose_from
 from .vaccine_course import LIVE_VACCINE_PROGRAMMES as LIVE_VACCINE_PROGRAMMES
 from .vaccine_course import OWING_ROUND_HORIZON_MONTHS as OWING_ROUND_HORIZON_MONTHS
 from .vaccine_course import owing_round_horizon as owing_round_horizon
@@ -214,15 +232,21 @@ from .vaccine_deferrals import (
     Deferral,
     DeferralFacts,
     HoldAction,
+    ListedAsk,
     ListKind,
+    LiveCourseDose,
     Mark,
     Service,
     fitness_defers,
+    fmd_first_from,
     hold_since,
     hold_spans,
 )
 from .vaccine_deferrals import deferral_for as deferral_for
+from .young_stock import JUVENILE_DOSE_MAX_AGE_MONTHS as JUVENILE_DOSE_MAX_AGE_MONTHS
 from .young_stock import (
+    JUVENILE_SECOND_DOSE_BLOCKED_MONTHS,
+    JUVENILE_SECOND_DOSE_MIN_GAP_DAYS,
     CourseProgramme,
     YoungStockRound,
     below_first_dose_age,
@@ -230,7 +254,9 @@ from .young_stock import (
     load_course,
     next_month_round_takes,
     precredit_course_coverage,
+    step_asking,
     step_member_clause,
+    with_dated_repeats,
     with_early_courses,
     young_stock_round_of,
 )
@@ -315,10 +341,12 @@ PRECREDIT_REACH_TOLERANCE_DAYS = 28
 _logger = logging.getLogger("goatfarm.health_rounds")
 
 # Maternal PPR antibody can be detectable up to 6 months (Balamurugan 2012,
-# ICAR-IVRI): a PPR or Goat Pox dose given younger than this is credited only
-# while the animal is younger than JUVENILE_CREDIT_MAX_AGE_MONTHS, so the
-# animal's first whole-herd round from that age gives it a second dose.
-JUVENILE_DOSE_MAX_AGE_MONTHS = 6
+# ICAR-IVRI): a PPR or Goat Pox dose given younger than
+# JUVENILE_DOSE_MAX_AGE_MONTHS (services/young_stock since
+# dated-repeats-and-young-stock-guards: the kids' second-dose step reads the
+# same age) is credited only while the animal is younger than
+# JUVENILE_CREDIT_MAX_AGE_MONTHS, so the animal's first whole-herd round from
+# that age gives it a second dose.
 JUVENILE_CREDIT_MAX_AGE_MONTHS = 7
 # Outbreak and programme-start rounds (herd-vaccines-02-conditional) do not
 # use the reach rule: they list every eligible animal whose latest dose is
@@ -413,13 +441,9 @@ KID_PEN_DRENCH_BY_DAY = 3
 # protocol keeps its own spacing).
 DEWORM_VACCINE_WARN_DAYS = 7
 DEWORM_TO_VACCINE_PLAN_DAYS = 15
-DEWORM_GAP_PROGRAMMES: tuple[str, ...] = (
-    "PPR",
-    "Goat Pox",
-    "FMD",
-    "Haemorrhagic Septicaemia (HS)",
-    "CCPP",
-)
+# DEWORM_GAP_PROGRAMMES (PPR, Goat Pox, FMD, HS, CCPP) lives in
+# services/health since dated-repeats-and-young-stock-guards (the kids' rounds'
+# give-from day reads it too) and is re-exported here.
 
 
 def reach_threshold(programme: str, day: date, repeat_months: float | None) -> date | None:
@@ -455,7 +479,13 @@ def dated_repeat_floor(day: date, threshold: date) -> date:
 
 
 def dated_repeat_credited(
-    *, vet: date, first: date, reaches: bool, day: date, threshold: date
+    *,
+    vet: date,
+    first: date,
+    reaches: bool,
+    day: date,
+    threshold: date,
+    asked_on_date: bool = False,
 ) -> bool:
     """A dated repeat (a vet-set or farm-protocol next-due date ``vet`` on
     the latest dose group of a completed course, or of a programme with no
@@ -489,15 +519,54 @@ def dated_repeat_credited(
       ``day``, and only while the animal is under
       JUVENILE_CREDIT_MAX_AGE_MONTHS.
 
-    The seam: dated-repeats-and-young-stock-guards, with its round that asks
-    on the date, relaxes the floor to ``day`` plus the tolerance and a day
-    for FMD and ET completed courses only; PPR and Goat Pox keep the reach on
-    the date.
+    The seam (dated-repeats-and-young-stock-guards, register Q1 and
+    KNOWN-GAP): the booster and repeat round of the date's month asks a
+    completed FMD or ET course's dated repeat on its date, so with
+    ``asked_on_date`` the dose counts while its date is more than the
+    tolerance after ``day`` (herd_window_credit and its set-based twin
+    decide ``asked_on_date``: a vet's date on FMD or ET, or for ET a stamped
+    protocol date as the one rule derives it, never a Qurbani lot male's FMD
+    date inside his Bakrid's FMD hold, which no round may give: the last
+    herd FMD round before the hold gives it). PPR and Goat Pox keep the reach
+    on the date.
     """
     tolerance = timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    if asked_on_date:
+        return vet > day + tolerance
     if vet >= dated_repeat_floor(day, threshold):
         return True
     return reaches and first >= day - tolerance and vet > day + tolerance
+
+
+# The programmes whose completed course's dated repeat the booster and repeat
+# round asks on its date (dated-repeats-and-young-stock-guards).
+_ASKED_ON_DATE_PROGRAMMES: frozenset[str] = frozenset({"FMD", ET_TEMPLATE})
+
+
+def fmd_hold_festivals(start: date, end: date) -> list[date]:
+    """The Bakrid festivals whose FMD hold (bakrid_guard.vaccine_hold_bakrid
+    with fmd: from Bakrid - 60 to the day before the catch-up) is open on
+    some day from ``start`` to ``end``: a Qurbani lot male's FMD date inside
+    one keeps hfu-08's reach floor in the herd credit."""
+    found: list[date] = []
+    day = start
+    while day <= end:
+        festival = vaccine_hold_bakrid(day, fmd=True)
+        if festival is None:
+            day += timedelta(days=1)
+            continue
+        if festival not in found:
+            found.append(festival)
+        day = festival + timedelta(days=BAKRID_CATCH_UP_DAYS)
+    return found
+
+
+def fmd_hold_span(festival: date) -> tuple[date, date]:
+    """The days the Bakrid FMD hold of ``festival`` keeps FMD from its lot."""
+    return (
+        festival - timedelta(days=BAKRID_NO_FMD_DAYS),
+        festival + timedelta(days=BAKRID_CATCH_UP_DAYS - 1),
+    )
 
 
 def herd_window_credit(
@@ -506,6 +575,8 @@ def herd_window_credit(
     day: date,
     *,
     dob: date | None = None,
+    dated_repeat: DatedRepeat | None = None,
+    fmd_hold_spans: Sequence[tuple[date, date]] = (),
 ) -> int | None:
     """The dose a herd round snapshotted on ``day`` pre-credits, or None (hfu-09).
 
@@ -540,6 +611,18 @@ def herd_window_credit(
     'none' (Deworming, health-08-worm-checks) credits only the round's own
     dose: the latest dose on or before ``day`` when it is dated on ``day``.
     No rule credits nothing.
+
+    dated-repeats-and-young-stock-guards (the seam): a vet's date on a
+    completed FMD or ET course counts while it is more than the tolerance
+    after ``day`` (dated_repeat_credited's ``asked_on_date``), unless the
+    animal is a Qurbani lot male and an FMD date falls in one of his
+    ``fmd_hold_spans`` (fmd_hold_span). A date stored with an ET protocol
+    authority is never a vet's date or a booster date (health.vet_next_due):
+    on a completed ET course carrying such a stamp in its latest group the
+    protocol date as the one rule derives it (``dated_repeat``,
+    health.dated_repeat_of as of ``day``, of the same group) counts while it
+    is more than the tolerance after ``day``; any other undated or
+    unstamped completed course keeps the plain reach.
     """
     if evidence is None or template.precredit_rule not in (
         PrecreditRule.REACH.value,
@@ -563,7 +646,11 @@ def herd_window_credit(
     group_from = latest.event_date - timedelta(days=BOOSTER_COUNT_MIN_DAYS - 1)
     group = [dose for dose in ordered if dose.event_date >= group_from]
     first = group[0]
-    vet = next((dose.next_due_date for dose in reversed(group) if dose.next_due_date), None)
+    vet = vet_next_due(group)
+    stamped = any(
+        dose.next_due_date is not None and is_protocol_authority(dose.next_due_authority)
+        for dose in group
+    )
     reaches = bool(template.repeat_months) and first.event_date >= earliest_reaching_dose_day(
         threshold, float(template.repeat_months or 0)
     )
@@ -595,9 +682,24 @@ def herd_window_credit(
         # is after the round, never the dated-repeat floor.
         credited = vet > day and reaches
     elif vet is not None:
+        held = template.name == "FMD" and any(start <= vet <= end for start, end in fmd_hold_spans)
         credited = dated_repeat_credited(
-            vet=vet, first=first.event_date, reaches=reaches, day=day, threshold=threshold
+            vet=vet,
+            first=first.event_date,
+            reaches=reaches,
+            day=day,
+            threshold=threshold,
+            asked_on_date=template.name in _ASKED_ON_DATE_PROGRAMMES and not held,
         )
+    elif (
+        stamped
+        and template.name == ET_TEMPLATE
+        and dated_repeat is not None
+        and dated_repeat.kind == "protocol"
+        and dated_repeat.stamped
+        and dated_repeat.group_first == first.event_date
+    ):
+        credited = dated_repeat.due > day + timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
     else:
         credited = reaches
     if not credited:
@@ -613,6 +715,8 @@ def herd_anchor_credit(
     anchor: date,
     *,
     dob: date | None = None,
+    dated_repeat: DatedRepeat | None = None,
+    fmd_hold_spans: Sequence[tuple[date, date]] = (),
 ) -> int | None:
     """The dose a herd round that took the animal in on ``anchor`` counts (hfu-09).
 
@@ -625,7 +729,14 @@ def herd_anchor_credit(
     date and the round's due date, its own day, whatever date the vet set on
     it). So any dose from ``anchor`` on counts.
     """
-    credited = herd_window_credit(template, evidence, anchor, dob=dob)
+    credited = herd_window_credit(
+        template,
+        evidence,
+        anchor,
+        dob=dob,
+        dated_repeat=dated_repeat,
+        fmd_hold_spans=fmd_hold_spans,
+    )
     if credited is not None:
         return credited
     later = [dose for dose in (evidence.doses if evidence else ()) if dose.event_date > anchor]
@@ -1873,7 +1984,7 @@ class RoundCohort:
                                 young_stock_only=False,
                                 since=None,
                             ),
-                            next_month_round_takes(programme, step.kind, snapshot_day),
+                            next_month_round_takes(step, programme, snapshot_day),
                         )
                     ),
                 )
@@ -1902,7 +2013,11 @@ class RoundCohort:
                     *(
                         ~or_(
                             and_(
-                                next_month_round_takes(programme, "first_dose", snapshot_day),
+                                next_month_round_takes(
+                                    step_asking(self.course_programmes, programme, "first_dose"),
+                                    programme,
+                                    snapshot_day,
+                                ),
                                 ~owed_by_another_round_clause(
                                     programme.name,
                                     exclude_task_id=task_id,
@@ -1918,7 +2033,11 @@ class RoundCohort:
                                     young_stock_only=True,
                                     since=since,
                                 ),
-                                next_month_round_takes(programme, "booster", snapshot_day),
+                                next_month_round_takes(
+                                    step_asking(self.course_programmes, programme, "booster"),
+                                    programme,
+                                    snapshot_day,
+                                ),
                             ),
                         )
                         for programme in self.course_programmes
@@ -2029,6 +2148,12 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
     # round 1): the course counts a dose below the valid window exactly when
     # the animal's schedule page does.
     course = await with_early_courses(db, task.farm_id, await load_course(db), names=components)
+    # dated-repeats-and-young-stock-guards: the booster and repeat cohort
+    # (a young-stock booster round's, and the course's next-month mirror a
+    # whole-herd FMD or ET round reads) asks each animal's dated repeat, read
+    # from the farm's loaded inputs (young_stock.with_dated_repeats).
+    if any(programme.has_dated_repeats for programme in course if programme.name in components):
+        course = await with_dated_repeats(db, task.farm_id, course, names=components)
     if is_young_stock_round(task):
         young_stock = young_stock_round_of(course, task.title_key, task.title_args)
         if young_stock is None:
@@ -2132,6 +2257,7 @@ async def precredit_round_coverage(
             category=category,
             credited_at=credited_at,
             animal_ids=animal_ids,
+            anchor=cohort.young_stock.anchor,
         )
         return
     await precredit_recent_coverage(
@@ -2227,8 +2353,21 @@ async def precredit_recent_coverage(
     """
     programmes = await herd_credit_programmes(db, round_.required_components)
     member_filter = [HealthEvent.animal_id.in_(list(animal_ids))] if animal_ids is not None else []
+    targets: list[int] | None = None
     for programme in programmes:
-        conditions = _recent_dose_conditions(programme, category, round_.farm_id, snapshot_day)
+        seam: _HerdSeam | None = None
+        if programme.name in _ASKED_ON_DATE_PROGRAMMES:
+            if targets is None:
+                query = select(HealthRoundTarget.animal_id).where(
+                    HealthRoundTarget.task_id == round_.task_id
+                )
+                if animal_ids is not None:
+                    query = query.where(HealthRoundTarget.animal_id.in_(sorted(set(animal_ids))))
+                targets = [int(animal_id) for animal_id in (await db.execute(query)).scalars()]
+            seam = await _herd_seam(db, round_.farm_id, programme, targets, snapshot_day)
+        conditions = _recent_dose_conditions(
+            programme, category, round_.farm_id, snapshot_day, seam=seam
+        )
         if conditions is None:
             continue
         latest_dose = (
@@ -2360,6 +2499,59 @@ def _months_after_day(
     return cast(day + func.make_interval(0, months), Date)
 
 
+@dataclass(frozen=True)
+class _HerdSeam:
+    """What the herd credit's seam reads for FMD and ET (dated-repeats-and-
+    young-stock-guards): the stamped ET protocol dates, as the one rule
+    derives them as of the round's day ({animal: (group's first dose, date)};
+    used only for the same group), and the Bakrid festivals whose FMD hold
+    a Qurbani lot male's FMD date keeps the reach floor in."""
+
+    stamped_protocol: Mapping[int, tuple[date, date]]
+    fmd_festivals: tuple[date, ...]
+
+
+async def _herd_seam(
+    db: AsyncSession,
+    farm_id: int,
+    programme: HerdCreditProgramme,
+    animal_ids: Sequence[int],
+    snapshot_day: date,
+) -> _HerdSeam:
+    """The seam's inputs for a herd round's credit of ``programme`` as of
+    ``snapshot_day`` over ``animal_ids`` (a fixed number of statements)."""
+    stamped: dict[int, tuple[date, date]] = {}
+    if programme.name == ET_TEMPLATE and animal_ids:
+        inputs = await load_dated_repeat_inputs(db, farm_id, animal_ids=animal_ids)
+        for animal_id, repeat in inputs.repeats(ET_TEMPLATE, snapshot_day).items():
+            if repeat.kind == "protocol" and repeat.stamped:
+                stamped[animal_id] = (repeat.group_first, repeat.due)
+    festivals: tuple[date, ...] = ()
+    if programme.name == "FMD":
+        threshold = reach_threshold(programme.name, snapshot_day, programme.repeat_months)
+        if threshold is not None:
+            festivals = tuple(
+                fmd_hold_festivals(
+                    snapshot_day + timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS + 1), threshold
+                )
+            )
+    return _HerdSeam(MappingProxyType(stamped), festivals)
+
+
+def _qurbani_lot_member(
+    festival: date,
+    animal_id: ColumnElement[int] | ColumnElement[int | None] | InstrumentedAttribute[int | None],
+    farm_id: ColumnElement[int] | InstrumentedAttribute[int],
+) -> ColumnElement[bool]:
+    """The animal ``animal_id`` of farm ``farm_id`` (the caller's correlated
+    columns) is in Bakrid ``festival``'s lot (bakrid_guard.qurbani_cohort)."""
+    return (
+        select(Animal.id)
+        .where(Animal.id == animal_id, Animal.farm_id == farm_id, qurbani_cohort(festival))
+        .exists()
+    )
+
+
 def _recent_dose_conditions(
     programme: HerdCreditProgramme,
     category: str,
@@ -2367,6 +2559,7 @@ def _recent_dose_conditions(
     snapshot_day: date,
     *,
     counted_as_dose: Sequence[int] = (),
+    seam: _HerdSeam | None = None,
 ) -> list[ColumnElement[bool]] | None:
     """The outer ``HealthEvent`` credits a herd round as of ``snapshot_day``.
 
@@ -2380,7 +2573,11 @@ def _recent_dose_conditions(
     voided record is no dose and never hides or primes one, so every alias
     reads live records only. ``counted_as_dose`` (credited_dose_ids only)
     adds records the rule reads as doses of the template whatever their
-    linkage (_dose_of_template).
+    linkage (_dose_of_template). ``seam`` (FMD and ET, _herd_seam): the
+    dated-repeats-and-young-stock-guards seam, as herd_window_credit applies
+    it; without it a vet's FMD or ET date still counts once more than the
+    tolerance after the round (no lot male's FMD hold is read), and a
+    stamped protocol date keeps the plain reach.
     """
     if programme.precredit_rule == PrecreditRule.NONE.value:
         # A dose dated on the judged day is the latest on or before it (the
@@ -2433,6 +2630,9 @@ def _recent_dose_conditions(
             vet_dose.date >= group_from,
             tuple_(vet_dose.date, vet_dose.id) <= tuple_(HealthEvent.date, HealthEvent.id),
             vet_dose.next_due_date.is_not(None),
+            # dated-repeats-and-young-stock-guards: a protocol date is never
+            # the vet's (health.vet_next_due).
+            vet_dose.next_due_authority.not_in(sorted(ET_PROTOCOL_AUTHORITIES)),
         )
         .order_by(vet_dose.date.desc(), vet_dose.id.desc())
         .limit(1)
@@ -2474,6 +2674,22 @@ def _recent_dose_conditions(
     # more than the tolerance after the round. A juvenile dose's date counts
     # while it is after the round instead.
     tolerance = timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    # The seam (dated-repeats-and-young-stock-guards, dated_repeat_credited's
+    # asked_on_date): a completed FMD or ET course's vet date is asked on its
+    # date by the booster and repeat round, so it counts while it is more
+    # than the tolerance after the round; a Qurbani lot male's FMD date
+    # inside his Bakrid's FMD hold keeps the floor.
+    asked_on_date: ColumnElement[bool] = false()
+    if programme.name in _ASKED_ON_DATE_PROGRAMMES:
+        held = [
+            and_(
+                vet_date >= fmd_hold_span(festival)[0],
+                vet_date <= fmd_hold_span(festival)[1],
+                _qurbani_lot_member(festival, HealthEvent.animal_id, HealthEvent.farm_id),
+            )
+            for festival in (seam.fmd_festivals if seam is not None else ())
+        ]
+        asked_on_date = ~or_(*held) if held else true()
     dated_repeat = and_(
         vet_date.is_not(None),
         or_(
@@ -2481,6 +2697,7 @@ def _recent_dose_conditions(
             and_(
                 ~juvenile_dose,
                 or_(
+                    and_(asked_on_date, vet_date > snapshot_day + tolerance),
                     vet_date >= dated_repeat_floor(snapshot_day, threshold),
                     and_(
                         reaches,
@@ -2491,7 +2708,44 @@ def _recent_dose_conditions(
             ),
         ),
     )
-    completed_course_credit = or_(dated_repeat, and_(vet_date.is_(None), reaches))
+    # A stamped ET protocol date, as the one rule derives it (bound from
+    # _herd_seam for the same group): counts while it is more than the
+    # tolerance after the round; an unstamped or unmatched one keeps the
+    # plain reach.
+    protocol_credit: ColumnElement[bool] = false()
+    protocol_matched: ColumnElement[bool] = false()
+    if seam is not None and seam.stamped_protocol and programme.name == ET_TEMPLATE:
+        ids = sorted(seam.stamped_protocol)
+        bound = (
+            func.unnest(
+                literal(ids, ARRAY(Integer)),
+                literal([seam.stamped_protocol[key][0] for key in ids], ARRAY(Date)),
+                literal([seam.stamped_protocol[key][1] for key in ids], ARRAY(Date)),
+            )
+            .table_valued("animal_id", "group_first", "due")
+            .render_derived(name="stamped_protocol")
+        )
+        protocol_matched = (
+            select(bound.c.animal_id)
+            .where(bound.c.animal_id == HealthEvent.animal_id, bound.c.group_first == first_day)
+            .correlate(HealthEvent)
+            .exists()
+        )
+        protocol_credit = (
+            select(bound.c.animal_id)
+            .where(
+                bound.c.animal_id == HealthEvent.animal_id,
+                bound.c.group_first == first_day,
+                bound.c.due > snapshot_day + tolerance,
+            )
+            .correlate(HealthEvent)
+            .exists()
+        )
+    completed_course_credit = or_(
+        dated_repeat,
+        and_(vet_date.is_(None), protocol_credit),
+        and_(vet_date.is_(None), ~protocol_matched, reaches),
+    )
     # The round's own dose: the latest dose is dated on the day the round
     # judges, whatever its due date (see PRECREDIT_REACH_TOLERANCE_DAYS).
     own_dose = HealthEvent.date == snapshot_day
@@ -2605,6 +2859,7 @@ async def credited_dose_ids(
             category=category,
             event_ids=wanted,
             counted_as_dose=counted_as_dose,
+            anchor=cohort.young_stock.anchor,
         )
     template = (
         await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == component))
@@ -2643,8 +2898,31 @@ async def credited_dose_ids(
     programme = next(iter(await herd_credit_programmes(db, [component])), None)
     if programme is None:
         return set()
+    seam: _HerdSeam | None = None
+    if programme.name in _ASKED_ON_DATE_PROGRAMMES:
+        seam_animals = sorted(
+            {
+                int(animal_id)
+                for animal_id in (
+                    await db.execute(
+                        select(HealthEvent.animal_id).where(
+                            HealthEvent.farm_id == round_.farm_id,
+                            HealthEvent.id.in_(wanted),
+                            live_health_event(),
+                        )
+                    )
+                ).scalars()
+                if animal_id is not None
+            }
+        )
+        seam = await _herd_seam(db, round_.farm_id, programme, seam_animals, snapshot_day)
     conditions = _recent_dose_conditions(
-        programme, category, round_.farm_id, snapshot_day, counted_as_dose=counted_as_dose
+        programme,
+        category,
+        round_.farm_id,
+        snapshot_day,
+        counted_as_dose=counted_as_dose,
+        seam=seam,
     )
     if conditions is None:
         return set()
@@ -2683,6 +2961,13 @@ async def catch_up_pair_standing(
     nothing. The void decides with this function on its business day, and
     the void catch-up credits with it (precredit_void_catch_up_coverage) with
     the same rule and anchor, so it asks exactly until a dose answers.
+
+    dated-repeats-and-young-stock-guards: an ET row reads the animal's
+    protocol group and pre-kidding records (the schedule's protocol date),
+    and the herd rule reads the seam as the round's own credit does
+    (herd_window_credit): the dated repeat as the one rule derives it as of
+    ``anchor`` and, for FMD, the Qurbani lot's FMD hold spans. The seam reads
+    no pen, so a void decides as the snapshot did.
     """
     ids = sorted(set(animal_ids))
     if not ids:
@@ -2701,17 +2986,58 @@ async def catch_up_pair_standing(
         else {}
     )
     evidence = await load_dose_evidence(db, farm_id, ids, [template], upto=day)
+    inputs: DatedRepeatInputs | None = (
+        await load_dated_repeat_inputs(db, farm_id, animal_ids=ids)
+        if template.name in _ASKED_ON_DATE_PROGRAMMES
+        else None
+    )
+    spans: dict[int, list[tuple[date, date]]] = {}
+    if template.name == "FMD" and rule == "herd" and anchor is not None:
+        threshold = reach_threshold(template.name, anchor, template.repeat_months)
+        if threshold is not None:
+            for festival in fmd_hold_festivals(
+                anchor + timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS + 1), threshold
+            ):
+                for animal_id in (
+                    await db.execute(
+                        select(Animal.id).where(
+                            Animal.farm_id == farm_id,
+                            Animal.id.in_(ids),
+                            qurbani_cohort(festival),
+                        )
+                    )
+                ).scalars():
+                    spans.setdefault(int(animal_id), []).append(fmd_hold_span(festival))
     standing: dict[int, tuple[bool, int | None]] = {}
     for animal_id in ids:
         found = evidence.get(animal_id, {}).get(template.id)
+        et_row = template.name == ET_TEMPLATE and inputs is not None
         row = schedule_standing(
-            template, found, dobs.get(animal_id), day, dam_et_protected=dams.get(animal_id)
+            template,
+            found,
+            dobs.get(animal_id),
+            day,
+            dam_et_protected=dams.get(animal_id),
+            et_protocol_group=inputs.group_now(animal_id) if et_row and inputs else None,
+            pre_kidding_ids=inputs.pre_kidding_ids(animal_id) if et_row and inputs else frozenset(),
         )
         owed = owes_on_schedule(row, day)
         if not owed and rule == "herd":
             owed = (
                 anchor is None
-                or herd_anchor_credit(template, found, anchor, dob=dobs.get(animal_id)) is None
+                or herd_anchor_credit(
+                    template,
+                    found,
+                    anchor,
+                    dob=dobs.get(animal_id),
+                    dated_repeat=(
+                        inputs.repeat_of(template.name, animal_id, anchor)
+                        if inputs is not None and anchor is not None
+                        else None
+                    ),
+                    fmd_hold_spans=spans.get(animal_id, ()),
+                )
+                is None
             )
         standing[animal_id] = (owed, None if owed else row.latest_dose_id)
     return standing
@@ -3974,7 +4300,12 @@ async def drench_vaccine_gaps(
 # (add_fitness_marks) with the vet's review at a second failure.
 _FMD = vaccine_deferrals.FMD
 _PPR = vaccine_deferrals.PPR
+_GOAT_POX = vaccine_deferrals.GOAT_POX
 _CLOSTRIDIAL: frozenset[str] = frozenset(vaccine_deferrals.FMD_CLOSTRIDIAL_PROGRAMMES)
+_FMD_ONLY: frozenset[str] = frozenset({_FMD})
+# Repair 1 (R38, R39): the live course vaccines the second-dose season and the
+# live-dose warning read (PPR and Goat Pox).
+_LIVE_COURSE: frozenset[str] = frozenset({_PPR, _GOAT_POX})
 _LOOKBACK_FOR_MARKS = timedelta(days=vaccine_deferrals.FITNESS_RECHECK_MIN_DAYS - 1)
 _SPACING_BACK = timedelta(days=vaccine_deferrals.FMD_CLOSTRIDIAL_SPACING_DAYS - 1)
 _LISTED_REACH = timedelta(days=vaccine_deferrals.FMD_CLOSTRIDIAL_SPACING_DAYS - 1)
@@ -4004,7 +4335,7 @@ def list_kind_for_task(task: Task | None) -> ListKind:
         return ListKind.DUTY
     if task.purchase_batch_id is not None:
         return ListKind.BATCH
-    if task.title_key == YOUNG_STOCK_FIRST_DOSE_ROUND_KEY:
+    if task.title_key in (YOUNG_STOCK_FIRST_DOSE_ROUND_KEY, YOUNG_STOCK_SECOND_DOSE_ROUND_KEY):
         return ListKind.KIDS
     if task.title_key == YOUNG_STOCK_BOOSTER_ROUND_KEY:
         return ListKind.BOOSTER
@@ -4025,6 +4356,148 @@ class VaccineDoseLine:
     dose_day: date
     programmes: frozenset[str]
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class RecordSpacing:
+    """Which spacing warnings a VACCINE record opens (dated-repeats-and-young-
+    stock-guards repair 1; register CAL-FMD (3) both ways, owner research
+    items R38, R40), from its programmes as the evidence rule reads them:
+    a clostridial one (FMD_CLOSTRIDIAL_PROGRAMMES: ET, ET + TT pre-kidding,
+    Tetanus, Black Quarter) warns of an FMD dose near it; FMD warns of a
+    clostridial dose just after it; PPR or Goat Pox warns of another live
+    dose under four weeks from it."""
+
+    gives_clostridial: bool = False
+    gives_fmd: bool = False
+    gives_live: bool = False
+
+    @property
+    def warns(self) -> bool:
+        return self.gives_clostridial or self.gives_fmd or self.gives_live
+
+
+def record_spacing_of(names: Collection[str | None]) -> RecordSpacing:
+    """The spacing warnings a record giving ``names`` opens (a round's parts,
+    a batch duty's programmes, a record's programmes); an unnamed vaccine
+    (None) opens none: the one deferral rule judges it."""
+    named = {name for name in names if name is not None}
+    return RecordSpacing(
+        gives_clostridial=bool(named & _CLOSTRIDIAL),
+        gives_fmd=_FMD in named,
+        gives_live=bool(named & _LIVE_COURSE),
+    )
+
+
+async def vaccine_record_spacing(
+    db: AsyncSession,
+    *,
+    linked: str | None,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    disease_target: str | None,
+) -> RecordSpacing:
+    """The spacing warnings a VACCINE record so described opens, read as every
+    dose reader reads a record (health.record_programme_names over the
+    farm's VaccineTemplate rows, as vaccine_record_gap_programmes does)."""
+    templates = list((await db.execute(select(VaccineTemplate))).scalars())
+    return record_spacing_of(
+        record_programme_names(
+            linked=linked,
+            event_type=HealthEventType.VACCINE.value,
+            schedule_template_name=schedule_template_name,
+            product_name=product_name,
+            disease_target=disease_target,
+            programmes=templates,
+        )
+    )
+
+
+@dataclass(frozen=True)
+class SpacingDoses:
+    """The spacing warnings' doses per animal (spacing_doses_near): the
+    nearest FMD dose day, and the nearest (dose day, programme) of a
+    clostridial dose after an FMD record and of another live dose."""
+
+    fmd_doses_near: Mapping[int, date]
+    clostridial_doses_after: Mapping[int, tuple[date, str]]
+    live_doses_near: Mapping[int, tuple[date, str]]
+
+
+def _named(programmes: frozenset[str], wanted: Sequence[str]) -> str | None:
+    """The first of ``wanted`` a dose line gave."""
+    return next((name for name in wanted if name in programmes), None)
+
+
+async def spacing_doses_near(
+    db: AsyncSession,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    on: date,
+    *,
+    gives: RecordSpacing,
+) -> SpacingDoses:
+    """Each animal's doses the spacing warnings name for a record whose dose
+    day is ``on`` (repair 1), each family computed on its own:
+
+    * ``fmd_doses_near`` (a clostridial record, R33, R40): the nearest live
+      FMD dose less than FMD_CLOSTRIDIAL_SPACING_DAYS (7) days from ``on``,
+      either side;
+    * ``clostridial_doses_after`` (an FMD record, R40): the nearest live ET,
+      ET + TT, tetanus or Black Quarter dose 1 to 6 days after ``on``, with
+      its programme (one before it is the deferral rule's refusal);
+    * ``live_doses_near`` (a PPR or goat pox record, R35, R38): the nearest
+      live PPR or Goat Pox dose 1 to JUVENILE_SECOND_DOSE_MIN_GAP_DAYS - 1
+      (27) days from ``on``, either side, never on it (one handling), with
+      its programme.
+
+    Never a refusal. One statement (vaccine_dose_lines: live records, read by
+    the evidence rule, by dose day)."""
+    ids = sorted(set(animal_ids))
+    if not ids or not gives.warns:
+        return SpacingDoses({}, {}, {})
+    spacing_reach = vaccine_deferrals.FMD_CLOSTRIDIAL_SPACING_DAYS - 1
+    live_reach = JUVENILE_SECOND_DOSE_MIN_GAP_DAYS - 1
+    reach = timedelta(days=live_reach if gives.gives_live else spacing_reach)
+    fmd_near: dict[int, date] = {}
+    clostridial_after: dict[int, tuple[date, str]] = {}
+    live_near: dict[int, tuple[date, str]] = {}
+    clostridial_order = vaccine_deferrals.FMD_CLOSTRIDIAL_PROGRAMMES
+    live_order = (_PPR, _GOAT_POX)
+    for line in await vaccine_dose_lines(db, farm_id, ids, upto=on + reach, since=on - reach):
+        gap = (line.dose_day - on).days
+        if gives.gives_clostridial and _FMD in line.programmes and abs(gap) <= spacing_reach:
+            found = fmd_near.get(line.animal_id)
+            if found is None or abs(gap) < abs((found - on).days):
+                fmd_near[line.animal_id] = line.dose_day
+        clostridial = _named(line.programmes, clostridial_order)
+        if gives.gives_fmd and clostridial is not None and 1 <= gap <= spacing_reach:
+            after = clostridial_after.get(line.animal_id)
+            if after is None or gap < (after[0] - on).days:
+                clostridial_after[line.animal_id] = (line.dose_day, clostridial)
+        live = _named(line.programmes, live_order)
+        if gives.gives_live and live is not None and 1 <= abs(gap) <= live_reach:
+            near = live_near.get(line.animal_id)
+            if near is None or abs(gap) < abs((near[0] - on).days):
+                live_near[line.animal_id] = (line.dose_day, live)
+    return SpacingDoses(fmd_near, clostridial_after, live_near)
+
+
+async def fmd_doses_near(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], on: date
+) -> dict[int, date]:
+    """Each animal's live FMD dose day nearest to ``on`` less than
+    FMD_CLOSTRIDIAL_SPACING_DAYS (7) days from it, before or after
+    (dated-repeats-and-young-stock-guards; register CAL-FMD (3) read either
+    way round, owner research item R33): the warning a record giving ET,
+    ET + TT, tetanus or Black Quarter shows (spacing_doses_near's first
+    family). The one deferral rule (FMD_CLOSTRIDIAL_SPACING) already keeps
+    FMD a week after a clostridial dose; this is the other order, and never
+    refuses."""
+    found = await spacing_doses_near(
+        db, farm_id, animal_ids, on, gives=RecordSpacing(gives_clostridial=True)
+    )
+    return dict(found.fmd_doses_near)
 
 
 async def vaccine_dose_lines(
@@ -4192,19 +4665,20 @@ async def load_deferral_facts(
     kind: ListKind,
     list_task: Task | None = None,
     market_holds: Mapping[int, tuple[tuple[date, date], ...]] | None = None,
+    fmd_owed: Mapping[int, "OwedDose"] | None = None,
 ) -> dict[int, DeferralFacts]:
     """The one deferral rule's facts for these animals, for judging
     ``programmes`` (None: an unnamed vaccine) on ``days`` on a ``kind`` list
-    (D2). A bounded number of set-based statements; every HealthEvent read
-    is live (hfu-09). Each fact keeps its date, so the rule reads each day
-    through its own day (I12): pen moves, services and their outcomes,
-    kiddings and losses, adult PPR and clostridial doses by their dose day,
-    the market rule as of each day, the Qurbani lots, non-voided marks and
-    the disease holds (PLACED and CLEARED actions, an episode dated from its
-    live suspicion record when earlier). The asks (pending clostridial
-    duties, open rounds still asking one, the judged list's own) are read
-    only when ``today`` is among ``days``; the current hold flags count on
-    ``today`` only.
+    (D2). A fixed number of set-based, farm-scoped statements whatever the
+    herd's size; every HealthEvent read is live (hfu-09: vaccine_dose_lines,
+    owed_doses). Each fact keeps its date, so the rule reads each day through
+    its own day (I12): pen moves, services and their outcomes, kiddings and
+    losses, adult PPR and clostridial doses by their dose day, the market rule
+    as of each day, the Qurbani lots, non-voided marks and the disease holds
+    (PLACED and CLEARED actions, an episode dated from its live suspicion
+    record when earlier). The asks (pending clostridial duties, open rounds
+    still asking one, the judged list's own) are read only when ``today`` is
+    among ``days``; the current hold flags count on ``today`` only.
 
     The market inputs (RI2) are built here whenever FMD is judged on a
     market list (herd, kids', booster, owed), for the males in the sale
@@ -4213,7 +4687,27 @@ async def load_deferral_facts(
     (dashboard.fmd_sale_stock_clause), his live records' withdrawals, on an
     owed list his first market-ready day of the current stay, and his owed
     FMD chain's dated holds (one owed_doses call). ``market_holds``: only an
-    owed caller passing the same owed_doses map (list_owed_session_candidates)."""
+    owed caller passing the same owed_doses map (list_owed_session_candidates).
+
+    Repair 1 of dated-repeats-and-young-stock-guards adds, each only when its
+    rule can fire:
+
+    * FMD-first (R37): when a clostridial or unnamed vaccine is judged, the
+      males of a Qurbani lot F that the festival hold keeps on a judged day
+      from fmd_first_from(F) to the catch-up eve get their FMD and
+      clostridial dose days (from the same dose-lines read); when the farm's
+      today is judged and falls from fmd_first_from(F) to Bakrid - 61, also
+      the FMD asks listed for them (_listed_asks), the clostridial asks their
+      FMD would wait for, and their owed FMD dose (``fmd_owed``: the caller's
+      owed map, else the owed_doses call the spacing facts make).
+    * The second-dose season (R39): when PPR, Goat Pox or an unnamed vaccine
+      is judged on a herd-type list a person did not declare and a judged
+      day falls in June to September, every judged animal's valid PPR and
+      Goat Pox doses (both sexes, full history, the same dose-lines read)
+      with the record date and whether it was juvenile, and one
+      VaccineTemplate statement for the first-dose ages. The Bakrid reads
+      go through this module's names, so a test that places no calendar
+      loads no lot."""
     ids = sorted(set(animal_ids))
     judged = sorted(set(days))
     if not ids or not judged:
@@ -4222,6 +4716,17 @@ async def load_deferral_facts(
     wanted = set(programmes)
     needs_ppr = _PPR in wanted or None in wanted
     needs_fmd = _FMD in wanted or None in wanted
+    # Repair 1 (R37): a clostridial or unnamed dose FMD-first may hold.
+    needs_clostridial = None in wanted or bool(wanted & _CLOSTRIDIAL)
+    # Repair 1 (R39): a herd round a person declared (no title key) is never
+    # held by the season.
+    owner_declared = kind == ListKind.HERD and list_task is not None and list_task.title_key is None
+    needs_season = (
+        (None in wanted or bool(wanted & _LIVE_COURSE))
+        and kind in vaccine_deferrals.HERD_TYPE_LISTS
+        and not owner_declared
+        and any(day.month in JUVENILE_SECOND_DOSE_BLOCKED_MONTHS for day in judged)
+    )
     farm = await db.get(Farm, farm_id)
     timezone_name = farm.timezone if farm is not None else "Asia/Kolkata"
     animals = (
@@ -4372,35 +4877,144 @@ async def load_deferral_facts(
                 losses.setdefault(doe, []).append(lost_on)
             if failed_on is not None:
                 failed.setdefault(doe, []).append(failed_on)
+    # The Qurbani lots (read before the doses: FMD-first needs them).
+    lots: dict[int, set[date]] = {}
+    festivals = {
+        festival
+        for day in judged
+        for festival in (
+            vaccine_hold_bakrid(day, fmd=True),
+            vaccine_hold_bakrid(day, fmd=False),
+            festival_hold_bakrid(day),
+        )
+        if festival is not None
+    }
+    if males:
+        for festival in sorted(festivals):
+            for animal_id in (
+                await db.execute(
+                    select(Animal.id).where(
+                        Animal.farm_id == farm_id,
+                        Animal.id.in_(males),
+                        qurbani_cohort(festival),
+                    )
+                )
+            ).scalars():
+                lots.setdefault(int(animal_id), set()).add(festival)
+    # Repair 1 (R37): the lot males in their FMD-first days on a judged day
+    # (the festival hold keeps them for F, from fmd_first_from(F) to the
+    # catch-up eve), and those whose FMD-first week holds the farm's today.
+    fmd_first: dict[int, set[date]] = {}
+    if needs_clostridial:
+        for animal_id, held_for in lots.items():
+            for festival in held_for:
+                if any(
+                    fmd_first_from(festival) <= day < bakrid_catch_up_day(festival)
+                    and festival_hold_bakrid(day) == festival
+                    for day in judged
+                ):
+                    fmd_first.setdefault(animal_id, set()).add(festival)
+    fmd_first_today = (
+        sorted(
+            animal_id
+            for animal_id, held_for in fmd_first.items()
+            if any(
+                fmd_first_from(festival) <= today < no_fmd_from(festival) for festival in held_for
+            )
+        )
+        if today in judged
+        else []
+    )
     adult_ppr: dict[int, list[date]] = {}
     clostridial: dict[int, list[date]] = {}
-    if needs_ppr or needs_fmd:
+    fmd_doses: dict[int, list[date]] = {}
+    live_doses: dict[int, list[LiveCourseDose]] = {}
+    # dated-repeats-and-young-stock-guards (register Q6): on the kids' and
+    # booster lists a clostridial dose given since the 1st of the judged
+    # month holds FMD to the next month's kids' round.
+    spacing_from = first - _SPACING_BACK
+    if kind in vaccine_deferrals.KIDS_SPACING_LISTS:
+        spacing_from = min(spacing_from, first.replace(day=1))
+    if needs_ppr or needs_fmd or needs_season or fmd_first:
+        # One read for every dose fact: the females' adult PPR doses (full
+        # history), every judged goat's clostridial doses for FMD, the
+        # FMD-first males' FMD and clostridial doses, and (both sexes, full
+        # history) the season's live course doses.
         lines = await vaccine_dose_lines(
             db,
             farm_id,
-            females if needs_ppr and not needs_fmd else found,
+            found if needs_fmd or needs_season or fmd_first else females,
             upto=last,
-            since=None if needs_ppr else first - _SPACING_BACK,
+            since=None if needs_ppr or needs_season else spacing_from,
         )
+        first_ages: dict[str, float | None] = {}
+        if needs_season:
+            first_ages = {
+                str(name): (float(age) if age is not None else None)
+                for name, age in (
+                    await db.execute(
+                        select(VaccineTemplate.name, VaccineTemplate.first_dose_age_months).where(
+                            VaccineTemplate.name.in_(sorted(_LIVE_COURSE))
+                        )
+                    )
+                ).all()
+            }
         for line in lines:
-            if needs_ppr and _PPR in line.programmes and base[line.animal_id]["sex"] == "F":
-                dob = base[line.animal_id]["dob"]
+            animal_id = line.animal_id
+            if needs_ppr and _PPR in line.programmes and base[animal_id]["sex"] == "F":
+                dob = base[animal_id]["dob"]
                 if dob is None or dob <= add_months(
                     line.dose_day, -vaccine_deferrals.POSSIBLE_PREGNANCY_MIN_AGE_MONTHS
                 ):
-                    adult_ppr.setdefault(line.animal_id, []).append(line.dose_day)
+                    adult_ppr.setdefault(animal_id, []).append(line.dose_day)
             if (
-                needs_fmd
+                (needs_fmd or animal_id in fmd_first)
                 and line.programmes & _CLOSTRIDIAL
+                and line.dose_day >= spacing_from
+            ):
+                clostridial.setdefault(animal_id, []).append(line.dose_day)
+            if (
+                animal_id in fmd_first
+                and _FMD in line.programmes
                 and line.dose_day >= first - _SPACING_BACK
             ):
-                clostridial.setdefault(line.animal_id, []).append(line.dose_day)
-    asks: dict[int, list[ClostridialAsk]] = {}
-    if needs_fmd and today in judged:
-        for animal_id, ask in await _clostridial_asks(
-            db, farm_id, found, today=today, list_task=list_task
+                fmd_doses.setdefault(animal_id, []).append(line.dose_day)
+            if needs_season:
+                dob = base[animal_id]["dob"]
+                for programme in sorted(_LIVE_COURSE & line.programmes):
+                    counts_from = valid_dose_from(programme, first_ages.get(programme), dob)
+                    if counts_from is not None and line.record_date < counts_from:
+                        continue
+                    live_doses.setdefault(animal_id, []).append(
+                        LiveCourseDose(
+                            programme,
+                            line.record_date,
+                            dob is not None
+                            and line.record_date < add_months(dob, JUVENILE_DOSE_MAX_AGE_MONTHS),
+                        )
+                    )
+    asks: dict[int, list[ListedAsk]] = {}
+    fmd_asks: dict[int, list[ListedAsk]] = {}
+    if today in judged and (needs_fmd or fmd_first_today):
+        for animal_id, ask in await _listed_asks(
+            db,
+            farm_id,
+            found if needs_fmd else fmd_first_today,
+            today=today,
+            list_task=list_task,
+            components=_CLOSTRIDIAL,
         ):
             asks.setdefault(animal_id, []).append(ask)
+    if fmd_first_today:
+        for animal_id, ask in await _listed_asks(
+            db,
+            farm_id,
+            fmd_first_today,
+            today=today,
+            list_task=list_task,
+            components=_FMD_ONLY,
+        ):
+            fmd_asks.setdefault(animal_id, []).append(ask)
     market_days: dict[int, set[date]] = {}
     since: dict[int, date] = {}
     withdrawals: dict[int, list[tuple[date, date]]] = {}
@@ -4474,29 +5088,6 @@ async def load_deferral_facts(
                 ).items()
                 if dose.market_holds
             }
-    lots: dict[int, set[date]] = {}
-    festivals = {
-        festival
-        for day in judged
-        for festival in (
-            vaccine_hold_bakrid(day, fmd=True),
-            vaccine_hold_bakrid(day, fmd=False),
-            festival_hold_bakrid(day),
-        )
-        if festival is not None
-    }
-    if males:
-        for festival in sorted(festivals):
-            for animal_id in (
-                await db.execute(
-                    select(Animal.id).where(
-                        Animal.farm_id == farm_id,
-                        Animal.id.in_(males),
-                        qurbani_cohort(festival),
-                    )
-                )
-            ).scalars():
-                lots.setdefault(int(animal_id), set()).add(festival)
     marks: dict[int, list[Mark]] = {}
     for animal_id, marked_on, signs, mark_id in (
         await db.execute(
@@ -4520,10 +5111,42 @@ async def load_deferral_facts(
             Mark(marked_on, frozenset(signs or ()), int(mark_id))
         )
     actions = await _hold_actions(db, farm_id, found, timezone_name)
+    # dated-repeats-and-young-stock-guards (register Q6): the animals whose FMD
+    # is owed from a kids' or booster list's spacing hold (the month-later
+    # spacing applies once), with the day that hold owes it from; repair 1
+    # (R37): the FMD-first males' owed FMD dose, from the same owed map (the
+    # caller's, else one owed_doses call).
+    needs_spacing_owed = needs_fmd and kind in vaccine_deferrals.SPACING_LISTS
+    owed_fmd: Mapping[int, OwedDose] = {}
+    if needs_spacing_owed or fmd_first_today:
+        owed_fmd = (
+            fmd_owed
+            if fmd_owed is not None
+            else {
+                animal_id: dose
+                for (animal_id, _programme), dose in (
+                    await owed_doses(db, farm_id, animal_ids=found, programmes=[_FMD])
+                ).items()
+            }
+        )
+    # The FMD-first males get them too: fmd_feasible_from reads every FMD hold
+    # of theirs, a kids' month hold included.
+    spacing_animals = set(found) if needs_spacing_owed else set(fmd_first_today)
+    spacing_owed: dict[int, tuple[date, date | None]] = {
+        animal_id: (dose.deferred_on, dose.give_from)
+        for animal_id, dose in owed_fmd.items()
+        if animal_id in spacing_animals
+        and dose.reason == DeferralReason.FMD_CLOSTRIDIAL_SPACING.value
+        and dose.anchor_kind in vaccine_deferrals.KIDS_SPACING_LISTS
+    }
+    owed_today = {
+        animal_id: owed_fmd[animal_id] for animal_id in fmd_first_today if animal_id in owed_fmd
+    }
     in_stream = set(stream)
     facts: dict[int, DeferralFacts] = {}
     for animal_id in found:
         values = base[animal_id]
+        owed_dose = owed_today.get(animal_id)
         facts[animal_id] = DeferralFacts(
             **values,
             bucket_moves=tuple(moves.get(animal_id, ())),
@@ -4534,6 +5157,12 @@ async def load_deferral_facts(
             adult_ppr_dose_days=tuple(adult_ppr.get(animal_id, ())),
             clostridial_dose_days=tuple(clostridial.get(animal_id, ())),
             clostridial_asks=tuple(asks.get(animal_id, ())),
+            fmd_dose_days=tuple(fmd_doses.get(animal_id, ())),
+            fmd_asks=tuple(fmd_asks.get(animal_id, ())),
+            fmd_owed=owed_dose is not None,
+            fmd_owed_from=owed_dose.give_from if owed_dose is not None else None,
+            live_course_doses=tuple(live_doses.get(animal_id, ())),
+            owner_declared_list=owner_declared,
             market_ready_days=frozenset(market_days.get(animal_id, ())),
             market_ready_since=since.get(animal_id),
             withdrawals=tuple(sorted(withdrawals.get(animal_id, ()))),
@@ -4541,6 +5170,11 @@ async def load_deferral_facts(
             marks=tuple(marks.get(animal_id, ())),
             holds=hold_spans(actions.get(animal_id, ())),
             market_holds=tuple(holds.get(animal_id, ())) if animal_id in in_stream else (),
+            fmd_spacing_owed=animal_id in spacing_owed,
+            fmd_spacing_hold=spacing_owed[animal_id][1] if animal_id in spacing_owed else None,
+            fmd_spacing_hold_from=(
+                spacing_owed[animal_id][0] if animal_id in spacing_owed else None
+            ),
         )
     return facts
 
@@ -4619,28 +5253,32 @@ async def _hold_actions(
     return actions
 
 
-async def _clostridial_asks(
+async def _listed_asks(
     db: AsyncSession,
     farm_id: int,
     animal_ids: Sequence[int],
     *,
     today: date,
     list_task: Task | None,
-) -> list[tuple[int, ClostridialAsk]]:
-    """The clostridial doses listed for these animals on ``today`` (R7): their
-    PENDING per-animal and batch vaccine duties giving one and due by today
-    + 6 (any age: an abandoned duty holds FMD while it stays PENDING), the
-    open herd rounds still asking one, due from owing_round_horizon to today
-    + 6, and the judged list's own ask (a round asking a clostridial
-    component of her)."""
+    components: frozenset[str],
+) -> list[tuple[int, ListedAsk]]:
+    """The doses of ``components`` listed for these animals on ``today`` (R7;
+    repair 1, R37): their PENDING per-animal and batch vaccine duties giving
+    one and due by today + 6 (any age: an abandoned duty asks while it stays
+    PENDING), the open herd rounds still asking one, due from
+    owing_round_horizon to today + 6, and the judged list's own ask (a round
+    asking one of them of her). The clostridial asks FMD waits for
+    (_clostridial_asks) and a Bakrid sale male's FMD asks his clostridial
+    dose waits for, in FMD-first, read the same way."""
     reach = today + _LISTED_REACH
     skip_id = list_task.id if list_task is not None else None
-    found: list[tuple[int, ClostridialAsk]] = []
+    ids = list(animal_ids)
+    found: list[tuple[int, ListedAsk]] = []
     own_duties = await db.execute(
         select(Task.id, Task.animal_id, Task.title, Task.category, Task.title_key, Task.due_date)
         .where(
             Task.farm_id == farm_id,
-            Task.animal_id.in_(list(animal_ids)),
+            Task.animal_id.in_(ids),
             Task.status == TaskStatus.PENDING.value,
             Task.category == TaskCategory.VACCINE.value,
             Task.due_date <= reach,
@@ -4650,8 +5288,8 @@ async def _clostridial_asks(
     for task_id, animal_id, title, category, title_key, due in own_duties.all():
         if task_id == skip_id or animal_id is None:
             continue
-        if set(programmes_given_by_task(title, category)) & _CLOSTRIDIAL:
-            found.append((int(animal_id), ClostridialAsk(due, "duty", int(task_id), title_key)))
+        if set(programmes_given_by_task(title, category)) & components:
+            found.append((int(animal_id), ListedAsk(due, "duty", int(task_id), title_key)))
     batch_duties = await db.execute(
         select(Task.id, Animal.id, Task.title, Task.category, Task.title_key, Task.due_date)
         .join(
@@ -4667,7 +5305,7 @@ async def _clostridial_asks(
             Task.status == TaskStatus.PENDING.value,
             Task.category == TaskCategory.VACCINE.value,
             Task.due_date <= reach,
-            Animal.id.in_(list(animal_ids)),
+            Animal.id.in_(ids),
             Animal.status == AnimalStatus.ACTIVE.value,
             Animal.current_bucket == Bucket.QUARANTINE.value,
         )
@@ -4676,16 +5314,16 @@ async def _clostridial_asks(
     for task_id, animal_id, title, category, title_key, due in batch_duties.all():
         if task_id == skip_id:
             continue
-        if set(programmes_given_by_task(title, category)) & _CLOSTRIDIAL:
-            found.append((int(animal_id), ClostridialAsk(due, "batch", int(task_id), title_key)))
+        if set(programmes_given_by_task(title, category)) & components:
+            found.append((int(animal_id), ListedAsk(due, "batch", int(task_id), title_key)))
     horizon = owing_round_horizon(today)
-    for component in sorted(_CLOSTRIDIAL):
+    for component in sorted(components):
         target = aliased(HealthRoundTarget)
         other_round = aliased(HealthRound)
         other_task = aliased(Task)
         conditions: list[ColumnElement[bool]] = [
             target.farm_id == farm_id,
-            target.animal_id.in_(list(animal_ids)),
+            target.animal_id.in_(ids),
             *_round_still_asks(component, target, other_round, other_task),
             other_task.due_date >= horizon,
             other_task.due_date <= reach,
@@ -4699,11 +5337,11 @@ async def _clostridial_asks(
                 .order_by(target.animal_id, other_task.due_date, other_task.id)
             )
         ).all():
-            found.append((int(animal_id), ClostridialAsk(due, "round", int(task_id), title_key)))
+            found.append((int(animal_id), ListedAsk(due, "round", int(task_id), title_key)))
     if list_task is not None and is_herd_round(list_task):
         own_round = await db.get(HealthRound, list_task.id)
         asked = (
-            [name for name in own_round.required_components if name in _CLOSTRIDIAL]
+            [name for name in own_round.required_components if name in components]
             if own_round is not None
             else []
         )
@@ -4712,7 +5350,7 @@ async def _clostridial_asks(
                 await db.execute(
                     select(HealthRoundTarget.animal_id).where(
                         HealthRoundTarget.task_id == list_task.id,
-                        HealthRoundTarget.animal_id.in_(list(animal_ids)),
+                        HealthRoundTarget.animal_id.in_(ids),
                         ~exists().where(
                             HealthRoundExclusion.task_id == HealthRoundTarget.task_id,
                             HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
@@ -4726,12 +5364,25 @@ async def _clostridial_asks(
                 found.append(
                     (
                         int(animal_id),
-                        ClostridialAsk(
-                            list_task.due_date, "own", list_task.id, list_task.title_key
-                        ),
+                        ListedAsk(list_task.due_date, "own", list_task.id, list_task.title_key),
                     )
                 )
     return found
+
+
+async def _clostridial_asks(
+    db: AsyncSession,
+    farm_id: int,
+    animal_ids: Sequence[int],
+    *,
+    today: date,
+    list_task: Task | None,
+) -> list[tuple[int, ClostridialAsk]]:
+    """The clostridial doses listed for these animals on ``today`` (R7): the
+    asks FMD waits for (_listed_asks over FMD_CLOSTRIDIAL_PROGRAMMES)."""
+    return await _listed_asks(
+        db, farm_id, animal_ids, today=today, list_task=list_task, components=_CLOSTRIDIAL
+    )
 
 
 async def vaccine_deferrals_for(
@@ -5913,12 +6564,16 @@ async def list_owed_session_candidates(
     group_filter: Callable[[tuple[str, ...]], bool],
     festival: date | None = None,
     festival_only: bool = False,
+    lot_of: date | None = None,
 ) -> list[OwedSessionGroup]:
-    """The owed doses listable on ``today`` (a session day or a Bakrid
-    catch-up day), judged that day with every fact and every ask (I9):
+    """The owed doses listable on ``today`` (a session day, a Bakrid
+    catch-up day or a pre-hold FMD day), judged that day with every fact and
+    every ask (I9):
 
     * owed (owed_doses), and on a catch-up day that is no session day only
       the chains a BAKRID row of ``festival`` holds;
+    * with ``lot_of`` (a pre-hold FMD day, repair 1, R37): only the FMD
+      doses of the males of that Bakrid's lot (their facts' qurbani_lots);
     * no row of the animal and programme dated today (another list deferred
       her today);
     * not deferred by the rule today on an OWED list;
@@ -5927,15 +6582,18 @@ async def list_owed_session_candidates(
       due before the next session;
     * round-eligible (never a goat in purchase-batch quarantine).
 
-    Grouped per animal (_group_of) and filtered by ``group_filter`` (the
-    caller's stage and the worm-check months)."""
+    The facts get this owed map's FMD entries (``fmd_owed``), so the
+    clostridial stage's ET judgement sees a Bakrid sale male's owed FMD with
+    no second owed_doses call. Grouped per animal (_group_of) and filtered by
+    ``group_filter`` (the caller's stage and the worm-check months)."""
     owed = await owed_doses(db, farm_id)
     if not owed:
         return []
     pairs = [
         key
         for key, dose in owed.items()
-        if not festival_only or (festival is not None and festival in dose.festivals)
+        if (not festival_only or (festival is not None and festival in dose.festivals))
+        and (lot_of is None or key[1] == _FMD)
     ]
     if not pairs:
         return []
@@ -5977,7 +6635,18 @@ async def list_owed_session_candidates(
         today=today,
         kind=ListKind.OWED,
         market_holds=holds,
+        fmd_owed={
+            animal_id: dose for (animal_id, programme), dose in owed.items() if programme == _FMD
+        },
     )
+    if lot_of is not None:
+        pairs = [
+            (animal_id, programme)
+            for animal_id, programme in pairs
+            if animal_id in facts and lot_of in facts[animal_id].qurbani_lots
+        ]
+        if not pairs:
+            return []
     next_session = next_vaccination_session(today + timedelta(days=1))
     own_duties: dict[int, set[str]] = {}
     for animal_id, title, category in (

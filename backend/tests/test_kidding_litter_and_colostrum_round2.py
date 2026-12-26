@@ -53,6 +53,8 @@ from app.models import (
     VaccineTemplate,
 )
 from app.services.health import (
+    DATED_REPEAT_MIN_DAYS,
+    ET_GROWER_NEXT_DUE_AUTHORITY,
     KID_EARLY_ET_BOOSTER_KEY,
     KID_EARLY_ET_KEY,
     KID_EARLY_ET_NEXT_DUE_AUTHORITY,
@@ -60,6 +62,7 @@ from app.services.health import (
     POST_KIDDING_TT_KEY,
     counted_schedule_doses,
     et_dam_protection,
+    first_day_on_or_after,
     load_dose_evidence,
     record_programmes,
     vaccination_schedule_for_animal,
@@ -74,6 +77,7 @@ from app.services.vaccine_course import (
     next_vaccination_session,
     valid_dose_from,
 )
+from app.utils import add_months
 
 from .business_day import pin_business_day
 from .conftest import owner_with_farm
@@ -928,7 +932,24 @@ async def test_r2_et_08_a_copy_of_the_first_dose_is_dated_and_its_booster_is_not
     merge_near_duplicates). (i) A day-7 dose, then one on day 35: the
     booster, stored as entered; the course is boosted. (ii) A dose 13 days
     after the first is a copy of it, dated like it; one 14 days after is
-    the booster, never dated."""
+    the booster, never dated.
+
+    dated-repeats-and-young-stock-guards re-baseline (owner sign-off R30,
+    register Q6, KNOWN-GAP): the booster that completes such an early course
+    is now dated by the farm protocol, never the kid's early-ET date: the
+    course does not start the protocol's clock, so its date is the 1st of
+    the month the kid turns 2 months, raised to the first 1st at least 15
+    days after the booster, for a young female ('Farm protocol: grower
+    ET')."""
+
+    def protocol_date(booster_on: date) -> str:
+        return iso(
+            max(
+                add_months(KIDDING_DAY, 2).replace(day=1),
+                first_day_on_or_after(booster_on + timedelta(days=DATED_REPEAT_MIN_DAYS)),
+            )
+        )
+
     # (i)
     headers, farm_id = await swept_farm(client, monkeypatch, email="r2-et08-i@farm.in")
     _doe, kid, _duty = await unprotected_kid(client, headers, farm_id, "R2-E8")
@@ -936,7 +957,10 @@ async def test_r2_et_08_a_copy_of_the_first_dose_is_dated_and_its_booster_is_not
     one_event(await record_dose(client, headers, kid, DAY_7, **ET_ONLY))
     day_35 = pin_business_day(monkeypatch, KIDDING_DAY + timedelta(days=35))
     booster = one_event(await record_dose(client, headers, kid, day_35, **ET_ONLY))
-    assert (booster["next_due_date"], booster["next_due_authority"]) == (None, None)
+    assert (booster["next_due_date"], booster["next_due_authority"]) == (
+        protocol_date(day_35),
+        ET_GROWER_NEXT_DUE_AUTHORITY,
+    )
     assert await et_course(farm_id, kid) == (2, 2)
     row = await schedule_row(kid)
     assert (row["status"], row["below_min_age_dose"], row["latest_dose_id"]) == (
@@ -963,7 +987,10 @@ async def test_r2_et_08_a_copy_of_the_first_dose_is_dated_and_its_booster_is_not
             assert await et_course(farm_id, kid) == (2, 1)
             assert (await schedule_row(kid))["next_due"] == later + timedelta(days=28)
         else:
-            assert (second["next_due_date"], second["next_due_authority"]) == (None, None)
+            assert (second["next_due_date"], second["next_due_authority"]) == (
+                protocol_date(later),
+                ET_GROWER_NEXT_DUE_AUTHORITY,
+            )
             assert await et_course(farm_id, kid) == (2, 2)
 
 

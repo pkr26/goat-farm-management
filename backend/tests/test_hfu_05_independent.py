@@ -766,7 +766,11 @@ async def test_an_under_age_dose_from_before_the_upgrade_is_left_to_the_course_w
     no longer credits it (health-fu-05 R8; before, today's window credited
     it): the age gate excludes the one-month-old kid instead, the round
     closes, and the February 4-month kids' round still lists the kid and
-    asks it for PPR."""
+    asks it for PPR.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): February is a
+    worm-check month, so that round is given from the 10th and the sweep
+    runs on 10 February."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -789,7 +793,7 @@ async def test_an_under_age_dose_from_before_the_upgrade_is_left_to_the_course_w
     task = await _task(task_id)
     assert (task.status, task.completed_by_id) == ("DONE", owner_id)
 
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     (first,) = [
         task

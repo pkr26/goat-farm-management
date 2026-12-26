@@ -11,6 +11,9 @@
  * health form for a worker who may record health events.
  */
 
+// dated-repeats-and-young-stock-guards re-baseline: the booster round is the
+// 'Booster and repeat round' (register KNOWN-GAP: it also lists dated repeats).
+
 import { screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,7 +97,7 @@ function duty(id: number, overrides: Record<string, unknown>) {
 
 // The backend's English fallback titles (services/cadence.py, kidding.py).
 const BOOSTER_EN =
-  "Booster round (March 2026): Goat Pox — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)";
+  "Booster and repeat round (March 2026): Goat Pox — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)";
 const FIRST_DOSE_EN =
   "Kids' first vaccinations at 3 months (March 2026): FMD, PPR, Goat Pox — listed kids only (younger kids get theirs in a later month's round)";
 // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
@@ -175,7 +178,7 @@ describe("worker tablet: young-stock duties (independent, round 5)", () => {
     renderBoard();
 
     const booster = await screen.findByText(
-      "బూస్టర్ టీకా రౌండ్ (మార్చి 2026): మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
+      "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్ (మార్చి 2026): మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు లేదా తేదీ ప్రకారం మళ్లీ వేసే డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
     );
     expect(booster).toBeInTheDocument();
     expect(

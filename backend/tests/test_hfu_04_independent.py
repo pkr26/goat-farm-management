@@ -203,6 +203,10 @@ async def two_month_farm(
     the months of the 120-day dates; KID-MAY, KID-APR and KID-JAN are born
     15 Sep 2024, 10 Aug 2024 and 20 Nov 2024 (15 Jan 2025, 10 Dec 2024 and
     20 Mar 2025 before), and KID-APR's camp dose is of 20 Dec 2024.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): August is a
+    worm-check month, so its kids' round of FMD, PPR and Goat Pox is given
+    from the 10th; the farm is also swept on 10 August.
     """
     headers, farm_id = await new_farm(client)
     ids = {
@@ -225,6 +229,8 @@ async def two_month_farm(
         await seed_dose(farm_id, ids["KID-JAN"], name, date(2025, 7, 15))
     await seed_dose(farm_id, ids["KID-JAN"], "FMD", date(2025, 7, 30))
     freeze_all(monkeypatch, AUGUST_1)
+    await run_ensure(farm_id)
+    freeze_all(monkeypatch, AUGUST_1 + timedelta(days=9))
     await run_ensure(farm_id)
     freeze_all(monkeypatch, SEPTEMBER_1)
     await run_ensure(farm_id)

@@ -244,8 +244,14 @@ async def test_with_no_exclusion_a_section_two_line_names_no_hold(
     # herd-round-deferrals-and-spacing re-baseline: her ET course is on record,
     # so no kids' ET round asks her ET while the 4-month round asks her FMD
     # (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    # dated-repeats-and-young-stock-guards re-baseline: the course's second
+    # dose carries the vet's yearly date. Without it she is a young female the
+    # farm protocol repeats ET for 4 months on (1 October, register
+    # KNOWN-GAP), November's booster-and-repeat round asks that ET, and a kid
+    # listed for ET in a month gets its FMD the next month (Q6), so the
+    # 4-month round would not ask her FMD.
     await seed_dose(farm_id, kid, ET, date(2026, 5, 4))
-    await seed_dose(farm_id, kid, ET, date(2026, 6, 1))
+    await seed_dose(farm_id, kid, ET, date(2026, 6, 1), next_due=date(2027, 6, 1))
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
     four_month = await _four_month_round(farm_id)

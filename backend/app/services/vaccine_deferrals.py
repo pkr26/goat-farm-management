@@ -19,7 +19,10 @@ The rules, first match wins (``deferral_for``):
    kidding + 13 (EKD-14 and kidding + 14 are dosing days), nor from an
    abortion through loss + 13, nor for a doe in the kidding pen who has not
    kidded there. Every list but a triggered one (the tetanus after a hard
-   kidding, herd-vaccines-02's).
+   kidding, herd-vaccines-02's). An open service with no kidding or loss
+   recorded is quiet through EKD + 18, her latest planned kidding plus 13
+   (dated-repeats-and-young-stock-guards, owner research follow-up R27:
+   young_stock.KIDDING_LATEST_AFTER_EKD_DAYS), and owed from EKD + 19.
 3. BAKRID_FMD and 4. BAKRID_VACCINE (CAL-BAKRID): the Qurbani lot gets no
    FMD (nor an unnamed vaccine) from Bakrid - 60, and no other vaccine from
    Bakrid - 28, through Bakrid + 6; the held doses are owed on the catch-up
@@ -35,7 +38,8 @@ The rules, first match wins (``deferral_for``):
    not kept as a sire: dashboard.fmd_sale_stock_clause), and an owed list
    holds him until 60 days after he first became market-ready in his current
    MALE_KIDS stay. A weigh-in under 24 kg or a short withdrawal never ends a
-   hold.
+   hold. A male of the lot the festival hold keeps that day (``lot_festival``,
+   the one test FMD-first reads too) is the Bakrid guard's, never held here.
 6. PPR_LATE_PREGNANCY (Q17, Q14): no PPR from gestation day 90.
 7. PPR_POSSIBLE_PREGNANCY (Q17): a doe with an adult PPR dose gets none
    while she may be in kid.
@@ -47,16 +51,39 @@ The rules, first match wins (``deferral_for``):
 10. EARLY_PREGNANCY (pregnancy programme 'Service to day 41'): no vaccine
     from a herd-type list in the first 41 days after a service.
 11. FMD_CLOSTRIDIAL_SPACING (CAL-FMD (3)): FMD waits 7 days after an ET,
-    ET + TT, tetanus or Black Quarter dose, or one listed for her.
+    ET + TT, tetanus or Black Quarter dose, or one listed for her. On the
+    kids' and booster lists (dated-repeats-and-young-stock-guards, register
+    Q6: 'a kid listed for an ET step in a month gets its FMD the next
+    month') a clostridial dose given that month, or one listed for her,
+    holds FMD to the next month's kids' FMD round day
+    (young_stock.kids_fmd_round_day), once per due dose: when her FMD is
+    already owed from such a hold on an earlier kids' or booster list, the
+    7-day spacing applies, so FMD is never pushed month after month. For a
+    Bakrid sale male (repair 1, owner research item R37) the order turns
+    round only in the week before his 60 days without FMD (``fmd_first_from``
+    to Bakrid - 61): his FMD stops waiting for an ask whose dose day falls in
+    it (``clostridial_first_reaches``), his ET, ET + TT, tetanus or Black
+    Quarter dose waits 7 days after his FMD dose or after the day his FMD is
+    still due and possible before the hold (``fmd_first_holds``,
+    ``fmd_feasible_from``), and a month-later hold never pushes his FMD past
+    the hold. His own duty and a wound tetanus are never held.
 12. FITNESS (Q17 decision 6, OD-18): a crew's 'Not fit today' mark: a live
     vaccine waits for any sign, a killed one for fever or illness only.
+13. JUVENILE_SECOND_DOSE_SEASON (dated-repeats-and-young-stock-guards,
+    register Q6, Q17; repair 1, owner research item R39): a PPR, Goat Pox or
+    unnamed dose to a goat whose every valid dose of it dated before the dose
+    day was given under 6 months (``juvenile_second_dose``: her second dose)
+    is never given in June to September on the herd (not a round a person
+    declared), kids', booster, owed and record lists, and is owed from 10
+    October. A first dose is never held, nor a batch, outbreak, triggered or
+    own-duty list.
 
 Every judgement is made on one day (a record's or review's dose day): facts
 dated after it are ignored, and the asks (pending duties and open rounds
-still asking a clostridial dose) count only when that day is the farm's
-today. give_from, the day the dose is owed from, is always after the day
-judged; deferral_for raises it to the next day, with a warning, if a rule
-ever returns less.
+still asking a clostridial dose, or a Bakrid sale male's FMD) and his owed
+FMD dose count only when that day is the farm's today. give_from, the day the
+dose is owed from, is always after the day judged; deferral_for raises it to
+the next day, with a warning, if a rule ever returns less.
 """
 
 from __future__ import annotations
@@ -71,9 +98,21 @@ from types import MappingProxyType
 from ..models.enums import Bucket, DeferralReason, FitnessSign
 from ..models.species import GOAT_PROFILE
 from ..utils import add_months
-from .bakrid_guard import bakrid_catch_up_day, festival_hold_bakrid, vaccine_hold_bakrid
+from .bakrid_guard import (
+    bakrid_catch_up_day,
+    festival_hold_bakrid,
+    no_fmd_from,
+    vaccine_hold_bakrid,
+)
 from .vaccine_course import owing_round_horizon
-from .young_stock import NEAR_TERM_VACCINE_QUIET_DAYS, POSTPARTUM_VACCINE_DELAY_DAYS
+from .young_stock import (
+    JUVENILE_SECOND_DOSE_BLOCKED_MONTHS,
+    KIDDING_LATEST_AFTER_EKD_DAYS,
+    KIDS_ROUND_GIVE_FROM_DAY,
+    NEAR_TERM_VACCINE_QUIET_DAYS,
+    POSTPARTUM_VACCINE_DELAY_DAYS,
+    kids_fmd_round_day,
+)
 
 _logger = logging.getLogger("goatfarm.vaccine_deferrals")
 
@@ -130,6 +169,10 @@ MARKET_READY_LISTS: frozenset[ListKind] = frozenset(
     {ListKind.HERD, ListKind.KIDS, ListKind.BOOSTER, ListKind.OWED}
 )
 SPACING_LISTS: frozenset[ListKind] = ALL_LISTS - {ListKind.DUTY, ListKind.TRIGGERED}
+# dated-repeats-and-young-stock-guards (register Q6): the kids' and booster
+# lists, on which a clostridial dose given or listed this month holds FMD to the
+# next month's kids' FMD round day.
+KIDS_SPACING_LISTS: frozenset[ListKind] = frozenset({ListKind.KIDS, ListKind.BOOSTER})
 
 # R2 (register CAL-GOAT-POX decision 4): a female this old (or of unknown
 # age) may be in kid while in these pens, while a recorded service is open,
@@ -193,6 +236,9 @@ MARKET_READY_FMD_OWED_AFTER_DAYS = 60
 
 _QUIET_FROM_EKD_DAYS = NEAR_TERM_VACCINE_QUIET_DAYS - 1
 _QUIET_AFTER_DAYS = POSTPARTUM_VACCINE_DELAY_DAYS - 1
+# dated-repeats-and-young-stock-guards (R27): the last quiet day of an open
+# service with no kidding or loss recorded, counted from its EKD (EKD + 18).
+QUIET_UNRECORDED_KIDDING_LAST_DAY = KIDDING_LATEST_AFTER_EKD_DAYS + _QUIET_AFTER_DAYS
 
 
 # ---------------------------------------------------------------------------
@@ -274,16 +320,34 @@ class Mark:
 
 
 @dataclass(frozen=True)
-class ClostridialAsk:
-    """A clostridial dose (ET, ET + TT, tetanus) listed for her on the farm's
-    today: ``kind`` 'duty' (her own PENDING duty), 'batch' (her batch's
-    PENDING protocol duty), 'round' (an open herd round still asking it) or
-    'own' (the list being judged asks it too)."""
+class ListedAsk:
+    """A dose listed for her on the farm's today (a clostridial one: ET,
+    ET + TT, tetanus, Black Quarter; or a Bakrid sale male's FMD): ``kind``
+    'duty' (her own PENDING duty), 'batch' (her batch's PENDING protocol
+    duty), 'round' (an open herd round still asking it) or 'own' (the list
+    being judged asks it too)."""
 
     due: date
     kind: str
     task_id: int | None = None
     title_key: str | None = None
+
+
+# The name the clostridial asks had before repair 1.
+ClostridialAsk = ListedAsk
+
+
+@dataclass(frozen=True)
+class LiveCourseDose:
+    """One valid live PPR or Goat Pox dose of hers (repair 1, owner research
+    item R39): its programme, its record date (the day the course reads it
+    by) and whether it was given under JUVENILE_DOSE_MAX_AGE_MONTHS (never
+    with no birth date), judged on the record date as the course judges it
+    (services/young_stock._valid_dose, _juvenile_dose_cutoff)."""
+
+    programme: str
+    on: date
+    juvenile: bool
 
 
 @dataclass(frozen=True)
@@ -308,7 +372,22 @@ class DeferralFacts:
     adult_ppr_dose_days: tuple[date, ...] = ()
     # Her live clostridial doses (FMD_CLOSTRIDIAL_PROGRAMMES), by dose day.
     clostridial_dose_days: tuple[date, ...] = ()
-    clostridial_asks: tuple[ClostridialAsk, ...] = ()
+    clostridial_asks: tuple[ListedAsk, ...] = ()
+    # Repair 1 (R37): a Bakrid sale male's live FMD doses by dose day, the FMD
+    # asks listed for him on the farm's today, and whether an unsettled owed
+    # FMD dose stands for him (``fmd_owed_from``: the day it is owed from;
+    # None with ``fmd_owed``: owed now). Loaded only for a male of a lot in
+    # the days FMD-first can fire (health_rounds.load_deferral_facts).
+    fmd_dose_days: tuple[date, ...] = ()
+    fmd_asks: tuple[ListedAsk, ...] = ()
+    fmd_owed: bool = False
+    fmd_owed_from: date | None = None
+    # Repair 1 (R39): her valid live PPR and Goat Pox doses, read only when
+    # the second-dose season can fire (June to September on a herd-type
+    # list), and whether the list judged is a herd round a person declared
+    # (no title key: the farm's outbreak tool until herd-vaccines-02).
+    live_course_doses: tuple[LiveCourseDose, ...] = ()
+    owner_declared_list: bool = False
     # The days judged on which he met the register's four market-ready
     # conditions (CAL-BAKRID E: MALE_KIDS, 8 months or older, 24 kg or more by
     # his weight as of the day, not kept as a sire;
@@ -335,6 +414,17 @@ class DeferralFacts:
     held_now_disease: str | None = None
     # pa-06's recorded in-contacts (none in this cluster).
     in_contact_days: frozenset[date] = frozenset()
+    # dated-repeats-and-young-stock-guards: her FMD is owed from a kids' or
+    # booster list's spacing hold (the anchor of her owed FMD dose, OwedDose):
+    # ``fmd_spacing_owed``, so the month-later spacing has been applied once
+    # and the 7-day spacing applies now; and ``fmd_spacing_hold``, the day
+    # that hold owes it from (next month's kids' FMD round day), before which
+    # no list gives her FMD from ``fmd_spacing_hold_from`` (the hold's
+    # deferral day: a dose recorded for an earlier day, given before the
+    # hold began, is not held).
+    fmd_spacing_owed: bool = False
+    fmd_spacing_hold: date | None = None
+    fmd_spacing_hold_from: date | None = None
     # His owed FMD chain's MARKET_READY_FMD source rows as (deferred_on,
     # give_from) (health_rounds.owed_doses' OwedDose.market_holds): rows of
     # non-owed lists not skipped by a person, holding no ending exclusion of
@@ -569,6 +659,88 @@ def is_clostridial(programme: str) -> bool:
     return programme in FMD_CLOSTRIDIAL_PROGRAMMES
 
 
+def lot_festival(facts: DeferralFacts, day: date) -> date | None:
+    """The Bakrid whose lot the festival hold keeps him in on ``day``
+    (bakrid_guard.festival_hold_bakrid, when it is one of his
+    ``qurbani_lots``), or None. The one test MARKET_READY_FMD's exemption
+    and FMD-first read (CAL-BAKRID E; repair 1, R37)."""
+    if not facts.qurbani_lots:
+        return None
+    festival = festival_hold_bakrid(day)
+    if festival is not None and festival in facts.qurbani_lots:
+        return festival
+    return None
+
+
+def fmd_first_from(festival: date) -> date:
+    """The first day of a Bakrid sale male's FMD-first week (repair 1, R37):
+    FMD_CLOSTRIDIAL_SPACING_DAYS before his 60 days without FMD open
+    (bakrid_guard.no_fmd_from), Bakrid - 67: from it an ET dose given before
+    his FMD could no longer leave a day for the FMD before the hold."""
+    return no_fmd_from(festival) - timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS)
+
+
+def fmd_deadline(facts: DeferralFacts, day: date) -> date | None:
+    """His no-FMD day (Bakrid - 60) while ``day`` is before it, for a male of
+    the lot the festival hold keeps that day (lot_festival); None otherwise."""
+    festival = lot_festival(facts, day)
+    if festival is None:
+        return None
+    deadline = no_fmd_from(festival)
+    return deadline if day < deadline else None
+
+
+def clostridial_first_reaches(deadline: date, dose_day: date) -> bool:
+    """A clostridial dose given on ``dose_day`` still leaves a day for his
+    FMD before ``deadline`` (FMD_CLOSTRIDIAL_SPACING_DAYS later): the order
+    every goat keeps, ET first. False from fmd_first_from on."""
+    return dose_day + timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS) < deadline
+
+
+def fmd_first_holds(programme: str | None, kind: ListKind) -> bool:
+    """FMD-first may hold this dose on this list (repair 1, R37): ET, ET + TT,
+    pre-kidding ET + TT, tetanus, Black Quarter or an unnamed vaccine, on a
+    spacing list (never a goat's own duty or a triggered list), and never a
+    tetanus-only record (a wound or castration tetanus is never held)."""
+    if programme is not None and programme not in FMD_CLOSTRIDIAL_PROGRAMMES:
+        return False
+    if kind not in SPACING_LISTS:
+        return False
+    return not (programme == TETANUS and kind == ListKind.RECORD)
+
+
+def fmd_feasible_from(facts: DeferralFacts, day: date, need_day: date) -> date | None:
+    """The first day his FMD could be given, judged on ``day`` (repair 1,
+    R37): the later of ``day``, the day his FMD is needed and every give_from
+    the rule's other FMD holds of him give on the same facts (all_deferrals
+    for FMD as on a herd list: a given clostridial dose, a fever or illness
+    mark). None when one of them has no give_from (a disease hold): no day
+    is foreseen, so nothing waits for it."""
+    latest = max(day, need_day)
+    for deferral in all_deferrals(facts, FMD, day, ListKind.HERD):
+        if deferral.give_from is None:
+            return None
+        latest = max(latest, deferral.give_from)
+    return latest
+
+
+def juvenile_second_dose(facts: DeferralFacts, programme: str | None, day: date) -> bool:
+    """A dose of ``programme`` on ``day`` is her second dose after a juvenile
+    one (repair 1, R39): she has valid doses of it dated before ``day``, and
+    every one of them was given under JUVENILE_DOSE_MAX_AGE_MONTHS (by its
+    record date, as the course reads it). A same-day entry is no earlier
+    dose; a first dose never qualifies. For an unnamed vaccine, either PPR
+    or Goat Pox qualifying is enough."""
+    names = (PPR, GOAT_POX) if programme is None else (programme,)
+    for name in names:
+        earlier = [
+            dose for dose in facts.live_course_doses if dose.programme == name and dose.on < day
+        ]
+        if earlier and all(dose.juvenile for dose in earlier):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # The rules
 # ---------------------------------------------------------------------------
@@ -652,13 +824,24 @@ def _quiet_period(judged: _Judged) -> Deferral | None:
     if facts.sex != "F":
         return None
     service = open_service_on(facts, day)
-    if service is not None and day >= service.ekd - timedelta(days=_QUIET_FROM_EKD_DAYS):
-        # Past her expected date with no kidding recorded: quiet until no
-        # pregnancy from the service can still run (service + 214).
+    # Past her expected date with no kidding or loss recorded, an open service
+    # keeps her quiet through her latest planned kidding (EKD + 5) plus 13,
+    # EKD + 18 (dated-repeats-and-young-stock-guards, R27: the Kidding page
+    # asks for her kidding or loss from EKD), owed from EKD + 19. Her live
+    # vaccines keep the possible-pregnancy rules below to service + 213, and a
+    # doe still in the kidding pen stays quiet there (kidding_pen, below).
+    overdue = service is not None and day > service.ekd + timedelta(
+        days=QUIET_UNRECORDED_KIDDING_LAST_DAY
+    )
+    if (
+        service is not None
+        and not overdue
+        and day >= service.ekd - timedelta(days=_QUIET_FROM_EKD_DAYS)
+    ):
         give_from = (
             service.ekd + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS)
             if day <= service.ekd
-            else service.service_date + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS + 1)
+            else service.ekd + timedelta(days=QUIET_UNRECORDED_KIDDING_LAST_DAY + 1)
         )
         return Deferral(
             DeferralReason.QUIET_PERIOD,
@@ -675,7 +858,11 @@ def _quiet_period(judged: _Judged) -> Deferral | None:
                 latest + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS),
                 detail=_detail(variant=variant, on=latest.isoformat()),
             )
-    if service is None and bucket_on(facts, day) == Bucket.DELIVERY.value and _of_age(facts, day):
+    if (
+        (service is None or overdue)
+        and bucket_on(facts, day) == Bucket.DELIVERY.value
+        and _of_age(facts, day)
+    ):
         entered = _entered_bucket_on(facts, Bucket.DELIVERY.value, day)
         since = entered or date.min
         if not any(since <= ended <= day for ended in (*facts.kiddings, *facts.losses)):
@@ -703,8 +890,7 @@ def _market_ready_fmd(judged: _Judged) -> Deferral | None:
     """R10 as revised (RI3, register CAL-FMD (5), CAL-BAKRID E): one hold per
     FMD chain, binding every market list (herd, kids', booster, owed)."""
     facts, day = judged.facts, judged.day
-    festival = festival_hold_bakrid(day)
-    if festival is not None and festival in facts.qurbani_lots:
+    if lot_festival(facts, day) is not None:
         # CAL-BAKRID E: a lot male inside the festival hold is the Bakrid
         # guard's, not left out as market-ready.
         return None
@@ -802,11 +988,62 @@ def _early_pregnancy(judged: _Judged) -> Deferral | None:
 
 
 def _spacing(judged: _Judged) -> Deferral | None:
+    """CAL-FMD (3): FMD waits FMD_CLOSTRIDIAL_SPACING_DAYS after a clostridial
+    dose, or one listed for her. On the kids' and booster lists
+    (KIDS_SPACING_LISTS; register Q6, dated-repeats-and-young-stock-guards) a
+    clostridial dose given in the judged day's month, or one listed for her,
+    holds FMD to the next month's kids' FMD round day (variants 'month_dose'
+    and 'month_listed'): a kid listed for an ET step in a month gets its FMD
+    the next month, and next month's round asks it. Once only: an FMD
+    already owed from such a hold (``fmd_spacing_owed``) takes the 7-day
+    spacing, so the dose is never pushed month after month; and until the
+    day that hold owes it from (``fmd_spacing_hold``) no list gives her FMD
+    (variant 'month_hold'), so a session day before it does not either; a
+    dose recorded for a day before the hold began (``fmd_spacing_hold_from``)
+    is not held.
+
+    Repair 1 (R37), for a Bakrid sale male before his no-FMD day D
+    (fmd_deadline): a month-later hold applies only while it ends before D
+    (next month's kids' FMD round day, or the month hold's day, before D),
+    else the 7-day spacing does; and his FMD stops waiting for a listed
+    clostridial dose (not his own duty) whose dose day leaves no FMD day
+    before D (clostridial_first_reaches): FMD goes first, and the other side
+    (_spacing_after_fmd) holds that dose."""
     facts, day = judged.facts, judged.day
     gap = timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS)
+    deadline = fmd_deadline(facts, day)
+    next_round = kids_fmd_round_day(day)
+    kids = (
+        judged.kind in KIDS_SPACING_LISTS
+        and not facts.fmd_spacing_owed
+        and (deadline is None or next_round < deadline)
+    )
+    month_start = day.replace(day=1)
     found: list[Deferral] = []
+    if (
+        facts.fmd_spacing_hold is not None
+        and day < facts.fmd_spacing_hold
+        and (facts.fmd_spacing_hold_from is None or day >= facts.fmd_spacing_hold_from)
+        and (deadline is None or facts.fmd_spacing_hold < deadline)
+    ):
+        found.append(
+            Deferral(
+                DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                facts.fmd_spacing_hold,
+                detail=_detail(variant="month_hold", until=facts.fmd_spacing_hold.isoformat()),
+            )
+        )
     for dose in facts.clostridial_dose_days:
-        if day - timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1) <= dose <= day:
+        this_month = kids and month_start <= dose <= day
+        if this_month:
+            found.append(
+                Deferral(
+                    DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                    max(dose + gap, next_round),
+                    detail=_detail(variant="month_dose", on=dose.isoformat()),
+                )
+            )
+        elif day - timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1) <= dose <= day:
             found.append(
                 Deferral(
                     DeferralReason.FMD_CLOSTRIDIAL_SPACING,
@@ -822,13 +1059,21 @@ def _spacing(judged: _Judged) -> Deferral | None:
                 continue
             if ask.kind == "round" and ask.due < horizon:
                 continue
+            if (
+                deadline is not None
+                and ask.kind != "duty"
+                and not clostridial_first_reaches(deadline, max(ask.due, day))
+            ):
+                # R37: his FMD goes first; the clostridial side holds this dose.
+                continue
+            owed = max(ask.due, day) + gap
             found.append(
                 Deferral(
                     DeferralReason.FMD_CLOSTRIDIAL_SPACING,
-                    max(ask.due, day) + gap,
+                    max(owed, next_round) if kids else owed,
                     estimated=True,
                     detail=_detail(
-                        variant="listed",
+                        variant="month_listed" if kids else "listed",
                         kind=ask.kind,
                         task_id=ask.task_id,
                         title_key=ask.title_key,
@@ -839,6 +1084,121 @@ def _spacing(judged: _Judged) -> Deferral | None:
     if not found:
         return None
     return max(found, key=lambda deferral: (deferral.give_from or date.max, deferral.estimated))
+
+
+def _spacing_after_fmd(judged: _Judged) -> Deferral | None:
+    """Repair 1 (owner research item R37, building R2): the clostridial side
+    of CAL-FMD (3) for a Bakrid sale male (lot_festival) in the days his FMD
+    goes first, for the doses fmd_first_holds admits.
+
+    * 'fmd_first_dose', from fmd_first_from(F) to the catch-up eve: a live FMD
+      dose of his in the 6 days before (or on) the day judged holds the
+      dose to 7 days after it.
+    * 'fmd_first_due', from fmd_first_from(F) to Bakrid - 61 and on the
+      farm's today only: while his FMD is still needed before the hold (an
+      FMD ask due by today + 6 and before Bakrid - 60, a round's from
+      owing_round_horizon; or his unsettled owed FMD dose owed by Bakrid -
+      61) and still possible (fmd_feasible_from, e, before the hold), the
+      dose waits to e + 7 (estimated).
+
+    The latest give_from wins. Each row is a pure function of the day's
+    facts, whichever list or round order produced the need."""
+    facts, day = judged.facts, judged.day
+    if not fmd_first_holds(judged.programme, judged.kind):
+        return None
+    festival = lot_festival(facts, day)
+    if festival is None:
+        return None
+    start = fmd_first_from(festival)
+    if day < start or day >= bakrid_catch_up_day(festival):
+        return None
+    deadline = no_fmd_from(festival)
+    gap = timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS)
+    found: list[Deferral] = []
+    for dose in facts.fmd_dose_days:
+        if day - timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1) <= dose <= day:
+            found.append(
+                Deferral(
+                    DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                    dose + gap,
+                    detail=_detail(
+                        variant="fmd_first_dose",
+                        fmd_on=dose.isoformat(),
+                        festival=festival.isoformat(),
+                    ),
+                )
+            )
+    if day < deadline and judged.on_today:
+        reach = day + timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1)
+        horizon = owing_round_horizon(day)
+        needs = [
+            ask.due
+            for ask in facts.fmd_asks
+            if ask.due <= reach
+            and ask.due < deadline
+            and not (ask.kind == "round" and ask.due < horizon)
+        ]
+        if facts.fmd_owed:
+            owed_from = facts.fmd_owed_from or day
+            if owed_from < deadline:
+                needs.append(owed_from)
+        if needs:
+            feasible = fmd_feasible_from(facts, day, min(needs))
+            if feasible is not None and feasible < deadline:
+                found.append(
+                    Deferral(
+                        DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                        feasible + gap,
+                        estimated=True,
+                        detail=_detail(
+                            variant="fmd_first_due",
+                            fmd_due=feasible.isoformat(),
+                            fmd_by=(deadline - timedelta(days=1)).isoformat(),
+                            festival=festival.isoformat(),
+                        ),
+                    )
+                )
+    if not found:
+        return None
+    return max(found, key=lambda deferral: (deferral.give_from or date.max, deferral.estimated))
+
+
+def _spacing_rule(judged: _Judged) -> Deferral | None:
+    """CAL-FMD (3), both sides (repair 1): FMD (or an unnamed vaccine) after
+    a clostridial dose (_spacing), and for a Bakrid sale male in his
+    FMD-first days a clostridial (or unnamed) dose after his FMD
+    (_spacing_after_fmd). The later give_from wins."""
+    found: list[Deferral] = []
+    if judged.programme is None or judged.programme == FMD:
+        after_clostridial = _spacing(judged)
+        if after_clostridial is not None:
+            found.append(after_clostridial)
+    if judged.programme is None or judged.programme in FMD_CLOSTRIDIAL_PROGRAMMES:
+        after_fmd = _spacing_after_fmd(judged)
+        if after_fmd is not None:
+            found.append(after_fmd)
+    if not found:
+        return None
+    return max(found, key=lambda deferral: (deferral.give_from or date.max, deferral.estimated))
+
+
+def _second_dose_season(judged: _Judged) -> Deferral | None:
+    """Repair 1 (register Q6, Q17; owner research item R39): her second PPR,
+    Goat Pox or unnamed dose after a juvenile one (juvenile_second_dose) is
+    never given in June to September, judged by the dose on its dose day;
+    owed from 10 October, the October kids' round's day. Never on a herd
+    round a person declared (the outbreak tool until herd-vaccines-02)."""
+    if judged.kind == ListKind.HERD and judged.facts.owner_declared_list:
+        return None
+    if judged.day.month not in JUVENILE_SECOND_DOSE_BLOCKED_MONTHS:
+        return None
+    if not juvenile_second_dose(judged.facts, judged.programme, judged.day):
+        return None
+    return Deferral(
+        DeferralReason.JUVENILE_SECOND_DOSE_SEASON,
+        date(judged.day.year, 10, KIDS_ROUND_GIVE_FROM_DAY),
+        detail=_detail(variant="season"),
+    )
 
 
 def _fitness(judged: _Judged) -> Deferral | None:
@@ -873,6 +1233,10 @@ _NAMED_EXCEPT_FMD = VaccineSelector(None, False, frozenset({FMD}))
 _FMD_AND_UNNAMED = VaccineSelector(frozenset({FMD}), True)
 _FMD = VaccineSelector(frozenset({FMD}), False)
 _PPR_AND_UNNAMED = VaccineSelector(frozenset({PPR}), True)
+# Repair 1: the spacing rule judges both sides (R37), the season rule an
+# unnamed vaccine as either live one (R39).
+_SPACED = VaccineSelector(frozenset({FMD, *FMD_CLOSTRIDIAL_PROGRAMMES}), True)
+_JUVENILE = VaccineSelector(frozenset({PPR, GOAT_POX}), True)
 _LIVE_AND_UNNAMED = VaccineSelector(frozenset(POSSIBLE_PREGNANCY_LIVE_PROGRAMMES), True)
 
 _EVERY_LIST = "every list"
@@ -980,12 +1344,18 @@ DEFERRAL_RULES: tuple[DeferralRule, ...] = (
     ),
     DeferralRule(
         DeferralReason.FMD_CLOSTRIDIAL_SPACING,
-        _FMD_AND_UNNAMED,
+        _SPACED,
         SPACING_LISTS,
-        _spacing,
-        "FMD and an unnamed vaccine",
+        _spacing_rule,
+        "FMD and an unnamed vaccine; for a Bakrid sale male in the week before his 60 days "
+        "without FMD, also ET, ET + TT, tetanus and Black Quarter (a wound tetanus on a "
+        "record excepted)",
         "every list except a goat's own duty and a triggered one",
-        "7 days after the ET, ET + TT, tetanus or Black Quarter dose",
+        "7 days after the ET, ET + TT, tetanus or Black Quarter dose (on the kids' "
+        "and booster lists, once per FMD dose: one that month, or listed, holds FMD "
+        "to next month's kids' round day, never past a Bakrid sale male's 60 days "
+        "without FMD); for a Bakrid sale male's ET, ET + TT, tetanus or Black Quarter "
+        "in that week, 7 days after his FMD dose or after the day his FMD is due",
     ),
     DeferralRule(
         DeferralReason.FITNESS,
@@ -995,6 +1365,16 @@ DEFERRAL_RULES: tuple[DeferralRule, ...] = (
         "every vaccine (a killed one waits for a fever or illness only)",
         _EXCEPT_TRIGGERED,
         "14 days after the mark (7 for a fever or illness on a batch dose)",
+    ),
+    DeferralRule(
+        DeferralReason.JUVENILE_SECOND_DOSE_SEASON,
+        _JUVENILE,
+        HERD_TYPE_LISTS,
+        _second_dose_season,
+        "PPR, Goat Pox and an unnamed vaccine, for a goat whose every valid dose of it was "
+        "given under 6 months (her second dose)",
+        "the herd (not a round a person declared), kids', booster, owed and record lists",
+        "10 October",
     ),
 )
 DEFERRAL_ORDER: tuple[DeferralReason, ...] = tuple(rule.reason for rule in DEFERRAL_RULES)

@@ -74,6 +74,7 @@ import {
 import { enumLabel } from "@/lib/enum-labels";
 import { translate, useLanguage, useT, type TFn } from "@/lib/i18n";
 import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
+import { nextDueAuthorityLabel } from "@/lib/next-due-authority";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
 import { StaleDataNotice } from "@/components/stale-data-notice";
@@ -749,9 +750,10 @@ function nextDueKey(values: NextDueFields): string | null {
 interface NextDueShortGap {
   /** Days from the dose to the next-due date. */
   days: number;
-  /** A young-stock booster round lists the animal from a week before the
-   *  date (FMD, ET, Goat Pox as seeded); otherwise the herd rounds ask for
-   *  the dose again from the date. */
+  /** A young-stock booster and repeat round lists the animal in the date's
+   *  month (the next month's when the date is after the 8th), never sooner
+   *  than two weeks after the dose (FMD and ET as seeded); otherwise the herd
+   *  rounds ask for the dose again from the date. */
   boosterRound: boolean;
 }
 
@@ -1240,51 +1242,6 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** health-fu-03 / medicine-register: the vaccines picked for a vaccination. */
   const pickedVaccineIds = wType === "VACCINE" ? medicinePreView.productIds : [];
   const etCheckTaskId = wTaskId && wTaskId !== NONE ? positiveIdString(wTaskId) : null;
-  const etCheckParams: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams | null =
-    open &&
-    canManage &&
-    scope === "animal" &&
-    wType === "VACCINE" &&
-    etCheckAnimalId !== null &&
-    (etCheckTaskId !== null ||
-      Boolean(wTemplateName?.trim()) ||
-      Boolean(wProductName?.trim()) ||
-      pickedVaccineIds.length > 0 ||
-      Boolean(wDiseaseTarget?.trim()))
-      ? {
-          animal_id: Number(etCheckAnimalId),
-          ...(wDate ? { on: wDate } : {}),
-          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
-          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
-          // medicine-register: picked vaccines are read by their programmes.
-          ...(pickedVaccineIds.length > 0
-            ? { product_ids: pickedVaccineIds.join(",") }
-            : wProductName?.trim()
-              ? { product_name: wProductName.trim() }
-              : {}),
-          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
-        }
-      : null;
-  const etCheckParamsKey = etCheckParams === null ? null : JSON.stringify(etCheckParams);
-  const [settledEtCheckKey, setSettledEtCheckKey] = useState<string | null>(null);
-  useEffect(() => {
-    const handle = setTimeout(() => setSettledEtCheckKey(etCheckParamsKey), ET_CHECK_SETTLE_MS);
-    return () => clearTimeout(handle);
-  }, [etCheckParamsKey]);
-  const etCheckSettled = etCheckParams !== null && settledEtCheckKey === etCheckParamsKey;
-  const etCheckQuery = useEtRepeatCheckApiHealthEventsEtRepeatCheckGet(
-    etCheckParams ?? { animal_id: 1 },
-    // medicine-register (round-6 repair): no cached answer (gcTime 0): the
-    // goat's doses are read afresh for the record on screen.
-    { query: { enabled: etCheckSettled, retry: false, gcTime: 0 } },
-  );
-  /** The ET doses this one-animal record would be refused for (empty while
-   *  the check settles, loads, is read again or fails: never an earlier
-   *  answer). */
-  const etCheckDoses =
-    etCheckSettled && !etCheckQuery.isFetching && etCheckQuery.data?.status === 200
-      ? etCheckQuery.data.data.recent_et_doses ?? []
-      : [];
   /** health-08-worm-checks (H08-GAP): a one-animal drench or PPR, Goat Pox,
    *  FMD, HS or CCPP dose asks, before it is saved, for the goat's record of
    *  the other half less than a week from its date. Only a note: the record
@@ -1484,6 +1441,54 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     "write",
     medicineCheck ?? null,
   ).dosed_on;
+  const etCheckParams: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams | null =
+    open &&
+    canManage &&
+    scope === "animal" &&
+    wType === "VACCINE" &&
+    etCheckAnimalId !== null &&
+    (etCheckTaskId !== null ||
+      Boolean(wTemplateName?.trim()) ||
+      Boolean(wProductName?.trim()) ||
+      pickedVaccineIds.length > 0 ||
+      Boolean(wDiseaseTarget?.trim()))
+      ? {
+          animal_id: Number(etCheckAnimalId),
+          ...(wDate ? { on: wDate } : {}),
+          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
+          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
+          // medicine-register: picked vaccines are read by their programmes.
+          ...(pickedVaccineIds.length > 0
+            ? { product_ids: pickedVaccineIds.join(",") }
+            : wProductName?.trim()
+              ? { product_name: wProductName.trim() }
+              : {}),
+          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
+          // dated-repeats-and-young-stock-guards repair 1: the spacing warnings
+          // are judged on the dose day (the record's dosed_on when it has one).
+          ...(typeof deferralCheckDosedOn === "string" ? { dosed_on: deferralCheckDosedOn } : {}),
+        }
+      : null;
+  const etCheckParamsKey = etCheckParams === null ? null : JSON.stringify(etCheckParams);
+  const [settledEtCheckKey, setSettledEtCheckKey] = useState<string | null>(null);
+  useEffect(() => {
+    const handle = setTimeout(() => setSettledEtCheckKey(etCheckParamsKey), ET_CHECK_SETTLE_MS);
+    return () => clearTimeout(handle);
+  }, [etCheckParamsKey]);
+  const etCheckSettled = etCheckParams !== null && settledEtCheckKey === etCheckParamsKey;
+  const etCheckQuery = useEtRepeatCheckApiHealthEventsEtRepeatCheckGet(
+    etCheckParams ?? { animal_id: 1 },
+    // medicine-register (round-6 repair): no cached answer (gcTime 0): the
+    // goat's doses are read afresh for the record on screen.
+    { query: { enabled: etCheckSettled, retry: false, gcTime: 0 } },
+  );
+  /** The ET doses this one-animal record would be refused for (empty while
+   *  the check settles, loads, is read again or fails: never an earlier
+   *  answer). */
+  const etCheckDoses =
+    etCheckSettled && !etCheckQuery.isFetching && etCheckQuery.data?.status === 200
+      ? etCheckQuery.data.data.recent_et_doses ?? []
+      : [];
   const deferralCheckBody: VaccineDeferralCheckIn | null =
     open &&
     canManage &&
@@ -2749,6 +2754,77 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       (scope !== "animal" &&
         bulkPreview !== null &&
         bulkPreview.target_animals.some((a) => kidEarlyEtPendingIds.has(String(a.id)))));
+  /** dated-repeats-and-young-stock-guards (register KNOWN-GAP): with the
+   *  next-due date empty the server dates an ET dose of a meat male or a
+   *  young female by the farm protocol, on the 1st of a month. One animal:
+   *  the ET check's answer for the record on screen (never an earlier
+   *  answer); a pen: its review's animals the record would date. Shown only
+   *  while the date is empty (a typed date is the vet's). */
+  const etProtocolNextDue =
+    scope === "animal" &&
+    wType === "VACCINE" &&
+    !wNextDueDate &&
+    etCheckSettled &&
+    !etCheckQuery.isFetching &&
+    etCheckQuery.data?.status === 200
+      ? etCheckQuery.data.data.protocol_next_due ?? null
+      : null;
+  const etProtocolHint =
+    etProtocolNextDue === null
+      ? null
+      : etProtocolNextDue.basis === "early_course"
+        ? t("health.form.etProtocolNextDueHintEarlyCourse", {
+            date: formatDate(etProtocolNextDue.next_due_date),
+            age_months: etProtocolNextDue.age_months ?? 2,
+          })
+        : t(
+            etProtocolNextDue.group === "finisher"
+              ? "health.form.etProtocolNextDueHintFinisher"
+              : "health.form.etProtocolNextDueHintGrower",
+            {
+              date: formatDate(etProtocolNextDue.next_due_date),
+              months: etProtocolNextDue.months ?? 4,
+            },
+          );
+  const etProtocolPenHint =
+    scope !== "animal" &&
+    wType === "VACCINE" &&
+    !wNextDueDate &&
+    bulkPreview !== null &&
+    (bulkPreview.protocol_next_dues ?? []).length > 0;
+  /** dated-repeats-and-young-stock-guards (register CAL-FMD (3) read either
+   *  way round, R33; repair 1, R38, R40): the spacing warnings, read from the
+   *  record's own programmes on its dose day: an ET, tetanus or Black
+   *  Quarter record with an FMD dose less than a week from it, an FMD record
+   *  with such a dose less than a week after it, a PPR or goat pox record
+   *  with another live dose less than 4 weeks from it. Warnings only: the
+   *  record is never held for them. The one-animal FMD lines are hidden when
+   *  the deferral check already holds the pair (FMD_CLOSTRIDIAL_SPACING): the
+   *  refusal says it. */
+  const etCheckAnswer =
+    scope === "animal" &&
+    etCheckSettled &&
+    !etCheckQuery.isFetching &&
+    etCheckQuery.data?.status === 200
+      ? etCheckQuery.data.data
+      : null;
+  const spacingHeldOne = animalDeferrals.some((row) => row.reason === "FMD_CLOSTRIDIAL_SPACING");
+  const fmdNearOne = etCheckAnswer && !spacingHeldOne ? etCheckAnswer.fmd_doses_near ?? [] : [];
+  const clostridialAfterOne =
+    etCheckAnswer && !spacingHeldOne ? etCheckAnswer.clostridial_doses_after ?? [] : [];
+  const liveDoseNearOne = etCheckAnswer ? etCheckAnswer.live_doses_near ?? [] : [];
+  const fmdNearPen =
+    scope !== "animal" && bulkPreview !== null ? bulkPreview.fmd_doses_near ?? [] : [];
+  const clostridialAfterPen =
+    scope !== "animal" && bulkPreview !== null ? bulkPreview.clostridial_doses_after ?? [] : [];
+  const liveDoseNearPen =
+    scope !== "animal" && bulkPreview !== null ? bulkPreview.live_doses_near ?? [] : [];
+  /** dated-repeats-and-young-stock-guards: a date typed on a kids' first
+   *  vaccinations round becomes every recorded kid's next due date. */
+  const firstDoseRoundDateTyped =
+    wType === "VACCINE" &&
+    Boolean(wNextDueDate) &&
+    linkedFormTask?.title_key === "young_stock_first_dose_round";
   const closeNotDue =
     closingAlreadyDosed &&
     linkedFormTask !== undefined &&
@@ -3053,7 +3129,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         {e.schedule_template_name && (
                           <span className="block">
                             {programmeLabel(e.schedule_template_name, language)}
-                            {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
+                            {e.next_due_authority ? ` · ${nextDueAuthorityLabel(e.next_due_authority, t)}` : ""}
                           </span>
                         )}
                       </>
@@ -3145,7 +3221,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                         {e.schedule_template_name && (
                           <span className="mt-1 block text-xs text-muted-foreground">
                             {programmeLabel(e.schedule_template_name, language)}
-                            {e.next_due_authority ? ` · ${e.next_due_authority}` : ""}
+                            {e.next_due_authority ? ` · ${nextDueAuthorityLabel(e.next_due_authority, t)}` : ""}
                           </span>
                         )}
                       </span>
@@ -3706,6 +3782,68 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     )}
                   </p>
                 ) : null}
+                {fmdNearPen.length > 0 ? (
+                  // dated-repeats-and-young-stock-guards (R33): listed goats
+                  // with an FMD dose less than a week from this ET, tetanus or
+                  // Black Quarter record's date. A warning only: the record
+                  // goes through.
+                  <p
+                    role="note"
+                    data-testid="health-fmd-near-clostridial"
+                    data-tone="warning"
+                    className="mt-1 font-medium"
+                  >
+                    {fmdNearPen.length === 1
+                      ? t("health.form.fmdNearClostridialPenOne", {
+                          tags: fmdNearPen.map((dose) => dose.animal_tag).join(", "),
+                        })
+                      : t("health.form.fmdNearClostridialPen", {
+                          count: fmdNearPen.length,
+                          tags: fmdNearPen.map((dose) => dose.animal_tag).join(", "),
+                        })}
+                  </p>
+                ) : null}
+                {clostridialAfterPen.length > 0 ? (
+                  // dated-repeats-and-young-stock-guards repair 1 (R40): listed
+                  // goats with an ET, tetanus or Black Quarter dose recorded
+                  // less than a week after this FMD record's date. A warning
+                  // only: the record goes through.
+                  <p
+                    role="note"
+                    data-testid="health-clostridial-after-fmd"
+                    data-tone="warning"
+                    className="mt-1 font-medium"
+                  >
+                    {clostridialAfterPen.length === 1
+                      ? t("health.form.clostridialAfterFmdPenOne", {
+                          tags: clostridialAfterPen.map((dose) => dose.animal_tag).join(", "),
+                        })
+                      : t("health.form.clostridialAfterFmdPen", {
+                          count: clostridialAfterPen.length,
+                          tags: clostridialAfterPen.map((dose) => dose.animal_tag).join(", "),
+                        })}
+                  </p>
+                ) : null}
+                {liveDoseNearPen.length > 0 ? (
+                  // dated-repeats-and-young-stock-guards repair 1 (R38): listed
+                  // goats with another PPR or goat pox dose less than 4 weeks
+                  // from this record's date. A warning only.
+                  <p
+                    role="note"
+                    data-testid="health-live-dose-near"
+                    data-tone="warning"
+                    className="mt-1 font-medium"
+                  >
+                    {liveDoseNearPen.length === 1
+                      ? t("health.form.liveDoseNearPenOne", {
+                          tags: liveDoseNearPen.map((dose) => dose.animal_tag).join(", "),
+                        })
+                      : t("health.form.liveDoseNearPen", {
+                          count: liveDoseNearPen.length,
+                          tags: liveDoseNearPen.map((dose) => dose.animal_tag).join(", "),
+                        })}
+                  </p>
+                ) : null}
                 {(bulkPreview.open_disease_hold_count ?? 0) > 0 ? (
                   // pa-01 (5): every vaccine review shows the farm's open holds.
                   <p role="note" data-testid="health-open-holds" data-tone="warning" className="mt-1 font-medium">
@@ -4220,6 +4358,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     [
                       errors.next_due_date ? "next-due-date-error" : null,
                       kidEarlyEtHint ? "next-due-kid-early-et-hint" : null,
+                      etProtocolHint ? "next-due-et-protocol-hint" : null,
+                      etProtocolPenHint ? "next-due-et-protocol-pen-hint" : null,
+                      firstDoseRoundDateTyped ? "next-due-first-dose-round-warning" : null,
                     ]
                       .filter(Boolean)
                       .join(" ") || undefined
@@ -4233,6 +4374,35 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     className="text-xs text-muted-foreground"
                   >
                     {t("health.form.kidEarlyEtNextDueHint")}
+                  </p>
+                )}
+                {etProtocolHint && (
+                  <p
+                    id="next-due-et-protocol-hint"
+                    data-testid="health-et-protocol-next-due-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {etProtocolHint}
+                  </p>
+                )}
+                {etProtocolPenHint && (
+                  <p
+                    id="next-due-et-protocol-pen-hint"
+                    data-testid="health-et-protocol-next-due-pen-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t("health.form.etProtocolNextDuePenHint")}
+                  </p>
+                )}
+                {firstDoseRoundDateTyped && (
+                  <p
+                    id="next-due-first-dose-round-warning"
+                    data-testid="health-first-dose-round-next-due-warning"
+                    data-tone="warning"
+                    aria-live="polite"
+                    className="rounded-lg border border-warning/40 bg-warning-tint/50 p-2 text-xs text-warning-tint-foreground"
+                  >
+                    {t("health.form.firstDoseRoundNextDueWarning")}
                   </p>
                 )}
                 {errors.next_due_date && (
@@ -4618,6 +4788,60 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     className="font-medium"
                   >
                     {drenchGapAnimalText(gap, t, language)}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            {fmdNearOne.length > 0 ? (
+              // dated-repeats-and-young-stock-guards (R33): this goat had FMD
+              // less than a week from this ET, tetanus or Black Quarter
+              // record's date. A warning only: the record is never held for it.
+              <div
+                data-testid="health-fmd-near-clostridial-animal"
+                data-tone="warning"
+                className="space-y-1 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                {fmdNearOne.map((dose) => (
+                  <p key={`${dose.animal_id}-${dose.date}`} role="note" className="font-medium">
+                    {t("health.form.fmdNearClostridialOne", { date: formatDate(dose.date, language) })}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            {clostridialAfterOne.length > 0 ? (
+              // dated-repeats-and-young-stock-guards repair 1 (R40): this goat
+              // has an ET, tetanus or Black Quarter dose recorded less than a
+              // week after this FMD record's date. A warning only.
+              <div
+                data-testid="health-clostridial-after-fmd-animal"
+                data-tone="warning"
+                className="space-y-1 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                {clostridialAfterOne.map((dose) => (
+                  <p key={`${dose.animal_id}-${dose.date}`} role="note" className="font-medium">
+                    {t("health.form.clostridialAfterFmdOne", {
+                      programme: programmeLabel(dose.programme, language),
+                      date: formatDate(dose.date, language),
+                    })}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            {liveDoseNearOne.length > 0 ? (
+              // dated-repeats-and-young-stock-guards repair 1 (R38): this goat
+              // had another PPR or goat pox dose less than 4 weeks from this
+              // record's date. A warning only.
+              <div
+                data-testid="health-live-dose-near-animal"
+                data-tone="warning"
+                className="space-y-1 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
+              >
+                {liveDoseNearOne.map((dose) => (
+                  <p key={`${dose.animal_id}-${dose.date}`} role="note" className="font-medium">
+                    {t("health.form.liveDoseNearOne", {
+                      programme: programmeLabel(dose.programme, language),
+                      date: formatDate(dose.date, language),
+                    })}
                   </p>
                 ))}
               </div>

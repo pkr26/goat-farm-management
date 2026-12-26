@@ -12,14 +12,20 @@ never from a request path: GET /api/tasks is read-only.
 
 The young-stock course (health-03, services/young_stock.py) is the one part
 of the template schedule put on the board: each month the sweep issues the
-kids' first-dose rounds and the booster rounds as herd-level cohort rounds,
-after the whole-herd rounds of the same sweep (see ensure_cadence_tasks).
+kids' first-dose rounds, the booster and repeat rounds and the kids' second
+PPR and Goat Pox round as herd-level cohort rounds, after the whole-herd
+rounds of the same sweep (see ensure_cadence_tasks). dated-repeats-and-
+young-stock-guards (register Q6, H08-GAP): a kids' step holding FMD, PPR or
+Goat Pox is issued from the 10th in the worm-check months (February, June,
+August and October), due and snapshotted that day; the ET steps stay on the
+1st; no second-dose round is issued in June to September.
 """
 
 import calendar
 import logging
 from collections.abc import Callable
 from datetime import date, timedelta
+from typing import assert_never
 
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,7 +47,7 @@ from ..models import (
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
-from .bakrid_guard import BAKRID_CATCH_UP_DAYS, guarded_bakrid
+from .bakrid_guard import BAKRID_CATCH_UP_DAYS, guarded_bakrid, no_fmd_from
 from .feed_reorder import sync_feed_reorder_duty
 from .health import (
     OWED_DOSE_SESSION_ROUND_KEY,
@@ -67,14 +73,18 @@ from .health_rounds import (
     round_is_complete,
 )
 from .tasks import complete_task, lock_manual_task_queue
-from .vaccine_course import VACCINATION_SESSION_DAYS
+from .vaccine_course import VACCINATION_SESSION_DAYS, next_vaccination_session
 from .vaccine_deferrals import FMD_CLOSTRIDIAL_PROGRAMMES
 from .young_stock import (
+    KIDS_ROUND_GIVE_FROM_DAY,
     CourseStep,
     course_steps,
+    give_from_day,
     load_course,
     month_anchor,
     next_month_round_takes,
+    second_dose_issued_in,
+    step_asking,
     with_early_courses,
     young_stock_round_identity,
 )
@@ -110,9 +120,20 @@ _YOUNG_STOCK_FIRST_DOSE_TITLE = (
     "Kids' first vaccinations at {age_months} months ({month} {year}): {components}"
     " — listed kids only (younger kids get theirs in a later month's round)"
 )
+# dated-repeats-and-young-stock-guards (register KNOWN-GAP): the booster round
+# is the 'booster and repeat round' (its key kept), which also lists the dated
+# repeats of boosted FMD and ET courses; the second-dose round gives the kids'
+# second PPR and Goat Pox at 7 months (register Q6, Q17). Each title fits
+# MAX_TASK_TITLE_LENGTH with every month name and programme
+# (tests/test_dated_repeats_young_stock.py).
 _YOUNG_STOCK_BOOSTER_TITLE = (
-    "Booster round ({month} {year}): {components} — listed animals only "
-    "(their second dose is due; animals first dosed in the last few weeks are not due yet)"
+    "Booster and repeat round ({month} {year}): {components} — listed animals only "
+    "(their second dose or a dated repeat is due; animals first dosed in the last few "
+    "weeks are not due yet)"
+)
+_YOUNG_STOCK_SECOND_DOSE_TITLE = (
+    "Kids' second PPR and goat pox at {age_months} months ({month} {year}): {components}"
+    " — listed kids only (first dosed young; a kid missing one of them gets its first dose)"
 )
 
 _MONTH_NAMES = (
@@ -884,8 +905,10 @@ async def _kid_due_live_vaccines_next_month(
     if not names:
         return False
     loaded = await with_early_courses(db, farm_id, course, names=names)
+    # dated-repeats-and-young-stock-guards: next month's 4-month step, on its
+    # own round day (the 10th in a worm-check month).
     takes = [
-        next_month_round_takes(programme, "first_dose", reference)
+        next_month_round_takes(step_asking(loaded, programme, "first_dose"), programme, reference)
         for programme in loaded
         if programme.name in names
     ]
@@ -1115,10 +1138,17 @@ async def _ensure_young_stock_rounds(
     """This month's young-stock course rounds (services/young_stock.py).
 
     One round per course step and month: the first doses due at each
-    first-dose age, then one booster round per boosted programme. Only the
-    current month is issued, never backfilled: the cohort window already
-    reaches COHORT_CATCH_UP_DAYS back, and a round is declared only when its
-    cohort has a member (a step with nobody due this month creates nothing).
+    first-dose age, then one booster and repeat round per boosted programme,
+    then the kids' second PPR and Goat Pox dose. Only the current month is
+    issued, never backfilled: the cohort window already reaches
+    COHORT_CATCH_UP_DAYS back, and a round is declared only when its cohort
+    has a member (a step with nobody due this month creates nothing).
+    dated-repeats-and-young-stock-guards (register Q6, H08-GAP): a step is
+    issued from its give-from day (young_stock.give_from_day: the 10th in a
+    worm-check month for a step holding FMD, PPR or Goat Pox, else the 1st),
+    due and snapshotted on the day of the sweep that issues it, and the
+    second-dose step never in June to September (October's round, from the
+    10th, takes those kids).
     Runs after the whole-herd rounds of the same sweep, so an animal a
     whole-herd round already asks for every dose a young-stock round would
     — an older kid due its ET booster in the May ET + HS round, say — is
@@ -1135,6 +1165,10 @@ async def _ensure_young_stock_rounds(
     month_name = _MONTH_NAMES[anchor.month - 1]
     created = False
     for step in course_steps(await load_course(db)):
+        if reference < give_from_day(step, anchor):
+            continue
+        if step.kind == "second_dose" and not second_dose_issued_in(anchor.month):
+            continue
         if await _young_stock_occurrence_exists(db, farm_id, step, anchor):
             continue
         components = list(step.components)
@@ -1144,18 +1178,29 @@ async def _ensure_young_stock_rounds(
             "year": anchor.year,
             "due_date": reference.isoformat(),
         }
-        if step.kind == "first_dose":
-            title_args["age_months"] = step.age_months
-            title = _YOUNG_STOCK_FIRST_DOSE_TITLE.format(
-                age_months=step.age_months,
-                month=month_name,
-                year=anchor.year,
-                components=", ".join(components),
-            )
-        else:
-            title = _YOUNG_STOCK_BOOSTER_TITLE.format(
-                month=month_name, year=anchor.year, components=", ".join(components)
-            )
+        match step.kind:
+            case "first_dose":
+                title_args["age_months"] = step.age_months
+                title = _YOUNG_STOCK_FIRST_DOSE_TITLE.format(
+                    age_months=step.age_months,
+                    month=month_name,
+                    year=anchor.year,
+                    components=", ".join(components),
+                )
+            case "second_dose":
+                title_args["age_months"] = step.age_months
+                title = _YOUNG_STOCK_SECOND_DOSE_TITLE.format(
+                    age_months=step.age_months,
+                    month=month_name,
+                    year=anchor.year,
+                    components=", ".join(components),
+                )
+            case "booster":
+                title = _YOUNG_STOCK_BOOSTER_TITLE.format(
+                    month=month_name, year=anchor.year, components=", ".join(components)
+                )
+            case _:
+                assert_never(step.kind)
         materialized = await _materialize_herd_round(
             db,
             farm_id,
@@ -1334,24 +1379,78 @@ def _catch_up_festival(today: date) -> date | None:
     return None
 
 
+def _regular_fmd_session(day: date) -> bool:
+    """An owed-dose session that asks owed FMD (repair 1, R37): a 1st or 15th
+    (VACCINATION_SESSION_DAYS), except the 1st of a worm-check month, whose
+    FMD groups wait for the 15th (H08-GAP)."""
+    return day.day in VACCINATION_SESSION_DAYS and not (
+        day.day == VACCINATION_SESSION_DAYS[0] and day.month in WORM_CHECK_MONTHS
+    )
+
+
+def _next_regular_fmd_session(day: date) -> date:
+    """The first regular FMD session (_regular_fmd_session) on or after ``day``."""
+    session = next_vaccination_session(day)
+    while not _regular_fmd_session(session):
+        session = next_vaccination_session(session + timedelta(days=1))
+    return session
+
+
+def _pre_hold_fmd_festival(today: date) -> date | None:
+    """The Bakrid F whose lot gets a pre-hold FMD list on ``today``, or None
+    (repair 1, owner research item R37).
+
+    ``today`` is a pre-hold day of F = guarded_bakrid(today) when it is
+    before F's no-FMD day D (bakrid_guard.no_fmd_from: Bakrid - 60), is no
+    regular FMD session, and the next regular FMD session after it is on or
+    after D (so an owed FMD dose with a give_from after the last regular
+    session before D would otherwise never be asked before the hold); in a
+    worm-check month it is the 10th or later (KIDS_ROUND_GIVE_FROM_DAY: the
+    drench comes first, H08-GAP), unless D falls on or before that 10th. So
+    every owed FMD dose of a lot male with a give_from up to Bakrid - 61 has
+    a listing day before the hold: 16-17 March 2027, 2-5 March 2028, 16-22
+    February 2029 (docs/clinical-signoff.md, KNOWN-GAP, R37)."""
+    festival = guarded_bakrid(today)
+    if festival is None:
+        return None
+    deadline = no_fmd_from(festival)
+    if today >= deadline or _regular_fmd_session(today):
+        return None
+    if _next_regular_fmd_session(today + timedelta(days=1)) < deadline:
+        return None
+    give_from = today.replace(day=KIDS_ROUND_GIVE_FROM_DAY)
+    if today.month in WORM_CHECK_MONTHS and today < give_from and deadline > give_from:
+        return None
+    return festival
+
+
 async def _ensure_owed_dose_sessions(db: AsyncSession, farm_id: int, today: date) -> bool:
     """The owed-dose rounds of ``today`` (herd-round-deferrals-and-spacing, R27).
 
     Issued only on a session day (VACCINATION_SESSION_DAYS: the 1st and the
-    15th) or a Bakrid catch-up day, judged that day with every fact and every
-    ask (health_rounds.list_owed_session_candidates), so no owed round is
-    ever issued mid-half-month: a goat that becomes listable later waits for
-    the next session. On the 1st of a worm-check month (WORM_CHECK_MONTHS)
-    the groups of DEWORM_GAP_PROGRAMMES wait for the 15th. A catch-up day
-    lists only the doses the Bakrid guard held for that festival, unless it
-    is a session day too (then one key, the union). One round per (session,
-    group, part), in any status; the clostridial groups are issued first, so
-    an FMD dose is judged against the ET or tetanus dose listed the same day
-    (FMD_CLOSTRIDIAL_SPACING), then the others, then FMD.
+    15th), a Bakrid catch-up day or a pre-hold FMD day, judged that day with
+    every fact and every ask (health_rounds.list_owed_session_candidates), so
+    no owed round is ever issued mid-half-month: a goat that becomes listable
+    later waits for the next session. On the 1st of a worm-check month
+    (WORM_CHECK_MONTHS) the groups of DEWORM_GAP_PROGRAMMES wait for the 15th.
+    A catch-up day lists only the doses the Bakrid guard held for that
+    festival, unless it is a session day too (then one key, the union). One
+    round per (session, group, part), in any status; the clostridial groups
+    are issued first, so an FMD dose is judged against the ET or tetanus dose
+    listed the same day (FMD_CLOSTRIDIAL_SPACING), then the others, then FMD.
+
+    Repair 1 (owner research item R37): on a pre-hold FMD day of Bakrid F
+    (_pre_hold_fmd_festival: the days after the last regular FMD session
+    before Bakrid - 60, up to Bakrid - 61; in a worm-check month from the
+    10th) one more, lot-only stage lists the owed FMD doses of F's lot males
+    that the rule lists that day (``lot_of``), also on a worm-check month's
+    1st, where the regular FMD stage waits. Its rounds carry the festival
+    and the last FMD day (``fmd_by``) in their args, with the same identity.
     """
     session_day = today.day in VACCINATION_SESSION_DAYS
     festival = _catch_up_festival(today)
-    if not session_day and festival is None:
+    pre_hold = _pre_hold_fmd_festival(today)
+    if not session_day and festival is None and pre_hold is None:
         return False
     worm_first = today.day == VACCINATION_SESSION_DAYS[0] and today.month in WORM_CHECK_MONTHS
     clostridial = set(FMD_CLOSTRIDIAL_PROGRAMMES)
@@ -1368,20 +1467,28 @@ async def _ensure_owed_dose_sessions(db: AsyncSession, farm_id: int, today: date
     def fmd_stage(group: tuple[str, ...]) -> bool:
         return "FMD" in group and worm_allowed(group)
 
-    stages: tuple[Callable[[tuple[str, ...]], bool], ...] = (
-        clostridial_stage,
-        other_stage,
-        fmd_stage,
-    )
+    def pre_hold_stage(group: tuple[str, ...]) -> bool:
+        return "FMD" in group
+
+    # (stage, catch-up festival, catch-up only, lot of a pre-hold day)
+    stages: list[tuple[Callable[[tuple[str, ...]], bool], date | None, bool, date | None]] = []
+    if session_day or festival is not None:
+        stages.extend(
+            (stage, festival, not session_day, None)
+            for stage in (clostridial_stage, other_stage, fmd_stage)
+        )
+    if pre_hold is not None:
+        stages.append((pre_hold_stage, None, False, pre_hold))
     created = False
-    for stage in stages:
+    for stage, stage_festival, festival_only, lot_of in stages:
         groups = await list_owed_session_candidates(
             db,
             farm_id,
             today,
             group_filter=stage,
-            festival=festival,
-            festival_only=not session_day,
+            festival=stage_festival,
+            festival_only=festival_only,
+            lot_of=lot_of,
         )
         for group in groups:
             components = list(group.components)
@@ -1398,8 +1505,11 @@ async def _ensure_owed_dose_sessions(db: AsyncSession, farm_id: int, today: date
                     "parts": len(chunks),
                     "due_date": today.isoformat(),
                 }
-                if festival is not None:
-                    title_args["festival"] = festival.isoformat()
+                if stage_festival is not None:
+                    title_args["festival"] = stage_festival.isoformat()
+                if lot_of is not None:
+                    title_args["festival"] = lot_of.isoformat()
+                    title_args["fmd_by"] = (no_fmd_from(lot_of) - timedelta(days=1)).isoformat()
                 materialized = await _materialize_herd_round(
                     db,
                     farm_id,
@@ -1471,9 +1581,9 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     created |= await _ensure_young_stock_rounds(
         db, farm.id, business_today, round_eligible=round_eligible
     )
-    # herd-round-deferrals-and-spacing: the owed-dose rounds of a session day
-    # or a Bakrid catch-up day (the refresh of the open rounds' rows runs
-    # last, below).
+    # herd-round-deferrals-and-spacing: the owed-dose rounds of a session day,
+    # a Bakrid catch-up day or (repair 1, R37) a pre-hold FMD day for the
+    # Bakrid lot (the refresh of the open rounds' rows runs last, below).
     created |= await _ensure_owed_dose_sessions(db, farm.id, business_today)
     # health-08-worm-checks: the kid-pen count, the external-parasite check
     # and, after every worm check of the sweep, the seasonal FAMACHA round.
@@ -1499,7 +1609,10 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     # are SKIP LOCKED, and nothing after it waits on another lock while it
     # holds a round task. The owed listing above judges each goat live and
     # skips goats another open list asks, so running this last changes no
-    # listing; the rounds it completes close DONE, attributed to nobody.
+    # listing (repair 1, R37: a Bakrid sale male owing both doses in his
+    # FMD-first week has his ET held at the clostridial stage by his owed
+    # FMD, so no owed ET round is issued and closed here in one sweep); the
+    # rounds it completes close DONE, attributed to nobody.
     inserted, completed_rounds = await refresh_round_deferrals(db, farm.id, business_today)
     for finished in completed_rounds:
         await complete_task(db, finished, None)

@@ -186,7 +186,7 @@ describe("HealthPage recording doses (hfu-16)", () => {
     expect(warning).toHaveAttribute("data-tone", "warning");
     expect(warning).toHaveTextContent(EN("health.form.nextDueShortWarning", { days: 2 }));
     expect(warning).toHaveTextContent(
-      "The vet's next-due date is only 2 days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
+      "The vet's next-due date is only 2 days after this dose. The booster and repeat round of that date's month lists the animal (the next month's round if the date is after the 8th), never sooner than two weeks after the dose. Check the date before saving.",
     );
     const save = within(dialog).getByRole("button", { name: "Save event" });
     expect(save).toBeDisabled();
@@ -448,7 +448,7 @@ describe("HealthPage recording doses (hfu-16)", () => {
     );
     const warning = await within(dialog).findByTestId("health-next-due-short");
     expect(warning).toHaveTextContent(
-      "పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత 2 రోజులకే ఉంది. ఆ తేదీకి వారం ముందు నుంచే బూస్టర్ రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది. సేవ్ చేసే ముందు తేదీని సరిచూడండి.",
+      "పశువైద్యుడు ఇచ్చిన తదుపరి తేదీ ఈ మోతాదు తర్వాత 2 రోజులకే ఉంది. ఆ తేదీ ఉన్న నెల బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్ ఈ మేకను లిస్టులో చూపిస్తుంది (తేదీ 8వ తారీఖు తర్వాత అయితే వచ్చే నెల రౌండ్), కానీ డోసు పడిన రెండు వారాల లోపు ఎప్పుడూ చూపించదు. సేవ్ చేసే ముందు తేదీని సరిచూడండి.",
     );
     expect(
       within(dialog).getByRole("checkbox", { name: "ఈ తేదీని పశువైద్యుడే చెప్పారు" }),

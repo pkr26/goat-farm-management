@@ -44,8 +44,10 @@ from .herd_round_deferrals_helpers import (
     sweep,
     weigh,
 )
+from .test_cadence import round_target_ids
 from .test_hfu_02_release_rounds import herd_round
 from .test_young_stock_course import seed_dose
+from .test_young_stock_course import young_stock_rounds as herd_rounds_of
 
 FMD = "FMD"
 PPR = "PPR"
@@ -316,6 +318,12 @@ async def test_a_kids_fmd_waits_7_days_after_the_et_step_listed_with_it(
     'FMD a month later if an ET step lists the kid' (rows 130 and 767) and
     changes this test.
 
+    dated-repeats-and-young-stock-guards re-baseline (register Q6): the
+    September ET booster round lists K, so his FMD on the kids' round is
+    owed from October's kids' round day (10 Oct, a worm-check month's
+    round), estimated; no owed session lists it in September (15 Sep
+    included) or on 1 October, and the 10 October kids' round asks it.
+
     matrix: HRDS-S-KIDS-SPACING
     """
     no_other_herd_rounds(
@@ -332,9 +340,10 @@ async def test_a_kids_fmd_waits_7_days_after_the_et_step_listed_with_it(
     row = rows[(kid, FMD)]
     assert (row.reason, row.give_from, row.give_from_estimated) == (
         "FMD_CLOSTRIDIAL_SPACING",
-        d(2027, 9, 8),
+        d(2027, 10, 10),
         True,
     )
+    assert (row.detail or {}).get("variant") == "month_listed"
     assert (kid, PPR) not in rows and (kid, GOAT_POX) not in rows
     pin_routes(monkeypatch, d(2027, 9, 3))
     saved = await client.post(
@@ -352,9 +361,18 @@ async def test_a_kids_fmd_waits_7_days_after_the_et_step_listed_with_it(
     assert saved.status_code == 201, saved.text
     for day in range(2, 17):
         await sweep(monkeypatch, farm_id, d(2027, 9, day))
-        if day != 15:
-            assert await session_rounds(farm_id, d(2027, 9, day)) == [], day
-    assert kid in await listed_for(farm_id, d(2027, 9, 15), FMD)
+        assert await session_rounds(farm_id, d(2027, 9, day)) == [], day
+    await sweep(monkeypatch, farm_id, d(2027, 10, 1))
+    assert kid not in await listed_for(farm_id, d(2027, 10, 1), FMD)
+    await sweep(monkeypatch, farm_id, d(2027, 10, 10))
+    october = [
+        task
+        for task in await herd_rounds_of(farm_id, "young_stock_first_dose_round")
+        if (task.title_args or {}).get("month") == "October"
+    ]
+    assert len(october) == 1, october
+    assert kid in await round_target_ids(october[0].id)
+    assert (kid, FMD) not in await rows_of(october[0].id)
 
 
 # ---------------------------------------------------------------------------

@@ -111,11 +111,16 @@ SPEC = {programme.name: programme for programme in SEEDED_PROGRAMMES}
 # The 1 March 2026 FMD round: next round 1 September, T = 4 August 2026, so
 # the floor is 4 August (later than 1 March + 29 days). Every history starts
 # with an earlier dose, so its latest dose is a completed course's repeat.
+# dated-repeats-and-young-stock-guards re-baseline (the seam, register Q1 and
+# KNOWN-GAP): the booster and repeat round asks a completed FMD or ET
+# course's vet date on its date, so a whole-herd round credits it while the
+# date is more than 28 days after S (the rows marked 'seam'); PPR and Goat Pox
+# keep the floor.
 MARCH_FMD = (
     History(
         "old-vet-a-day-short-of-the-reach",
         (fmd(D(2025, 3, 1)), fmd(D(2025, 10, 1), D(2026, 8, 3))),
-        None,
+        1,  # seam
     ),
     History(
         "old-vet-on-the-reach-day", (fmd(D(2025, 3, 1)), fmd(D(2025, 10, 1), D(2026, 8, 4))), 1
@@ -130,8 +135,8 @@ MARCH_FMD = (
     ),
     # 1 February is S - 28 but its repeat (1 August) does not reach.
     History(
-        "recent-dose-not-reaching", (fmd(D(2025, 3, 1)), fmd(D(2026, 2, 1), D(2026, 3, 30))), None
-    ),
+        "recent-dose-not-reaching", (fmd(D(2025, 3, 1)), fmd(D(2026, 2, 1), D(2026, 3, 30))), 1
+    ),  # seam
     History(
         "recent-dose-on-the-reach-day",
         (fmd(D(2025, 3, 1)), fmd(D(2026, 2, 4), D(2026, 3, 30))),
@@ -167,7 +172,7 @@ MARCH_FMD = (
 )
 # The 1 September 2026 FMD round: T = 1 February 2027 (the tester's case).
 SEPTEMBER_FMD = (
-    History("sept-vet-1-october", (fmd(D(2026, 3, 1)), fmd(D(2026, 4, 1), D(2026, 10, 1))), None),
+    History("sept-vet-1-october", (fmd(D(2026, 3, 1)), fmd(D(2026, 4, 1), D(2026, 10, 1))), 1),
     History(
         "sept-vet-on-the-reach-day", (fmd(D(2026, 3, 1)), fmd(D(2026, 4, 1), D(2027, 2, 1))), 1
     ),
@@ -176,10 +181,8 @@ SEPTEMBER_FMD = (
 MAY_ET = (
     History("may-recent-20-april", (et(D(2025, 9, 1)), et(D(2026, 4, 20), D(2026, 8, 20))), 1),
     History("may-old-vet-29-may", (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2026, 5, 29))), None),
-    History("may-old-vet-30-may", (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2026, 5, 30))), None),
-    History(
-        "may-old-vet-a-day-short", (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2027, 4, 2))), None
-    ),
+    History("may-old-vet-30-may", (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2026, 5, 30))), 1),
+    History("may-old-vet-a-day-short", (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2027, 4, 2))), 1),
     History(
         "may-old-vet-on-the-reach-day",
         (et(D(2025, 9, 1)), et(D(2025, 11, 20), D(2027, 4, 3))),
@@ -187,9 +190,10 @@ MAY_ET = (
     ),
     # 3 April is S - 28 and reaches; 2 April is neither recent nor reaching.
     History("may-recent-3-april", (et(D(2025, 9, 1)), et(D(2026, 4, 3), D(2026, 11, 3))), 1),
-    History("may-2-april-not-recent", (et(D(2025, 9, 1)), et(D(2026, 4, 2), D(2026, 11, 2))), None),
-    # The tester's case: the vet's yearly date of 1 August 2026.
-    History("may-vet-1-august-2026", (et(D(2025, 7, 1)), et(D(2025, 8, 1), D(2026, 8, 1))), None),
+    History("may-2-april-not-recent", (et(D(2025, 9, 1)), et(D(2026, 4, 2), D(2026, 11, 2))), 1),
+    # The tester's case: the vet's yearly date of 1 August 2026 (seam: asked
+    # on 1 August by the booster and repeat round).
+    History("may-vet-1-august-2026", (et(D(2025, 7, 1)), et(D(2025, 8, 1), D(2026, 8, 1))), 1),
     # Verification round 2: the round's own day, and the day before.
     History(
         "may-own-day-vet-21-days",
@@ -388,6 +392,12 @@ def test_a_credited_dated_repeat_always_has_a_round_that_asks_it_in_time() -> No
     * P5: a date on or after max(T, S + 29) is always credited, and an
       undated dose that reaches T is always credited (the rule asks no more
       than it must).
+
+    dated-repeats-and-young-stock-guards re-baseline (the seam): for FMD and
+    ET (a completed course, as here) the booster and repeat round asks a
+    vet's date on its date, so P2 and P3 hold for PPR and Goat Pox only, and
+    P6: an FMD or ET vet date is credited exactly while it is more than 28
+    days after S.
     """
     from app.services.health_rounds import dated_repeat_floor
 
@@ -430,6 +440,12 @@ def test_a_credited_dated_repeat_always_has_a_round_that_asks_it_in_time() -> No
                         if got != 2:
                             fail("P0", where)
                         continue
+                    if (
+                        name in ("FMD", ET)
+                        and vet is not None
+                        and (got is not None) != (vet > day + tolerance)
+                    ):
+                        fail("P6", where)
                     if got is None:
                         if vet is not None and vet >= floor:
                             fail("P5 dated", where)
@@ -442,6 +458,8 @@ def test_a_credited_dated_repeat_always_has_a_round_that_asks_it_in_time() -> No
                         continue
                     if not vet > day + tolerance:
                         fail("P1", where)
+                    if name in ("FMD", ET):
+                        continue
                     if not recent and vet < threshold:
                         fail("P2", where)
                     if vet < threshold and not (recent and reaches):
@@ -484,6 +502,26 @@ def test_the_dated_repeat_floor_and_rule_on_their_boundaries() -> None:
     # A recent dose that does not reach: only the floor counts.
     assert not credited(vet=threshold - timedelta(days=1), first=recent, reaches=False)
     assert credited(vet=threshold, first=recent, reaches=False)
+    # dated-repeats-and-young-stock-guards (the seam): asked on its date by
+    # the booster and repeat round, a date counts from S + 29, whatever the
+    # dose's age or reach.
+    for first, reaches in ((recent, True), (recent - timedelta(days=200), False)):
+        assert dated_repeat_credited(
+            vet=day + timedelta(days=29),
+            first=first,
+            reaches=reaches,
+            day=day,
+            threshold=threshold,
+            asked_on_date=True,
+        )
+        assert not dated_repeat_credited(
+            vet=day + timedelta(days=28),
+            first=first,
+            reaches=reaches,
+            day=day,
+            threshold=threshold,
+            asked_on_date=True,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -595,13 +633,17 @@ async def test_voiding_the_recent_dose_leaves_the_open_round_asking_when_the_old
     """T09 (I5, the SQL twin through health_void._recredit_open_rounds): the
     open round re-credits by the repaired rule.
 
-    * FMD: a course of 1 March 2025 and 1 October 2025 (the vet's 1 June
+    * FMD: a course of 1 March 2025 and 1 October 2025 (the vet's 20 March
       2026), then 15 February 2026. The 1 March 2026 round credits the
-      15 February dose; voided, the older dose's 1 June falls short of the
-      floor (4 August 2026), so the round asks again.
-    * ET: 1 July 2025, 1 August 2025 (the vet's 1 August 2026), then
-      20 April 2026. The 1 May 2026 round credits 20 April; voided, 1 August
-      2026 falls short of 3 April 2027, so the round asks again.
+      15 February dose; voided, the older dose's 20 March is within 28 days
+      of the round, so the round asks again.
+    * ET: 1 July 2025, 1 August 2025 (the vet's 20 May 2026), then
+      20 April 2026. The 1 May 2026 round credits 20 April; voided, 20 May
+      2026 is within 28 days of the round, so the round asks again.
+
+    dated-repeats-and-young-stock-guards re-baseline (the seam): an FMD or ET
+    vet date more than 28 days after the round is the booster and repeat
+    round's to ask, so the dates sit within the 28 days here.
 
     The void (business day 10 May 2026, both rounds open) reports nothing:
     an open round asks, and its preview says the same."""
@@ -611,10 +653,10 @@ async def test_voiding_the_recent_dose_leaves_the_open_round_asking_when_the_old
     goat = json_int((await make_animal(client, headers, "VOID-FMD", estimated_dob=ADULT_DOB))["id"])
     doe = json_int((await make_animal(client, headers, "VOID-ET", estimated_dob=ADULT_DOB))["id"])
     await seed_dose(farm_id, goat, "FMD", D(2025, 3, 1))
-    await seed_dose(farm_id, goat, "FMD", D(2025, 10, 1), next_due=D(2026, 6, 1))
+    await seed_dose(farm_id, goat, "FMD", D(2025, 10, 1), next_due=D(2026, 3, 20))
     fmd_last = await seed_dose(farm_id, goat, "FMD", D(2026, 2, 15))
     await seed_dose(farm_id, doe, ET, D(2025, 7, 1))
-    await seed_dose(farm_id, doe, ET, D(2025, 8, 1), next_due=D(2026, 8, 1))
+    await seed_dose(farm_id, doe, ET, D(2025, 8, 1), next_due=D(2026, 5, 20))
     et_last = await seed_dose(farm_id, doe, ET, D(2026, 4, 20))
     march = await declared_round(
         farm_id,
@@ -688,18 +730,19 @@ async def test_voiding_a_closed_rounds_credit_asks_again_when_the_older_date_fal
     """T10 (I4, I5: the pure twin through the void's herd rule,
     herd_anchor_credit). The FMD history of T09, the 1 March 2026 round
     closed with the 15 February dose credited. The 15 February dose is
-    voided on 10 March 2026, before the vet's 1 June 2026, so her schedule
+    voided on 10 March 2026, before the vet's 20 March 2026, so her schedule
     still shows FMD DONE and only the closed round's herd rule decides: the
-    older dose's 1 June falls short of the floor (4 August 2026), so the void
-    issues a catch-up asking her for FMD by the herd rule, and its preview
-    names it."""
+    older dose's 20 March is within 28 days of the round (dated-repeats-and-
+    young-stock-guards' seam credits only a date more than 28 days on), so
+    the void issues a catch-up asking her for FMD by the herd rule, and its
+    preview names it."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     goat = json_int(
         (await make_animal(client, headers, "VOID-CLOSED", estimated_dob=ADULT_DOB))["id"]
     )
     await seed_dose(farm_id, goat, "FMD", D(2025, 3, 1))
-    await seed_dose(farm_id, goat, "FMD", D(2025, 10, 1), next_due=D(2026, 6, 1))
+    await seed_dose(farm_id, goat, "FMD", D(2025, 10, 1), next_due=D(2026, 3, 20))
     last = await seed_dose(farm_id, goat, "FMD", D(2026, 2, 15))
     pin_business_day(monkeypatch, D(2026, 3, 1))
     march = await declared_round(
@@ -734,9 +777,10 @@ async def test_a_release_asks_an_animal_whose_protocol_date_falls_short_of_the_n
     the open 1 May 2026 ET + HS round):
 
     * A: no day-20 quarantine dose; an ET course whose latest dose is 40
-      days before the release, with a protocol next-due date of 10 October
-      2026, between the release + 29 days and the floor (3 April 2027):
-      listed and asked for ET;
+      days before the release, with a next-due date of 10 June 2026, within
+      the 28 days after the release (dated-repeats-and-young-stock-guards
+      re-baseline: the seam credits an ET vet date more than 28 days on, the
+      booster and repeat round's to ask): listed and asked for ET;
     * B: an ET dose 15 days before the release (its repeat reaches the next
       May round) with a date more than 28 days after the release: covered.
     """
@@ -748,7 +792,7 @@ async def test_a_release_asks_an_animal_whose_protocol_date_falls_short_of_the_n
     a = json_int((await make_animal(client, headers, "RELEASED-A", estimated_dob=ADULT_DOB))["id"])
     b = json_int((await make_animal(client, headers, "RELEASED-B", estimated_dob=ADULT_DOB))["id"])
     await seed_dose(farm_id, a, ET, D(2026, 3, 10))
-    await seed_dose(farm_id, a, ET, release_day - timedelta(days=40), next_due=D(2026, 10, 10))
+    await seed_dose(farm_id, a, ET, release_day - timedelta(days=40), next_due=D(2026, 6, 10))
     await seed_dose(farm_id, b, ET, D(2025, 3, 1))
     await seed_dose(farm_id, b, ET, D(2025, 3, 29))
     b_dose = await seed_dose(

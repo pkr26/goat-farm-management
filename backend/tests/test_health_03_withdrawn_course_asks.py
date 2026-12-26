@@ -105,7 +105,10 @@ async def test_a_herd_round_lists_a_kid_last_months_open_kids_round_asks_at_its_
     # A department-camp PPR dose: only FMD and Goat Pox are still missing.
     await seed_dose(farm_id, kid, "PPR", date(2025, 4, 20))
 
-    freeze_business_date(monkeypatch, date(2025, 8, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
+    # the 10th.
+    freeze_business_date(monkeypatch, date(2025, 8, 10))
     await run_ensure(farm_id)
     august = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "August")
     assert await round_target_ids(august.id) == [kid]
@@ -180,7 +183,10 @@ async def test_a_herd_round_lists_a_booster_last_months_booster_round_asks_at_it
     for name in ("FMD", "PPR", "Goat Pox"):
         await seed_dose(farm_id, kid, name, date(2025, 1, 1))
 
-    freeze_business_date(monkeypatch, date(2025, 8, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
+    # the 10th.
+    freeze_business_date(monkeypatch, date(2025, 8, 10))
     await run_ensure(farm_id)
     august = await course_round(farm_id, BOOSTER, ["FMD"], "August")
     assert await round_target_ids(august.id) == [kid]
@@ -238,7 +244,10 @@ async def test_kids_excluded_from_the_kids_round_are_still_asked(
         assert [task.id for task in asking] == [herd.id]
         assert await rounds_asking(farm_id, younger, component, pending_only=True) == []
 
-    freeze_business_date(monkeypatch, date(2025, 10, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
+    # the 10th.
+    freeze_business_date(monkeypatch, date(2025, 10, 10))
     await run_ensure(farm_id)
     october = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "October")
     assert await round_target_ids(october.id) == [younger]

@@ -50,6 +50,8 @@ from app.services.health_rounds import (
 )
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
+    KIDS_ROUND_GIVE_FROM_DAY,
+    KIDS_ROUND_GIVE_FROM_MONTHS,
     MONTH_NAMES,
     NEXT_DUE_SHORT_GAP_FLOOR_DAYS,
     cohort_window,
@@ -609,7 +611,12 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
     "unless someone adds them to April's round by hand" (then that round
     asks them, and the next month's does not ask again). With no booster
     round on the board yet, the first sweep after the release issues the
-    month's round with them, due that day: 40 days."""
+    month's round with them, due that day: 40 days.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): the release
+    month is October, a worm-check month, whose FMD booster round is given
+    from the 10th: it is declared on 10 October (1 October before), still
+    before the day-45 release on 11 October."""
     booster_round_on_board = case != "no-round-yet"
     round_key, round_day, duty_key, duty_day = Q18_ROUNDS[programme]
     arrival = round_day - timedelta(days=Q18_DOSE_DAY - 1)
@@ -672,6 +679,9 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
     ]
 
     month_first = release_day.replace(day=1)
+    if month_first.month in KIDS_ROUND_GIVE_FROM_MONTHS:
+        month_first = month_first.replace(day=KIDS_ROUND_GIVE_FROM_DAY)
+    assert month_first < release_day
     await sweep(monkeypatch, farm_id, month_first)
     on_board = await booster_round(farm_id, programme, month_first)
     if booster_round_on_board:

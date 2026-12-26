@@ -34,6 +34,7 @@ import httpx
 from sqlalchemy import text
 
 from app.db import get_sessionmaker
+from app.services.health import DATED_REPEAT_MIN_DAYS, first_day_on_or_after
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
@@ -279,7 +280,16 @@ async def test_a_one_week_et_dose_counts_only_for_a_kid_of_an_unprotected_dam(
     """The early-course exception: an ET dose in the kid's first week with a
     booster dated 28 days later is the course's primary when the dam had no
     boosting ET dose 14-56 days before kidding; for a protected dam's kid it
-    is a dose given too young."""
+    is a dose given too young.
+
+    dated-repeats-and-young-stock-guards re-baseline: the kid is a young
+    female in the kid pen, so the farm protocol dates her next ET (register
+    KNOWN-GAP), and an early course does not start its clock (owner sign-off
+    R30, ET_EARLY_COURSE_RESTARTS_PROTOCOL, register Q6): her next ET is due
+    on the 1st of the month she turns 2 months, never before the first 1st
+    at least DATED_REPEAT_MIN_DAYS after the day-35 dose, instead of 12
+    months after the course. The dates are relative to today, so the status
+    is the date's own (DONE while it is today or later)."""
     headers = await owner_with_farm(client)
     born = ago(75)
     protected_dam = await adult(client, headers, "DAM-PROTECTED")
@@ -308,9 +318,13 @@ async def test_a_one_week_et_dose_counts_only_for_a_kid_of_an_unprotected_dam(
         await vaccine(client, headers, goat, ET, week + timedelta(days=28))
         kids[label] = goat
     unprotected = await row(client, headers, kids["unprotected"], ET)
-    assert unprotected["status"] == "DONE", unprotected
+    protocol_date = max(
+        add_months(born, 2).replace(day=1),
+        first_day_on_or_after(born + timedelta(days=35 + DATED_REPEAT_MIN_DAYS)),
+    )
+    assert unprotected["status"] == ("DONE" if protocol_date >= today() else "OVERDUE"), unprotected
     assert unprotected["below_min_age_dose"] is False
-    assert unprotected["next_due"] == add_months(born + timedelta(days=35), 12).isoformat()
+    assert unprotected["next_due"] == protocol_date.isoformat()
     protected = await row(client, headers, kids["protected"], ET)
     # Both doses fell before 2 months less 14 days: neither counts.
     assert protected["status"] == "OVERDUE", protected

@@ -399,7 +399,19 @@ async def test_q6_timing_end_to_end_through_the_api(
       booster round asks for its booster (29 Oct).
     * AGE-09 reaches 4 months on 9 Oct: November's round, 23 days late.
     * ET-08 / ET-09 reach 2 months on 8 / 9 Oct: the same for the ET round.
-    Sweeps on 9, 15 and 31 October add nobody to October's rounds."""
+    Sweeps on 9, 15 and 31 October add nobody to October's rounds.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): October is a
+    worm-check month, whose FMD, PPR and Goat Pox rounds are given from the
+    10th, so the scenario moves two months on, to December 2025 (every date
+    below two months later: November and December have September's and
+    October's lengths, so every gap is unchanged), where the rounds keep
+    Q6's 1st and its 7-day lead. The names keep their October months. The
+    last sweep, on 1 February 2026, a worm-check month, issues no FMD
+    booster round on the 1st. The boosted kids' ET courses carry the vet's
+    yearly date, so no farm-protocol ET repeat lists them (and holds their
+    FMD to the next month, register Q6) while only FMD is owed."""
+    OCT, NOV, DEC = date(2025, 12, 1), date(2026, 1, 1), date(2026, 2, 1)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, OCT)
@@ -408,24 +420,24 @@ async def test_q6_timing_end_to_end_through_the_api(
     async def kid(tag: str, *, sex: str, born: date) -> int:
         return json_int((await make_kid(client, headers, tag, sex=sex, born=born))["id"])
 
-    primed_born = date(2025, 5, 1)  # every September dose below is a valid course dose
+    primed_born = date(2025, 7, 1)  # every September dose below is a valid course dose
     boost_10 = await kid("BOOST-10", sex="F", born=primed_born)
     boost_11 = await kid("BOOST-11", sex="F", born=primed_born)
-    for animal, dosed in ((boost_10, date(2025, 9, 10)), (boost_11, date(2025, 9, 11))):
+    for animal, dosed in ((boost_10, date(2025, 11, 10)), (boost_11, date(2025, 11, 11))):
         await seed_dose(farm_id, animal, "FMD", dosed)
         await seed_dose(farm_id, animal, "PPR", dosed)
         # Goat Pox (no booster) and ET already complete, so only FMD is owed.
-        await seed_dose(farm_id, animal, "Goat Pox", date(2025, 9, 1))
-        await seed_dose(farm_id, animal, ET, date(2025, 7, 1))
-        await seed_dose(farm_id, animal, ET, date(2025, 7, 29))
-    age_08 = await kid("AGE-08", sex="F", born=date(2025, 6, 8))
-    age_09 = await kid("AGE-09", sex="F", born=date(2025, 6, 9))
+        await seed_dose(farm_id, animal, "Goat Pox", date(2025, 11, 1))
+        await seed_dose(farm_id, animal, ET, date(2025, 9, 1))
+        await seed_dose(farm_id, animal, ET, date(2025, 9, 29), next_due=date(2026, 9, 29))
+    age_08 = await kid("AGE-08", sex="F", born=date(2025, 8, 8))
+    age_09 = await kid("AGE-09", sex="F", born=date(2025, 8, 9))
     for animal in (age_08, age_09):
         # The 2-month ET course complete: only the 4-month doses are owed.
-        await seed_dose(farm_id, animal, ET, date(2025, 8, 9))
-        await seed_dose(farm_id, animal, ET, date(2025, 9, 6))
-    et_08 = await kid("ET-08", sex="M", born=date(2025, 8, 8))
-    et_09 = await kid("ET-09", sex="M", born=date(2025, 8, 9))
+        await seed_dose(farm_id, animal, ET, date(2025, 10, 9))
+        await seed_dose(farm_id, animal, ET, date(2025, 11, 6))
+    et_08 = await kid("ET-08", sex="M", born=date(2025, 10, 8))
+    et_09 = await kid("ET-09", sex="M", born=date(2025, 10, 9))
     await age_animal_introduction(farm_id, OCT)
 
     freeze_business_date(monkeypatch, OCT)
@@ -440,13 +452,13 @@ async def test_q6_timing_end_to_end_through_the_api(
 
     # The schedule page shows the 28-day booster date while the round asks on the 1st.
     row = await schedule_row(client, headers, boost_10, "FMD")
-    booster_date = date(2025, 9, 10) + interval
+    booster_date = date(2025, 11, 10) + interval
     assert booster_date == cohort_window(OCT)[1]
     assert (row["booster_due"], row["next_due"]) == (booster_date.isoformat(),) * 2
-    assert (OCT - date(2025, 9, 10)).days == interval.days - COHORT_LEAD_DAYS
+    assert (OCT - date(2025, 11, 10)).days == interval.days - COHORT_LEAD_DAYS
 
     # Later sweeps in October add nobody due after the 8th.
-    for day in (date(2025, 10, 9), date(2025, 10, 15), date(2025, 10, 31)):
+    for day in (date(2025, 12, 9), date(2025, 12, 15), date(2025, 12, 31)):
         freeze_business_date(monkeypatch, day)
         await run_ensure(farm_id)
         assert await rounds_for(farm_id, BOOSTER, ["FMD"], OCT) == [fmd_booster_oct]
@@ -473,7 +485,7 @@ async def test_q6_timing_end_to_end_through_the_api(
         assert recorded.status_code == 201, (component, recorded.text)
     assert (await task_by_id(first_oct)).status == "DONE"
     row = await schedule_row(client, headers, age_08, "FMD")
-    assert row["first_due"] == date(2025, 10, 8).isoformat()
+    assert row["first_due"] == date(2025, 12, 8).isoformat()
     assert row["booster_due"] == (OCT + interval).isoformat()
 
     freeze_business_date(monkeypatch, NOV)
@@ -482,15 +494,15 @@ async def test_q6_timing_end_to_end_through_the_api(
     # BOOST-11 (booster 9 Oct, 23 days late) and AGE-08 (its 7-days-early
     # dose counted as the first dose); never BOOST-10, whose course is done.
     assert await round_target_ids(fmd_booster_nov) == sorted([boost_11, age_08])
-    assert (NOV - (date(2025, 9, 11) + interval)).days == 23
+    assert (NOV - (date(2025, 11, 11) + interval)).days == 23
     first_nov = await one_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], NOV)
     assert await round_target_ids(first_nov) == [age_09]
-    assert (NOV - add_months(date(2025, 6, 9), 4)).days == 23
+    assert (NOV - add_months(date(2025, 8, 9), 4)).days == 23
     et_nov = await one_round(farm_id, FIRST_DOSE, [ET], NOV)
     # ET-09 (2 months on 9 Oct) 23 days late; ET-08 stays with October's
     # open ET round.
     assert await round_target_ids(et_nov) == [et_09]
-    assert (NOV - add_months(date(2025, 8, 9), 2)).days == 23
+    assert (NOV - add_months(date(2025, 10, 9), 2)).days == 23
 
     freeze_business_date(monkeypatch, DEC)
     await run_ensure(farm_id)
@@ -577,9 +589,16 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
     # courses are on record, so no kids' ET round asks their ET while a
     # booster round asks their FMD (the one deferral rule holds FMD 7 days
     # after an ET ask, and the next month's round would ask it again).
+    # dated-repeats-and-young-stock-guards re-baseline: each course's second
+    # dose carries the vet's yearly date. Without it these young females'
+    # farm-protocol ET repeat (4 months on: 1 December, register KNOWN-GAP)
+    # joins December's ET booster-and-repeat round, which this test reads as
+    # the lone ET doses' boosters only.
     for animal in (vet_8th, vet_9th, vet_recent):
         await seed_dose(farm_id, animal, ET, born + timedelta(days=60))
-        await seed_dose(farm_id, animal, ET, born + timedelta(days=88))
+        await seed_dose(
+            farm_id, animal, ET, born + timedelta(days=88), next_due=born + timedelta(days=88 + 365)
+        )
     await seed_dose(farm_id, vet_8th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 8))
     await seed_dose(farm_id, vet_9th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 9))
     await seed_dose(farm_id, vet_recent, "FMD", date(2025, 11, 24), next_due=date(2025, 12, 8))
@@ -615,27 +634,33 @@ async def test_an_animal_added_to_an_open_booster_round_mid_month_gets_the_same_
     for its booster only if its booster date is no more than the 7-day lead
     away. A lone dose of 19 Sep (booster 17 Oct) is asked on 10 Oct, 21 days
     after it; one of 20 Sep (booster 18 Oct, 20 days after the dose) is
-    credited, so nobody is boosted earlier than Q6 states."""
+    credited, so nobody is boosted earlier than Q6 states.
+
+    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): October is a
+    worm-check month, whose FMD rounds are given from the 10th, so the
+    scenario moves two months on, to December 2025 (every date below two
+    months later, the gaps unchanged), where the round keeps Q6's 1st."""
+    OCT = date(2025, 12, 1)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, OCT)
 
     async def kid_with_fmd(tag: str, dosed: date) -> int:
         animal = json_int(
-            (await make_kid(client, headers, tag, sex="F", born=date(2025, 5, 1)))["id"]
+            (await make_kid(client, headers, tag, sex="F", born=date(2025, 7, 1)))["id"]
         )
         await seed_dose(farm_id, animal, "FMD", dosed)
         # herd-round-deferrals-and-spacing re-baseline: and her ET course, so
         # no kids' ET round asks her ET while the booster round asks her FMD
         # (the one deferral rule holds FMD 7 days after an ET ask, and a round
         # whose every unit it defers closes at once).
-        await seed_dose(farm_id, animal, ET, date(2025, 6, 30))
-        await seed_dose(farm_id, animal, ET, date(2025, 7, 28))
+        await seed_dose(farm_id, animal, ET, date(2025, 8, 30))
+        await seed_dose(farm_id, animal, ET, date(2025, 9, 28))
         return animal
 
-    member = await kid_with_fmd("MEMBER", date(2025, 9, 10))
-    asked = await kid_with_fmd("ADD-19", date(2025, 9, 19))
-    credited = await kid_with_fmd("ADD-20", date(2025, 9, 20))
+    member = await kid_with_fmd("MEMBER", date(2025, 11, 10))
+    asked = await kid_with_fmd("ADD-19", date(2025, 11, 19))
+    credited = await kid_with_fmd("ADD-20", date(2025, 11, 20))
     await age_animal_introduction(farm_id, OCT)
 
     freeze_business_date(monkeypatch, OCT)
@@ -643,7 +668,7 @@ async def test_an_animal_added_to_an_open_booster_round_mid_month_gets_the_same_
     october = await one_round(farm_id, BOOSTER, ["FMD"], OCT)
     assert await round_target_ids(october) == [member]
 
-    added_on = date(2025, 10, 10)
+    added_on = date(2025, 12, 10)
     monkeypatch.setattr("app.api.health.today", lambda _tz=None: added_on)
     added = await client.post(
         f"/api/health/rounds/{october}/targets",
@@ -655,4 +680,4 @@ async def test_an_animal_added_to_an_open_booster_round_mid_month_gets_the_same_
     covered = {row.animal_id for row in await round_coverage(october) if row.component == "FMD"}
     assert credited in covered, "asked for a booster 20 days after the first dose"
     assert asked not in covered and member not in covered
-    assert (added_on - date(2025, 9, 19)).days == course_booster_days() - COHORT_LEAD_DAYS
+    assert (added_on - date(2025, 11, 19)).days == course_booster_days() - COHORT_LEAD_DAYS

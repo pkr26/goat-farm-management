@@ -538,7 +538,14 @@ async def test_q1_an_et_dose_of_2_november_2025_is_asked_by_the_may_2026_round(
     lone first dose of 2 Nov is asked too (its booster date has passed). HS
     is never credited by an ET dose. The 2 Nov animal's schedule still shows
     the repeat due on 2 Nov 2026 and OVERDUE after; the round dosing it in
-    May keeps it inside 12 months and 28 days."""
+    May keeps it inside 12 months and 28 days.
+
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP,
+    plan B6): the animals are does in FOUNDATION with no service, the farm
+    protocol's young females (every 4 months until they move to BREEDING),
+    so the 2 Nov 2025 doe's schedule shows the protocol's date derived from
+    her live doses, the 1st of the month 4 months on (1 Mar 2026), DUE that
+    day and OVERDUE after (the herd round's reach rule is unchanged)."""
     headers, farm_id = await _farm(client, created=date(2026, 5, 1))
     november = await _adult(client, headers, "Q1-ET-2NOV")
     reaching = await _adult(client, headers, "Q1-ET-3APR")
@@ -560,12 +567,12 @@ async def test_q1_an_et_dose_of_2_november_2025_is_asked_by_the_may_2026_round(
     assert await _covered(may_2026.id, ET) == {reaching}
     assert await _covered(may_2026.id, HS) == set()
 
-    # The schedule's repeat date is 2 Nov 2026: DUE that day, OVERDUE after.
-    assert await _schedule_status(monkeypatch, november, ET, date(2026, 11, 2)) == (
-        date(2026, 11, 2),
+    # The schedule's protocol date is 1 Mar 2026: DUE that day, OVERDUE after.
+    assert await _schedule_status(monkeypatch, november, ET, date(2026, 3, 1)) == (
+        date(2026, 3, 1),
         "DONE",
     )
-    assert (await _schedule_status(monkeypatch, november, ET, date(2026, 11, 3)))[1] == "OVERDUE"
+    assert (await _schedule_status(monkeypatch, november, ET, date(2026, 3, 2)))[1] == "OVERDUE"
 
 
 async def test_q1_an_fmd_course_completed_in_december_is_asked_by_the_march_round(
@@ -770,7 +777,12 @@ async def test_q3_q6_course_steps_and_a_lone_goat_pox_dose_on_the_schedule_page(
     """health-07 re-baseline (register Q3, Q6): ET has the 2-month round,
     FMD, PPR and Goat Pox share the 4-month round; FMD and ET get a 28-day
     booster round each, PPR and Goat Pox none. A lone Goat Pox dose is the
-    whole course: DONE, no booster, next due 36 months on."""
+    whole course: DONE, no booster, next due 36 months on.
+
+    dated-repeats-and-young-stock-guards re-baseline (register Q6, Q17;
+    plan step 14 'Course steps'): the course gains the juvenile second-dose
+    step, PPR and Goat Pox at 7 months for a kid first dosed under 6 months
+    (still no booster for either)."""
     async with get_sessionmaker()() as db:
         steps = course_steps(await load_course(db))
     assert [(step.kind, step.age_months, step.components) for step in steps] == [
@@ -778,6 +790,7 @@ async def test_q3_q6_course_steps_and_a_lone_goat_pox_dose_on_the_schedule_page(
         ("first_dose", 4, ("FMD", "PPR", "Goat Pox")),
         ("booster", 4, ("FMD",)),
         ("booster", 2, (ET,)),
+        ("second_dose", 7, ("PPR", "Goat Pox")),
     ]
     assert {step.programmes[0].booster_days for step in steps if step.kind == "booster"} == {28}
 
@@ -1028,7 +1041,15 @@ async def test_known_gap_a_vet_date_on_a_primed_males_et_dose_puts_no_duty_on_th
 ) -> None:
     """A male held for Bakrid, primed in 2025, gets ET on 1 May 2026 with the
     vet's next-due date of 1 Nov 2026. No round asks him for ET in November
-    or December; the schedule shows it OVERDUE; the 1 May 2027 round asks."""
+    or December; the schedule shows it OVERDUE; the 1 May 2027 round asks.
+
+    dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP,
+    the gap this test pinned is closed; plan REQ-01): the young-stock ET
+    round is the booster and repeat round, and it lists a boosted course's
+    dated repeat in the month of the vet's date (1 Nov 2026, by the 8th:
+    November's round), at least 15 days after the latest dose. The schedule
+    still shows it OVERDUE until he is dosed, and with no dose recorded the
+    1 May 2027 herd round asks him."""
     headers, farm_id = await _farm(client, created=date(2026, 11, 1))
     male = await _adult(client, headers, "KG-BAKRID", sex="M")
     await _event(farm_id, male, ET, date(2025, 4, 1))
@@ -1039,7 +1060,15 @@ async def test_known_gap_a_vet_date_on_a_primed_males_et_dose_puts_no_duty_on_th
     for day in (date(2026, 11, 1), date(2026, 12, 1)):
         freeze_business_date(monkeypatch, day)
         await run_ensure(farm_id)
-    assert await _rounds_listing(farm_id, male, ET) == []
+    listing = await _rounds_listing(farm_id, male, ET)
+    assert listing, "the booster and repeat round asks the vet's dated repeat"
+    first = listing[0]
+    assert (first.title_key, first.title_args.get("month"), first.title_args.get("year")) == (
+        "young_stock_booster_round",
+        "November",
+        2026,
+    )
+    assert all(task.title_key == "young_stock_booster_round" for task in listing)
     assert (await _schedule_status(monkeypatch, male, ET, date(2026, 11, 2)))[1] == "OVERDUE"
 
     freeze_business_date(monkeypatch, date(2027, 5, 1))

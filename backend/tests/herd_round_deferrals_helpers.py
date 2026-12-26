@@ -442,11 +442,22 @@ async def et_course(
     herd-round-deferrals-and-spacing re-baseline helper: a kid with no ET is
     asked it by the kids' ET round, and the one deferral rule then holds her
     FMD until 7 days after that ET (register CAL-FMD). A test about her other
-    vaccines gives her the course first."""
+    vaccines gives her the course first.
+
+    dated-repeats-and-young-stock-guards re-baseline: the booster carries the
+    vet's yearly date, so no farm-protocol ET repeat (a meat male's 3 months
+    on, a young female's 4: register KNOWN-GAP) puts her on an ET list, and
+    holds her FMD, while the test runs."""
     from .test_young_stock_course import seed_dose
 
     await seed_dose(farm_id, animal_id, ET, born + timedelta(days=first))
-    await seed_dose(farm_id, animal_id, ET, born + timedelta(days=second))
+    await seed_dose(
+        farm_id,
+        animal_id,
+        ET,
+        born + timedelta(days=second),
+        next_due=born + timedelta(days=second + 365),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -786,7 +797,9 @@ async def record_reviewed_batch_duty(
 async def kid_courses(farm_id: int, animal_id: int, born: date) -> None:
     """A kid's complete FMD (4 months and 28 days later) and ET (2 months and
     28 days later) courses: the whole-herd FMD round lists him, and no kids'
-    ET round holds his FMD (setup rule of repair 1's matrix)."""
+    ET round holds his FMD (setup rule of repair 1's matrix).
+    dated-repeats-and-young-stock-guards re-baseline: the ET booster carries
+    the vet's yearly date (no farm-protocol ET repeat lists him)."""
     from app.utils import add_months
 
     from .test_young_stock_course import seed_dose
@@ -796,7 +809,13 @@ async def kid_courses(farm_id: int, animal_id: int, born: date) -> None:
     await seed_dose(farm_id, animal_id, "FMD", fmd_first)
     await seed_dose(farm_id, animal_id, "FMD", fmd_first + timedelta(days=28))
     await seed_dose(farm_id, animal_id, ET, et_first)
-    await seed_dose(farm_id, animal_id, ET, et_first + timedelta(days=28))
+    await seed_dose(
+        farm_id,
+        animal_id,
+        ET,
+        et_first + timedelta(days=28),
+        next_due=et_first + timedelta(days=28 + 365),
+    )
 
 
 async def fmd_round(monkeypatch: pytest.MonkeyPatch, farm_id: int, day: date) -> int:

@@ -5,6 +5,9 @@
  * rendering must localize every programme name and the month.
  */
 
+// dated-repeats-and-young-stock-guards re-baseline: the booster round is the
+// 'Booster and repeat round' (register KNOWN-GAP: it also lists dated repeats).
+
 import { describe, expect, it } from "vitest";
 
 import { programmeLabel, resolveTaskTitle } from "./task-title";
@@ -27,7 +30,7 @@ function firstDose(components: string[], ageMonths: number, month: string, year:
 
 function booster(component: string, month: string, year: number) {
   return {
-    title: `Booster round (${month} ${year}): ${component} — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)`,
+    title: `Booster and repeat round (${month} ${year}): ${component} — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)`,
     title_key: "young_stock_booster_round",
     title_args: { components: [component], month, year, due_date: `${year}-01-01` },
   };
@@ -52,7 +55,7 @@ describe("young-stock round titles (independent)", () => {
       "మేక పిల్లలకు 4 నెలల మొదటి టీకాలు (జనవరి 2026): చిటుకు రోగం (ET) — లిస్టులో ఉన్న పిల్లలకు మాత్రమే (ఇంకా వయసు రాని పిల్లలకు తర్వాతి నెలల రౌండ్లలో వేస్తారు)",
     );
     expect(resolveTaskTitle(booster("Goat Pox", "January", 2026), "te")).toBe(
-      "బూస్టర్ టీకా రౌండ్ (జనవరి 2026): మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
+      "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్ (జనవరి 2026): మేకల మశూచి (గోట్ పాక్స్) — లిస్టులో ఉన్న మేకలకు మాత్రమే (వాటికి రెండో డోసు లేదా తేదీ ప్రకారం మళ్లీ వేసే డోసు సమయం వచ్చింది; ఈ మధ్యే మొదటి డోసు పడిన మేకలకు ఇంకా సమయం రాలేదు)",
     );
     const fmd = resolveTaskTitle(booster("FMD", "March", 2026), "te");
     expect(fmd).toContain("గాలికుంటు (FMD)");
@@ -87,7 +90,7 @@ describe("young-stock round titles (independent)", () => {
   it("accepts a numeric month defensively in both languages", () => {
     const task = { ...booster("FMD", "December", 2025), title_args: { components: ["FMD"], month: "12", year: 2025 } };
     expect(resolveTaskTitle(task, "en")).toBe(
-      "Booster round (December 2025): FMD — listed animals only (their second dose is due; animals first dosed in the last few weeks are not due yet)",
+      "Booster and repeat round (December 2025): FMD — listed animals only (their second dose or a dated repeat is due; animals first dosed in the last few weeks are not due yet)",
     );
     expect(resolveTaskTitle(task, "te")).toContain("డిసెంబర్ 2025");
   });

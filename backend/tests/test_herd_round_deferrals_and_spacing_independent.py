@@ -428,10 +428,15 @@ async def test_o_market_owed_a_male_turning_market_ready_while_owed_waits_60_day
     for goat in (male, twin):
         # Complete kid courses (FMD; ET at 2 and 3 months), so the whole-herd
         # FMD round lists them and no kids' ET round holds their FMD.
+        # dated-repeats-and-young-stock-guards re-baseline: the ET course's
+        # second dose carries the vet's yearly date. Without it these meat
+        # males' farm-protocol ET repeat is due 1 December 2026 (3 months on,
+        # register KNOWN-GAP), March's booster-and-repeat round asks it, and
+        # that ask holds their 1 March FMD 7 days (CAL-FMD).
         await seed_dose(farm_id, goat, FMD, date(2026, 11, 1))
         await seed_dose(farm_id, goat, FMD, date(2026, 11, 29))
         await seed_dose(farm_id, goat, ET, date(2026, 8, 20))
-        await seed_dose(farm_id, goat, ET, date(2026, 9, 17))
+        await seed_dose(farm_id, goat, ET, date(2026, 9, 17), next_due=date(2027, 9, 17))
         await weigh(farm_id, goat, date(2027, 3, 1), 23.0)
     await sweep_on(monkeypatch, farm_id, date(2027, 3, 1))
     fmd = await latest_round(farm_id, FMD_KEY)
@@ -3582,9 +3587,21 @@ async def test_r4_a_decision_on_another_list_ends_one_vaccine_of_a_kids_round_an
     await new_animal(client, headers, "ADULT")
     await age_farm_creation(farm_id, date(2026, 10, 20))
     await age_animal_introduction(farm_id, date(2026, 10, 20))
+    # dated-repeats-and-young-stock-guards re-baseline: the ET course's second
+    # dose carries the vet's yearly date. Without it these meat males'
+    # farm-protocol ET repeat is due 1 December (3 months on, register
+    # KNOWN-GAP), December's booster-and-repeat round asks it, and a kid
+    # listed for ET in a month gets its FMD the next month (Q6), so the
+    # December round would rightly not ask K's FMD.
     for goat in (kid, twin):
         await seed_dose(farm_id, goat, ET, born + timedelta(days=60))
-        await seed_dose(farm_id, goat, ET, born + timedelta(days=88))
+        await seed_dose(
+            farm_id,
+            goat,
+            ET,
+            born + timedelta(days=88),
+            next_due=born + timedelta(days=88 + 365),
+        )
 
     async def four_month_rounds() -> list[Task]:
         return [

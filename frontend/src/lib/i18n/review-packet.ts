@@ -1428,6 +1428,44 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   // skip dialog says what skipping a vaccine list does to its left-out goats.
   "tasks.skip.vaccineRoundHint",
   "tasks.skip.owedRoundHint",
+  // dated-repeats-and-young-stock-guards: the kids' second-dose season's
+  // reason bullet and deferral line, and a kid's FMD moved to next month's
+  // kids' round by an ET step (health.vaxGuide.reason.spacing, changed here,
+  // keeps its row above). Its two duty titles are in the duty titles
+  // section. Before te-fu-03's block, whose place its own test pins.
+  "health.vaxGuide.reason.secondDoseSeason",
+  "health.deferral.spacingMonthDose",
+  "health.deferral.spacingMonthListed",
+  "health.deferral.spacingMonthHold",
+  "health.deferral.secondDoseSeason",
+  // dated-repeats-and-young-stock-guards: the health form's farm-protocol ET
+  // date hints, the first-vaccinations round's typed-date warning, the FMD
+  // less than a week from an ET or tetanus record, and the log's labels for
+  // the next-due authorities the server writes.
+  "health.form.etProtocolNextDueHintFinisher",
+  "health.form.etProtocolNextDueHintGrower",
+  "health.form.etProtocolNextDueHintEarlyCourse",
+  "health.form.etProtocolNextDuePenHint",
+  "health.form.firstDoseRoundNextDueWarning",
+  "health.form.fmdNearClostridialOne",
+  "health.form.fmdNearClostridialPen",
+  "health.form.fmdNearClostridialPenOne",
+  "health.log.nextDueAuthority.finisherEt",
+  "health.log.nextDueAuthority.growerEt",
+  "health.log.nextDueAuthority.kidEarlyEt",
+  // dated-repeats-and-young-stock-guards repair 1: a Bakrid sale male's FMD
+  // first in the week before his 60 days without FMD (two deferral lines),
+  // the FMD record's warning of a clostridial dose just after it, and the
+  // split live-dose warning (PPR and goat pox in one handling or 4 weeks
+  // apart). Before te-fu-03's block, whose place its own test pins.
+  "health.deferral.spacingFmdFirstDose",
+  "health.deferral.spacingFmdFirstDue",
+  "health.form.clostridialAfterFmdOne",
+  "health.form.clostridialAfterFmdPen",
+  "health.form.clostridialAfterFmdPenOne",
+  "health.form.liveDoseNearOne",
+  "health.form.liveDoseNearPen",
+  "health.form.liveDoseNearPenOne",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1462,6 +1500,27 @@ export interface ReviewFlag {
   /** What to check, in English, quoting the Telugu. */
   note: string;
 }
+
+const NEW_DATED_REPEATS =
+  "New in dated-repeats-and-young-stock-guards (the booster round's dated repeats, the kids' " +
+  "second PPR and goat pox dose at 7 months, and a kid's FMD a month after an ET step); no " +
+  "native speaker has read it.";
+const CHANGED_DATED_REPEATS =
+  "Changed in dated-repeats-and-young-stock-guards; no native speaker has read it.";
+const DATED_REPEATS_WORDS =
+  "Check 'పిల్లల రౌండ్' (the kids' round) is the word the crew uses for the monthly kids' list, " +
+  "and that 'తేదీ ప్రకారం మళ్లీ వేసే డోసు' (a dose given again on its date) is clear.";
+const NEW_DATED_REPEATS_REPAIR =
+  "New in dated-repeats-and-young-stock-guards repair 1 (a Bakrid sale male's FMD first in the " +
+  "week before his 60 days without FMD, the FMD record's warning of an ET, tetanus or Black " +
+  "Quarter dose just after it, and PPR and goat pox in one handling or 4 weeks apart); no " +
+  "native speaker has read it.";
+const CHANGED_DATED_REPEATS_REPAIR =
+  "Changed in dated-repeats-and-young-stock-guards repair 1; no native speaker has read it.";
+const DATED_REPEATS_REPAIR_WORDS =
+  "Check 'బక్రీద్ అమ్మకం మేక' (the Bakrid sale male) matches the Bakrid deferral lines, " +
+  "'జబ్బవాపు' (Black Quarter) the programme's name, and that 'ఒకేసారి పట్టుకుని' reads as " +
+  "'in one handling' (both vaccines while the goat is held once).";
 
 const NEW_MEDICINE_REGISTER =
   "New in medicine-register (the farm's medicine list, server-filled sale holds, refused drugs, " +
@@ -6601,6 +6660,189 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "health.form.drenchGapAnimalDrenchNoProduct",
     watch: "ఆగకుండా టీకా వేయండి",
     note: `${CHANGED_HRDS} The same note with no product named.`,
+  },
+  // dated-repeats-and-young-stock-guards.
+  {
+    key: "taskGen.young_stock_booster_round",
+    watch: "మళ్లీ వేసే",
+    note:
+      `${CHANGED_DATED_REPEATS} The booster round also lists the dated repeats: an FMD or ET dose the vet dated, and the farm protocol's ET repeats (meat males 3 months after the course, then every 4; young females every 4). Its title was 'Booster round' ('బూస్టర్ టీకా రౌండ్'). Check 'మళ్లీ వేసే' reads as 'given again on its date', not 'a second course'. ${DATED_REPEATS_WORDS}`,
+  },
+  {
+    key: "taskGen.young_stock_second_dose_round",
+    watch: "రెండో డోసు",
+    note:
+      `${NEW_DATED_REPEATS} The kids' second PPR and goat pox dose at {age_months} months (7), for a kid first dosed under 6 months; never June to September. A kid missing one of the two gets its first dose of it on the same list. Check 'మేకల మశూచి' matches the goat pox round's title.`,
+  },
+  {
+    key: "health.vaxGuide.reason.spacing",
+    watch: "వచ్చే నెల పిల్లల రౌండ్‌లో",
+    note:
+      `${CHANGED_DATED_REPEATS} The bullet adds the kids' rule: a kid given ET, or listed for it, this month gets its FMD in next month's kids' round. Repair 1 adds Black Quarter to the ET and tetanus vaccines, and the Bakrid sale male's turn-round: in the week before his 60 days without FMD his FMD goes first and his ET a week later. ${DATED_REPEATS_WORDS} ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.vaxGuide.reason.secondDoseSeason",
+    watch: "10 అక్టోబర్ నుంచి",
+    note:
+      `${NEW_DATED_REPEATS} A reason bullet of 'Before you vaccinate': a second PPR or goat pox dose after a first one under 6 months waits out June to September and is given from 10 October (repair 1: any goat whose first dose was under 6 months, on every list but a round a person declares, no longer a kid's owed dose only).`,
+  },
+  {
+    key: "health.deferral.spacingMonthDose",
+    watch: "వచ్చే నెల పిల్లల రౌండ్‌లో",
+    note:
+      `${NEW_DATED_REPEATS} Beside a kid on a kids' or booster list: ET or tetanus given on {on} this month, so its FMD waits for next month's kids' round. ${DATED_REPEATS_WORDS}`,
+  },
+  {
+    key: "health.deferral.spacingMonthListed",
+    watch: "వచ్చే నెల పిల్లల రౌండ్‌లో",
+    note: `${NEW_DATED_REPEATS} The same while the ET or tetanus dose is still due ({due}).`,
+  },
+  {
+    key: "health.deferral.spacingMonthHold",
+    watch: "పడిన తర్వాత",
+    note:
+      `${NEW_DATED_REPEATS} On any list before that kids' round ({until}, the day the kid's FMD is owed from): no FMD until then.`,
+  },
+  {
+    key: "health.deferral.secondDoseSeason",
+    watch: "ఎప్పుడూ వేయరు",
+    note:
+      `${NEW_DATED_REPEATS} Beside a goat on a kids', booster, owed-doses, herd or one-goat list from June to September (repair 1: judged by the dose, every list but a round a person declares): her second {programme} dose (PPR or goat pox) after a first one under 6 months waits; the owed day shown beside it is 10 October. When a camp or outbreak team already gave it, the crew ticks 'Vaccinated anyway' ('అయినా టీకా వేశారు', the form's label).`,
+  },
+  {
+    key: "health.form.nextDueShortWarning",
+    watch: "8వ తారీఖు తర్వాత",
+    note:
+      `${CHANGED_DATED_REPEATS} Its second sentence is now the one timing sentence the field guide gives for a dated dose (it said the booster round lists the animal 'from a week before that date'): the booster and repeat round of the date's month lists the goat, the next month's when the date is after the 8th, never within two weeks of the dose. The round's name must match its duty title ('బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్'). ${DATED_REPEATS_WORDS}`,
+  },
+  {
+    key: "health.form.nextDueShortWarningOne",
+    watch: "8వ తారీఖు తర్వాత",
+    note: `${CHANGED_DATED_REPEATS} The same, for a date 1 day after the dose.`,
+  },
+  {
+    key: "health.form.etProtocolNextDueHintFinisher",
+    watch: "మాంసం కోసం పెంచే మగ మేకలకు",
+    note:
+      `${NEW_DATED_REPEATS} Under the health form's next due date for a meat male's ET dose: leave it empty unless the vet wrote a date, and the app dates his next ET dose {date}, the 1st of the month {months} months after this dose. Check 'నెలలు నిండే నెలలోని 1వ తారీఖు' reads as 'the 1st of the month in which {months} months are up', not 'the 1st of the next month after {months} months'.`,
+  },
+  {
+    key: "health.form.etProtocolNextDueHintGrower",
+    watch: "ఎదిగే ఆడ మేకలకు",
+    note: `${NEW_DATED_REPEATS} The same for a young female in the kid or foundation pen (every 4 months).`,
+  },
+  {
+    key: "health.form.etProtocolNextDueHintEarlyCourse",
+    watch: "తల్లి నుంచి వచ్చిన రక్షణ",
+    note:
+      `${NEW_DATED_REPEATS} The same for a kid of an unprotected dam after its day-7 and day-35 doses: its next ET dose comes in the month it turns {age_months} months, because doses in its first weeks may not take while its mother's antibodies last.`,
+  },
+  {
+    key: "health.form.etProtocolNextDuePenHint",
+    watch: "ఒక నెల 1వ తారీఖుకు",
+    note:
+      `${NEW_DATED_REPEATS} Under the next due date of a pen's ET record: leave it empty unless the vet wrote a date for every animal on the list (a typed date becomes every listed animal's).`,
+  },
+  {
+    key: "health.form.firstDoseRoundNextDueWarning",
+    watch: "మొదటి టీకాల రౌండ్‌లో",
+    note:
+      `${NEW_DATED_REPEATS} A warning when a date is typed on a kids' first-vaccinations round: it becomes every recorded kid's next due date. 'మొదటి టీకాల రౌండ్' must match the round's duty title ('మేక పిల్లలకు ... మొదటి టీకాలు').`,
+  },
+  {
+    key: "health.form.fmdNearClostridialOne",
+    watch: "ఏ వరుసలో అయినా",
+    note:
+      `${NEW_DATED_REPEATS} A warning on one goat's ET, tetanus or Black Quarter record (repair 1 added Black Quarter): she had an FMD dose on {date}, less than a week away. Check 'ఏ వరుసలో అయినా' reads as 'whichever comes first'.`,
+  },
+  {
+    key: "health.form.fmdNearClostridialPen",
+    watch: "ఏ వరుసలో అయినా",
+    note: `${NEW_DATED_REPEATS} The same on a pen review, naming the {count} goats ({tags}); repair 1 added Black Quarter.`,
+  },
+  {
+    key: "health.form.fmdNearClostridialPenOne",
+    watch: "ఏ వరుసలో అయినా",
+    note: `${NEW_DATED_REPEATS} The same for one listed goat ({tags}); repair 1 added Black Quarter.`,
+  },
+  {
+    key: "health.log.nextDueAuthority.finisherEt",
+    watch: "ఫారం నియమం",
+    note:
+      `${NEW_DATED_REPEATS} In the health log beside a next due date the app wrote for a meat male's ET dose (the English is the server's own text, 'Farm protocol: finisher ET').`,
+  },
+  {
+    key: "health.log.nextDueAuthority.growerEt",
+    watch: "ఎదిగే ఆడ మేకకు",
+    note: `${NEW_DATED_REPEATS} The same for a young female's ET dose ('Farm protocol: grower ET').`,
+  },
+  {
+    key: "health.log.nextDueAuthority.kidEarlyEt",
+    watch: "జున్ను పాలతో రక్షణ రాని పిల్ల",
+    note:
+      `${NEW_DATED_REPEATS} The same for the booster date of an unprotected kid's day-7 ET dose ('Farm protocol: dam not protected'); the words match health.form.kidEarlyEtNextDueHint.`,
+  },
+  {
+    key: "health.vaxGuide.step3",
+    watch: "1 గంట లోపు వాడండి",
+    note:
+      `${CHANGED_DATED_REPEATS} Step 3 of 'Before you vaccinate' adds the register's live-vaccine handling (Q17): mix a PPR or goat pox vial where the goats are vaccinated, use it within 1 hour (never after 2 hours) and throw away the rest; a new needle for every goat. Check 'కలిపి' (mixed, reconstituted) is the word the crew uses for making up a vial.`,
+  },
+  // dated-repeats-and-young-stock-guards repair 1.
+  {
+    key: "health.deferral.spacingFmdFirstDose",
+    watch: "ముందుగా గాలికుంటు",
+    note:
+      `${NEW_DATED_REPEATS_REPAIR} Beside a Bakrid sale male in the week before his 60 days without FMD: his FMD was given first, on {fmd_on}, so his ET, tetanus or Black Quarter vaccine waits 7 days after it. ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.deferral.spacingFmdFirstDue",
+    watch: "బక్రీద్ అమ్మకం మేక",
+    note:
+      `${NEW_DATED_REPEATS_REPAIR} The same while his FMD is still to be given (from {fmd_due}, by {fmd_by}, his last FMD day): his ET waits until 7 days after it. ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.form.clostridialAfterFmdOne",
+    watch: "జబ్బవాపు",
+    note:
+      `${NEW_DATED_REPEATS_REPAIR} A warning on one goat's FMD record: she has a {programme} dose (ET, tetanus or Black Quarter) recorded on {date}, less than a week after it. It matches health.form.fmdNearClostridialOne, the other order. ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.form.clostridialAfterFmdPen",
+    watch: "ఏ వరుసలో అయినా",
+    note: `${NEW_DATED_REPEATS_REPAIR} The same on a pen review, naming the {count} goats ({tags}).`,
+  },
+  {
+    key: "health.form.clostridialAfterFmdPenOne",
+    watch: "ఏ వరుసలో అయినా",
+    note: `${NEW_DATED_REPEATS_REPAIR} The same for one listed goat ({tags}).`,
+  },
+  {
+    key: "health.form.liveDoseNearOne",
+    watch: "ఒకేసారి పట్టుకుని",
+    note:
+      `${NEW_DATED_REPEATS_REPAIR} A warning on one goat's PPR or goat pox record: she had another live dose ({programme}) on {date}, less than 4 weeks away. Both are given in one handling, or at least 4 weeks apart. ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.form.liveDoseNearPen",
+    watch: "ఒకేసారి పట్టుకుని",
+    note: `${NEW_DATED_REPEATS_REPAIR} The same on a pen review, naming the {count} goats ({tags}).`,
+  },
+  {
+    key: "health.form.liveDoseNearPenOne",
+    watch: "ఒకేసారి పట్టుకుని",
+    note: `${NEW_DATED_REPEATS_REPAIR} The same for one listed goat ({tags}).`,
+  },
+  {
+    key: "health.round.youngStockNote",
+    watch: "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ",
+    note:
+      `${CHANGED_DATED_REPEATS_REPAIR} The booster rounds are now named as their duty title names them, the booster and repeat rounds ('బూస్టర్, మళ్లీ వేసే టీకాల రౌండ్').`,
+  },
+  {
+    key: "health.round.youngStockNoteOne",
+    watch: "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ",
+    note: `${CHANGED_DATED_REPEATS_REPAIR} The same, for one animal.`,
   },
 ];
 

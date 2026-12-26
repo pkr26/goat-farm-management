@@ -427,8 +427,11 @@ async def test_newborns_leave_the_herd_round_and_the_kids_course_doses_them(
 
     # The kid reaches 4 months on 1 Feb 2026 (health-07): its first-dose
     # round lists it and asks for every 4-month dose, Goat Pox and PPR
-    # included.
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    # included. dated-repeats-and-young-stock-guards re-baseline (register
+    # Q6, H08-GAP: February is a worm-check month, so the kids' round holding
+    # FMD, PPR and Goat Pox is issued from the 10th, a week after the kid
+    # pens' drench).
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     (first,) = [
         task

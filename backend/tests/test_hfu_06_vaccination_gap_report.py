@@ -780,8 +780,14 @@ async def test_a_kid_registered_after_the_sweep_is_a_gap_until_added_to_the_roun
     late = json_int(
         (await make_kid(client, headers, "LATE-KID", sex="F", born=date(2025, 12, 1)))["id"]
     )
-    for given in (date(2026, 5, 15), date(2026, 6, 12)):
-        await seed_dose(farm_id, late, ET, given)
+    # dated-repeats-and-young-stock-guards re-baseline: the course's second
+    # dose carries the vet's yearly date. Without it her farm-protocol ET
+    # repeat (a young female's, 4 months on: 1 October, register KNOWN-GAP)
+    # puts her on November's booster-and-repeat round at the next sweep, and
+    # a kid listed for ET in a month gets its FMD the next month (Q6), so the
+    # round she is added to would owe her FMD instead of asking it.
+    await seed_dose(farm_id, late, ET, date(2026, 5, 15))
+    await seed_dose(farm_id, late, ET, date(2026, 6, 12), next_due=date(2027, 6, 12))
     late_et = json_int(
         (await make_kid(client, headers, "LATE-ET", sex="M", born=date(2026, 7, 1)))["id"]
     )

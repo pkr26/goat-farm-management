@@ -1619,7 +1619,14 @@ async def test_r3_premonsoon_round_never_counts_an_et_dose_whose_vet_ordered_rep
     hfu-08 re-baseline: the doses were 20 October and 14 November 2025, the
     vet's date 25 April. Under the reach rule a 14 November dose no longer
     reaches the next May round (register Q1, the D1 case), so the control
-    would be asked too; the doses move to March and April."""
+    would be asked too; the doses move to March and April.
+
+    dated-repeats-and-young-stock-guards re-baseline: the control male is in
+    MALE_KIDS, a meat male, so his schedule shows the farm protocol's
+    finisher ET repeat (register KNOWN-GAP: 3 months after the course's 5
+    April dose, on the 1st), 1 July 2026, instead of the template's yearly
+    date. He is still DONE on 1 May and still credited: the round credits a
+    protocol date more than 28 days after its day."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     vet_male = json_int((await make_animal(client, headers, "R3-ET-VET", sex="M"))["id"])
@@ -1637,7 +1644,7 @@ async def test_r3_premonsoon_round_never_counts_an_et_dose_whose_vet_ordered_rep
     vet_row = await _schedule_row(client, headers, vet_male, ET)
     plain_row = await _schedule_row(client, headers, plain_male, ET)
     assert (vet_row["next_due"], vet_row["status"]) == ("2026-04-29", "OVERDUE")
-    assert (plain_row["next_due"], plain_row["status"]) == ("2027-04-05", "DONE")
+    assert (plain_row["next_due"], plain_row["status"]) == ("2026-07-01", "DONE")
 
     credited = {
         animal_id for animal_id, component in await _coverage(premonsoon.id) if component == ET
@@ -2032,7 +2039,14 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
     the crew's two doses must close the round, and afterwards each animal's
     schedule must agree with what the round recorded (ET DONE for the male,
     HS primed-but-booster-ahead for the doe). The panel must list as
-    "earlier dose" only the pre-credited component, never the crew's dose."""
+    "earlier dose" only the pre-credited component, never the crew's dose.
+
+    dated-repeats-and-young-stock-guards re-baseline: the doe is in
+    FOUNDATION with no service, a young female the farm protocol repeats ET
+    for every 4 months (register KNOWN-GAP), so her schedule shows 1 August
+    2026 (4 months after the 5 April dose, on the 1st) instead of the
+    template's yearly date; still DONE on 1 May, and the round still credits
+    her ET (the date is more than 28 days after the round's day)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     male = json_int((await make_animal(client, headers, "R4-ETHS-MALE", sex="M"))["id"])
@@ -2065,7 +2079,7 @@ async def test_r4_premonsoon_round_asks_each_animal_only_for_what_its_schedule_s
     doe_et = await _schedule_row(client, headers, doe, ET)
     assert (male_et["next_due"], male_et["status"]) == ("2026-04-25", "OVERDUE")
     assert (male_hs["booster_due"], male_hs["status"]) == ("2026-05-19", "DONE")
-    assert (doe_et["next_due"], doe_et["status"]) == ("2027-04-05", "DONE")
+    assert (doe_et["next_due"], doe_et["status"]) == ("2026-08-01", "DONE")
 
     # The Bakrid male is in MALE_KIDS: FOUNDATION, the doelings' pen, takes
     # no new male (UI decision 7).

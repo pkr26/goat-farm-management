@@ -1,22 +1,29 @@
 """Health / vaccination schedule."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from types import MappingProxyType
 from typing import Any, Protocol
 
-from sqlalchemy import Integer, and_, column, literal, or_, select, true, union_all, values
+from sqlalchemy import Integer, and_, column, exists, literal, or_, select, true, union_all, values
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from ..models import (
     SCHEDULE_EVENT_TYPES,
     Animal,
+    AnimalStatus,
+    BreedingOutcome,
+    BreedingRecord,
+    Bucket,
     Farm,
     HealthEvent,
     HealthEventProduct,
     HealthEventType,
+    KiddingRecord,
     KidEntry,
     MovementRestrictionAction,
     ProgrammeTier,
@@ -105,9 +112,33 @@ _FIXED_PHRASE_TITLES = (
 # ``title_args["components"]`` (exact VaccineTemplate names, in course order);
 # its English title is display text only and is never scanned for aliases.
 YOUNG_STOCK_FIRST_DOSE_ROUND_KEY = "young_stock_first_dose_round"
+# dated-repeats-and-young-stock-guards (register KNOWN-GAP): the booster round
+# is the 'booster and repeat round' (key kept): it also lists the dated repeats
+# of boosted FMD and ET courses (services/young_stock).
 YOUNG_STOCK_BOOSTER_ROUND_KEY = "young_stock_booster_round"
+# dated-repeats-and-young-stock-guards (register Q6, Q17): the kids' second
+# PPR and Goat Pox dose at 7 months after a first dose given under 6 months.
+YOUNG_STOCK_SECOND_DOSE_ROUND_KEY = "young_stock_second_dose_round"
 YOUNG_STOCK_ROUND_KEYS: frozenset[str] = frozenset(
-    {YOUNG_STOCK_FIRST_DOSE_ROUND_KEY, YOUNG_STOCK_BOOSTER_ROUND_KEY}
+    {
+        YOUNG_STOCK_FIRST_DOSE_ROUND_KEY,
+        YOUNG_STOCK_BOOSTER_ROUND_KEY,
+        YOUNG_STOCK_SECOND_DOSE_ROUND_KEY,
+    }
+)
+# H08-GAP (register, decided 18 December 2026): the programmes a drench is
+# kept at least DEWORM_VACCINE_WARN_DAYS (services/health_rounds) away from, in
+# either order. dated-repeats-and-young-stock-guards moved the tuple to this
+# leaf module, so the kids' rounds read the same programmes for their
+# give-from day (services/young_stock.give_from_day: a kids' step holding one
+# of them is given from the 10th in a worm-check month); health_rounds
+# re-exports it.
+DEWORM_GAP_PROGRAMMES: tuple[str, ...] = (
+    "PPR",
+    "Goat Pox",
+    "FMD",
+    "Haemorrhagic Septicaemia (HS)",
+    "CCPP",
 )
 # The herd-level round a purchase batch's release issues for the vaccines the
 # herd had while the batch was in quarantine and its protocol never gives
@@ -336,6 +367,53 @@ ET_REPEAT_WINDOW_DAYS = 14
 # A course spacing pending the vet's word (Q14), not a label interval.
 ET_COURSE_BOOSTER_MIN_GAP_DAYS = 10
 PRE_KIDDING_BOOSTER_TITLE_KEY = "pre_kidding_vaccine_booster"
+
+# dated-repeats-and-young-stock-guards (register KNOWN-GAP, CAL-ET-HS, Q2,
+# decided 18 December 2026): the farm protocol's dated ET repeats for the
+# growing stock that eats concentrate, written by the record route when no
+# date was typed (et_protocol_next_dues) and read by every reader through one
+# rule (et_protocol_due): a meat male (a finisher) is repeated
+# ET_FINISHER_FIRST_REPEAT_MONTHS after the dose that completes his course,
+# then every ET_FINISHER_REPEAT_MONTHS; a young female in the kid and
+# foundation pens (a grower) every ET_GROWER_REPEAT_MONTHS until she is bred.
+# Goats lose clostridial antitoxin quickly (MSD: boosters every 3-4 months
+# after the primary course; Uzal and Kelly: re-vaccinate 2-3 months after it),
+# and these goats eat a high-concentrate ration for months.
+ET_FINISHER_FIRST_REPEAT_MONTHS = 3
+ET_FINISHER_REPEAT_MONTHS = 4
+ET_GROWER_REPEAT_MONTHS = 4
+ET_PROTOCOL_FINISHER = "finisher"
+ET_PROTOCOL_GROWER = "grower"
+# The next-due authorities the record route stores a protocol date with,
+# compared by equality (a hand-typed copy is read as the protocol's: owner
+# sign-off R15). Any other authority is the vet's date, which the protocol
+# never replaces. 'Farm protocol: dam not protected' (the kid-early ET booster)
+# is a booster date, not one of these.
+ET_FINISHER_NEXT_DUE_AUTHORITY = "Farm protocol: finisher ET"
+ET_GROWER_NEXT_DUE_AUTHORITY = "Farm protocol: grower ET"
+ET_PROTOCOL_AUTHORITIES: Mapping[str, str] = MappingProxyType(
+    {
+        ET_FINISHER_NEXT_DUE_AUTHORITY: ET_PROTOCOL_FINISHER,
+        ET_GROWER_NEXT_DUE_AUTHORITY: ET_PROTOCOL_GROWER,
+    }
+)
+ET_PROTOCOL_AUTHORITY_OF: Mapping[str, str] = MappingProxyType(
+    {group: authority for authority, group in ET_PROTOCOL_AUTHORITIES.items()}
+)
+# Owner sign-off R30: an ET course completed below ET's valid window (a
+# colostrally unprotected kid's day-7 and day-35 doses) does not start the
+# protocol clock. Such a kid's next ET comes in the month it turns ET's
+# first-dose age (2 months), and the protocol counts from that dose: doses in
+# its first weeks may not take while its mother's antibodies last (de la Rosa
+# 1997; Simpson 2018). False reads the register's Day-7 row literally (the
+# day-35 dose completes the course for the protocol too).
+ET_EARLY_COURSE_RESTARTS_PROTOCOL = True
+# A dated repeat (a vet's or the protocol's date on a boosted course) is never
+# asked sooner than this many days after the latest dose: one day more than
+# the inclusive ET repeat guard (ET_REPEAT_WINDOW_DAYS), so the record route
+# never refuses a dose its round listed (owner sign-off R21). A protocol date
+# is never before the first 1st of a month at least this long after the dose.
+DATED_REPEAT_MIN_DAYS = ET_REPEAT_WINDOW_DAYS + 1
 
 
 def is_pre_kidding_booster_duty(task: Task) -> bool:
@@ -1784,6 +1862,286 @@ def counted_schedule_doses(
     return ordered, counted
 
 
+# ---------------------------------------------------------------------------
+# dated-repeats-and-young-stock-guards: dated repeats and the ET protocol
+# ---------------------------------------------------------------------------
+def is_protocol_authority(authority: str | None) -> bool:
+    """``authority`` is one of the ET protocol's (ET_PROTOCOL_AUTHORITIES):
+    the date it carries is the farm protocol's, never a vet's date and never
+    a booster date."""
+    return (authority or "").strip() in ET_PROTOCOL_AUTHORITIES
+
+
+def vet_next_due(group: Sequence[DoseRecord]) -> date | None:
+    """The vet's next-due date on a dose group (oldest first): the newest
+    next-due date carrying an authority that is not the ET protocol's. The
+    schedule page, the kids' booster and repeat rounds and the herd credit
+    read a group's vet date through this one rule."""
+    return next(
+        (
+            dose.next_due_date
+            for dose in reversed(group)
+            if dose.next_due_date is not None
+            and (dose.next_due_authority or "").strip()
+            and not is_protocol_authority(dose.next_due_authority)
+        ),
+        None,
+    )
+
+
+def protocol_stamp_group(group: Sequence[DoseRecord]) -> str | None:
+    """The protocol group a dose group's stored protocol date was written
+    for (the newest stamp in the group), or None: a stamp's group is durable
+    (register KNOWN-GAP; owner sign-off R20), so the date it asks is asked
+    whatever pen the animal is in now."""
+    for dose in reversed(group):
+        if dose.next_due_date is not None and is_protocol_authority(dose.next_due_authority):
+            return ET_PROTOCOL_AUTHORITIES[(dose.next_due_authority or "").strip()]
+    return None
+
+
+def first_day_on_or_after(day: date) -> date:
+    """The first 1st of a month on or after ``day``."""
+    if day.day == 1:
+        return day
+    return add_months(day.replace(day=1), 1)
+
+
+def et_protocol_group(
+    *,
+    sex: str | None,
+    bucket: str | None,
+    dam_id: int | None,
+    served_as_buck: bool,
+    open_service: bool,
+    bred_as_doe: bool,
+) -> str | None:
+    """The ET protocol group an animal is in by its current facts (register
+    KNOWN-GAP and its conflicts section; owner research follow-up R11).
+
+    * A finisher: a male not in BREEDING who has never served (no breeding
+      record names him as its buck). A male kept as a future sire but still
+      in MALE_KIDS is one until he moves to BREEDING (R19); a working buck
+      moved to QUARANTINE or RECOVERY never is.
+    * A grower: a female in FEMALE_KIDS or FOUNDATION with no open service (a
+      PENDING or CONFIRMED_PREGNANT record not yet ended by a kidding), so a
+      doeling scanned open and back in FOUNDATION is one again; or a female
+      kid still with her dam in RECOVERY or QUARANTINE (a dam recorded, and no
+      breeding or kidding record of her own).
+
+    None for every other animal: the protocol does not date its ET."""
+    if sex == "M":
+        if bucket == Bucket.BREEDING.value or served_as_buck:
+            return None
+        return ET_PROTOCOL_FINISHER
+    if sex == "F":
+        if bucket in (Bucket.FEMALE_KIDS.value, Bucket.FOUNDATION.value) and not open_service:
+            return ET_PROTOCOL_GROWER
+        if (
+            bucket in (Bucket.RECOVERY.value, Bucket.QUARANTINE.value)
+            and dam_id is not None
+            and not bred_as_doe
+        ):
+            return ET_PROTOCOL_GROWER
+    return None
+
+
+@dataclass(frozen=True)
+class EtProtocolDue:
+    """The farm protocol's next ET date for a boosted course (et_protocol_due).
+
+    ``due`` is always the 1st of a month. ``basis`` 'course' counts
+    ``months`` from the latest dose group's first dose; 'early_course' is the
+    month the kid reaches ET's first-dose age (``age_months``) after an ET
+    course completed below the valid window. ``stamped``: the latest group
+    carries a stored protocol date (its group is then ``group``)."""
+
+    due: date
+    group: str
+    stamped: bool
+    basis: str
+    months: int | None
+    age_months: int | None
+    latest_dose: date
+    group_first: date
+
+
+def et_protocol_due(
+    counted: Sequence[DoseRecord],
+    *,
+    valid_from: date | None,
+    dob: date | None,
+    et_first_dose_age_months: float | None,
+    group_now: str | None,
+    pre_kidding_ids: Collection[int] = frozenset(),
+    restarts: bool | None = None,
+) -> EtProtocolDue | None:
+    """The farm protocol's next ET date (register KNOWN-GAP, CAL-ET-HS, Q2).
+
+    ``counted``: the animal's ET doses the schedule counts (counted_schedule_
+    doses, oldest first), grouped into one dose per group by
+    merge_near_duplicates. ``valid_from``: ET's valid window for the animal
+    (vaccine_course.valid_dose_from; None: no birth date).
+
+    None when there is no date to give: a lone first dose (its next date is
+    its booster), a latest group carrying a vet's date (the vet's date
+    wins), a latest group under 'ET + TT pre-kidding' (``pre_kidding_ids``:
+    the pregnancy planner dates a doe's ET), or no group (the latest group's
+    stamp's, else ``group_now``).
+
+    The group that completes the course (the second) takes
+    ET_FINISHER_FIRST_REPEAT_MONTHS for a finisher and
+    ET_GROWER_REPEAT_MONTHS for a grower; every later group
+    ET_FINISHER_REPEAT_MONTHS or ET_GROWER_REPEAT_MONTHS. With
+    ET_EARLY_COURSE_RESTARTS_PROTOCOL (``restarts``), a course completed
+    below the valid window does not start the clock: while every group is
+    below it the date is the month the kid reaches ET's first-dose age, and
+    the first group in the window then counts as the one completing the
+    course.
+
+    The date is the 1st of the month in which the group's first dose plus
+    those months falls (owner sign-off R29: the register's 3 and 4 months are
+    the upper ends of the sources' intervals, so the month's own round asks
+    it), never before the first 1st at least DATED_REPEAT_MIN_DAYS after the
+    latest dose."""
+    groups = merge_near_duplicates(list(counted), lambda dose: dose.event_date)
+    if len(groups) < 2:
+        return None
+    latest = groups[-1]
+    if vet_next_due(latest) is not None:
+        return None
+    if latest[0].event_id in pre_kidding_ids:
+        return None
+    stamped_group = protocol_stamp_group(latest)
+    group = stamped_group or group_now
+    if group not in (ET_PROTOCOL_FINISHER, ET_PROTOCOL_GROWER):
+        return None
+    latest_dose = latest[-1].event_date
+    floor = first_day_on_or_after(latest_dose + timedelta(days=DATED_REPEAT_MIN_DAYS))
+    finisher = group == ET_PROTOCOL_FINISHER
+    first_months = ET_FINISHER_FIRST_REPEAT_MONTHS if finisher else ET_GROWER_REPEAT_MONTHS
+    later_months = ET_FINISHER_REPEAT_MONTHS if finisher else ET_GROWER_REPEAT_MONTHS
+    early_restarts = ET_EARLY_COURSE_RESTARTS_PROTOCOL if restarts is None else restarts
+    completing = 1
+    if early_restarts and valid_from is not None and groups[1][0].event_date < valid_from:
+        in_window = next(
+            (index for index, found in enumerate(groups) if found[0].event_date >= valid_from),
+            None,
+        )
+        if in_window is None:
+            if dob is None or et_first_dose_age_months is None:
+                return None
+            age = int(et_first_dose_age_months)
+            due = max(add_months(dob, age).replace(day=1), floor)
+            return EtProtocolDue(
+                due=due,
+                group=group,
+                stamped=stamped_group is not None,
+                basis="early_course",
+                months=None,
+                age_months=age,
+                latest_dose=latest_dose,
+                group_first=latest[0].event_date,
+            )
+        completing = in_window
+    months = first_months if len(groups) - 1 == completing else later_months
+    due = max(add_months(latest[0].event_date, months).replace(day=1), floor)
+    return EtProtocolDue(
+        due=due,
+        group=group,
+        stamped=stamped_group is not None,
+        basis="course",
+        months=months,
+        age_months=None,
+        latest_dose=latest_dose,
+        group_first=latest[0].event_date,
+    )
+
+
+@dataclass(frozen=True)
+class DatedRepeat:
+    """A boosted FMD or ET course's dated repeat (dated_repeat_of): the vet's
+    date on its latest dose group (``kind`` 'vet'), or for ET the farm
+    protocol's (``kind`` 'protocol', with its EtProtocolDue fields)."""
+
+    programme: str
+    due: date
+    kind: str
+    stamped: bool
+    group: str | None
+    basis: str | None
+    months: int | None
+    age_months: int | None
+    latest_dose: date
+    group_first: date
+
+
+DATED_REPEAT_PROGRAMMES: tuple[str, ...] = ("FMD", ET_TEMPLATE)
+
+
+def dated_repeat_of(
+    programme: str,
+    counted: Sequence[DoseRecord],
+    *,
+    valid_from: date | None,
+    dob: date | None,
+    et_first_dose_age_months: float | None,
+    group_now: str | None,
+    pre_kidding_ids: Collection[int] = frozenset(),
+) -> DatedRepeat | None:
+    """The one rule for a dated repeat (register KNOWN-GAP): for a boosted
+    FMD or ET course (two dose groups or more), the vet's date on its latest
+    group (vet_next_due), else for ET the farm protocol's date
+    (et_protocol_due). None for an unboosted course (its next date is its
+    booster), any other programme or no date. The record route's stamp, the
+    schedule page, the kids' booster and repeat rounds and the herd credit
+    read this one rule."""
+    if programme not in DATED_REPEAT_PROGRAMMES:
+        return None
+    groups = merge_near_duplicates(list(counted), lambda dose: dose.event_date)
+    if len(groups) < 2:
+        return None
+    latest = groups[-1]
+    vet = vet_next_due(latest)
+    if vet is not None:
+        return DatedRepeat(
+            programme=programme,
+            due=vet,
+            kind="vet",
+            stamped=False,
+            group=None,
+            basis=None,
+            months=None,
+            age_months=None,
+            latest_dose=latest[-1].event_date,
+            group_first=latest[0].event_date,
+        )
+    if programme != ET_TEMPLATE:
+        return None
+    found = et_protocol_due(
+        counted,
+        valid_from=valid_from,
+        dob=dob,
+        et_first_dose_age_months=et_first_dose_age_months,
+        group_now=group_now,
+        pre_kidding_ids=pre_kidding_ids,
+    )
+    if found is None:
+        return None
+    return DatedRepeat(
+        programme=programme,
+        due=found.due,
+        kind="protocol",
+        stamped=found.stamped,
+        group=found.group,
+        basis=found.basis,
+        months=found.months,
+        age_months=found.age_months,
+        latest_dose=found.latest_dose,
+        group_first=found.group_first,
+    )
+
+
 def schedule_standing(
     template: ProgrammeSpec,
     evidence: ProgrammeEvidence | None,
@@ -1791,6 +2149,8 @@ def schedule_standing(
     reference_date: date,
     *,
     dam_et_protected: bool | None = None,
+    et_protocol_group: str | None = None,
+    pre_kidding_ids: Collection[int] = frozenset(),
 ) -> ScheduleStanding:
     """The schedule page's row for ``template`` from an animal's evidence.
 
@@ -1819,6 +2179,17 @@ def schedule_standing(
     a vet-set next-due date on the latest counted dose (or a near-duplicate
     of it) is authoritative (hfu-16: an unboosted course's vet date is its
     booster date). Repeats run from the earliest dose of the latest group.
+
+    dated-repeats-and-young-stock-guards (register KNOWN-GAP): a date stored
+    with an ET protocol authority is never a vet's date nor a booster date
+    (vet_next_due skips it). A boosted ET course with no vet's date shows the
+    protocol's next date (et_protocol_due, from the latest group's stamp or
+    ``et_protocol_group``, the animal's current protocol group; never under
+    the pre-kidding records ``pre_kidding_ids``), so the row is OVERDUE from
+    the 2nd of that month until the dose is given, as that month's booster
+    and repeat round asks it. A void or an entry out of date order is read
+    from the live doses: a void that leaves the course unboosted shows its
+    booster (first dose plus the interval) again.
 
     The counting is counted_schedule_doses, which the kids' course reads
     too (young_stock.with_early_courses).
@@ -1872,23 +2243,32 @@ def schedule_standing(
     # anchor; otherwise a late primary dose could make its booster appear to
     # have happened in the past and jump straight to the repeat cadence.
     booster_due = groups[0][0].event_date + interval if interval else None
-    authoritative_next_due = next(
-        (
-            dose.next_due_date
-            for dose in reversed(latest_group)
-            if dose.next_due_date is not None and dose.next_due_authority
-        ),
-        None,
-    )
+    # dated-repeats-and-young-stock-guards: the vet's date only; a protocol
+    # date is never authoritative here (et_protocol_due re-derives it).
+    authoritative_next_due = vet_next_due(latest_group)
     if authoritative_next_due is not None and not boosted and booster_due is not None:
         # hfu-16: an unboosted course's vet-set date is its booster date, as
         # in the young-stock booster rounds (young_stock.course_booster_date).
         booster_due = authoritative_next_due
+    protocol = (
+        et_protocol_due(
+            counted,
+            valid_from=valid_dose_from(template.name, template.first_dose_age_months, dob),
+            dob=dob,
+            et_first_dose_age_months=template.first_dose_age_months,
+            group_now=et_protocol_group,
+            pre_kidding_ids=pre_kidding_ids,
+        )
+        if template.name == ET_TEMPLATE and boosted and authoritative_next_due is None
+        else None
+    )
     next_due: date | None
     if authoritative_next_due is not None:
         next_due = authoritative_next_due
     elif not boosted and booster_due is not None:
         next_due = booster_due
+    elif protocol is not None:
+        next_due = protocol.due
     elif template.repeat_months:
         next_due = add_months(latest_group[0].event_date, int(template.repeat_months))
     else:
@@ -2013,17 +2393,31 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
     farm = await db.get(Farm, animal.farm_id)
     reference_date = today(farm.timezone) if farm is not None else today()
     templates_result = await db.execute(select(VaccineTemplate).order_by(VaccineTemplate.id))
-    templates = [
-        template for template in templates_result.scalars() if is_schedule_programme(template)
-    ]
+    every_template = list(templates_result.scalars())
+    templates = [template for template in every_template if is_schedule_programme(template)]
+    # dated-repeats-and-young-stock-guards: the pre-kidding course's records
+    # (the protocol never dates a doe's pre-kidding ET + TT) and the animal's
+    # protocol group read the ET row's protocol date.
+    pre_kidding = next(
+        (template for template in every_template if template.name == PRE_KIDDING_ET_TEMPLATE),
+        None,
+    )
     evidence = (
-        await load_dose_evidence(db, animal.farm_id, [animal.id], templates, upto=reference_date)
+        await load_dose_evidence(
+            db,
+            animal.farm_id,
+            [animal.id],
+            [*templates, *([pre_kidding] if pre_kidding is not None else [])],
+            upto=reference_date,
+        )
     ).get(animal.id, {})
     dam_protected = (
         (await et_dam_protection(db, animal.farm_id, [animal]))[animal.id]
         if animal.dam_id is not None
         else None
     )
+    group = (await protocol_facts(db, animal.farm_id, [animal]))[animal.id].group
+    pre_kidding_ids = _evidence_ids(evidence.get(pre_kidding.id) if pre_kidding else None)
     rows: list[dict[str, Any]] = []
     for template in templates:
         standing = schedule_standing(
@@ -2032,6 +2426,8 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
             animal.effective_dob,
             reference_date,
             dam_et_protected=dam_protected if template.name == ET_TEMPLATE else None,
+            et_protocol_group=group if template.name == ET_TEMPLATE else None,
+            pre_kidding_ids=pre_kidding_ids if template.name == ET_TEMPLATE else frozenset(),
         )
         rows.append(
             {
@@ -2047,3 +2443,409 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
             }
         )
     return rows
+
+
+# ---------------------------------------------------------------------------
+# dated-repeats-and-young-stock-guards: the loaders and the write path
+# ---------------------------------------------------------------------------
+# A service open on this outcome is a possible pregnancy for the grower group
+# (et_protocol_group): until a kidding ends it, or the scan or a loss changes
+# its outcome.
+_OPEN_SERVICE_OUTCOMES: tuple[str, ...] = (
+    BreedingOutcome.PENDING.value,
+    BreedingOutcome.CONFIRMED_PREGNANT.value,
+)
+# The sentinel id of a dose about to be written (et_protocol_next_dues): it
+# sorts after every stored record of its day, so a same-day dose already on
+# record keeps the group's first place.
+_NEW_DOSE_ID = 2**31
+
+
+@dataclass(frozen=True)
+class ProtocolFacts:
+    """What the ET protocol group reads of one animal (et_protocol_group):
+    its current sex, pen, dam and birth date, and its breeding history."""
+
+    sex: str
+    bucket: str
+    dam_id: int | None
+    dob: date | None
+    served_as_buck: bool = False
+    open_service: bool = False
+    bred_as_doe: bool = False
+
+    @property
+    def group(self) -> str | None:
+        return et_protocol_group(
+            sex=self.sex,
+            bucket=self.bucket,
+            dam_id=self.dam_id,
+            served_as_buck=self.served_as_buck,
+            open_service=self.open_service,
+            bred_as_doe=self.bred_as_doe,
+        )
+
+
+async def protocol_facts(
+    db: AsyncSession, farm_id: int, animals: Sequence[Animal]
+) -> dict[int, ProtocolFacts]:
+    """{animal_id: ProtocolFacts} for these animals of the farm: a fixed
+    number of statements (the bucks that served, the does' services and
+    kiddings), whatever the herd's size."""
+    found = {animal.id: animal for animal in animals}
+    if not found:
+        return {}
+    males = sorted(animal_id for animal_id, animal in found.items() if animal.sex == "M")
+    females = sorted(animal_id for animal_id, animal in found.items() if animal.sex == "F")
+    served: set[int] = set()
+    if males:
+        served = {
+            int(buck_id)
+            for buck_id in (
+                await db.execute(
+                    select(BreedingRecord.buck_id)
+                    .where(BreedingRecord.farm_id == farm_id, BreedingRecord.buck_id.in_(males))
+                    .distinct()
+                )
+            ).scalars()
+            if buck_id is not None
+        }
+    services: dict[int, list[tuple[int, date, str]]] = {}
+    kiddings: dict[int, list[tuple[date, int | None]]] = {}
+    if females:
+        for record_id, doe_id, served_on, outcome in (
+            await db.execute(
+                select(
+                    BreedingRecord.id,
+                    BreedingRecord.doe_id,
+                    BreedingRecord.breeding_date,
+                    BreedingRecord.outcome,
+                ).where(BreedingRecord.farm_id == farm_id, BreedingRecord.doe_id.in_(females))
+            )
+        ).all():
+            services.setdefault(int(doe_id), []).append((int(record_id), served_on, outcome))
+        for doe_id, kidded_on, record_id in (
+            await db.execute(
+                select(
+                    KiddingRecord.doe_id, KiddingRecord.date, KiddingRecord.breeding_record_id
+                ).where(KiddingRecord.farm_id == farm_id, KiddingRecord.doe_id.in_(females))
+            )
+        ).all():
+            kiddings.setdefault(int(doe_id), []).append(
+                (kidded_on, int(record_id) if record_id is not None else None)
+            )
+    facts: dict[int, ProtocolFacts] = {}
+    for animal_id, animal in found.items():
+        own_services = services.get(animal_id, [])
+        own_kiddings = kiddings.get(animal_id, [])
+        open_service = any(
+            outcome in _OPEN_SERVICE_OUTCOMES
+            and not any(
+                linked == record_id or kidded_on >= served_on for kidded_on, linked in own_kiddings
+            )
+            for record_id, served_on, outcome in own_services
+        )
+        facts[animal_id] = ProtocolFacts(
+            sex=animal.sex,
+            bucket=animal.current_bucket,
+            dam_id=animal.dam_id,
+            dob=animal.effective_dob,
+            served_as_buck=animal_id in served,
+            open_service=open_service,
+            bred_as_doe=bool(own_services or own_kiddings),
+        )
+    return facts
+
+
+def _evidence_ids(evidence: ProgrammeEvidence | None) -> frozenset[int]:
+    """Every record id an evidence holds (its doses and its primary)."""
+    if evidence is None:
+        return frozenset()
+    ids = {dose.event_id for dose in evidence.doses}
+    if evidence.primary is not None:
+        ids.add(evidence.primary.event_id)
+    return frozenset(ids)
+
+
+def _evidence_upto(evidence: ProgrammeEvidence | None, day: date) -> ProgrammeEvidence | None:
+    """``evidence`` limited to the doses dated on or before ``day``."""
+    if evidence is None:
+        return None
+    doses = tuple(dose for dose in evidence.doses if dose.event_date <= day)
+    primary = evidence.primary
+    if primary is None or primary.event_date > day:
+        primary = min(doses, key=_dose_key) if doses else None
+    if not doses and primary is None:
+        return None
+    return ProgrammeEvidence(doses, primary)
+
+
+@dataclass
+class DatedRepeatInputs:
+    """The farm's dated-repeat inputs (load_dated_repeat_inputs), read once
+    per cohort or credit build and judged as of any day in Python: the
+    schedule's own evidence for FMD, ET and the pre-kidding course, each
+    animal's dam protection and protocol facts. ``repeats`` gives the one
+    rule (dated_repeat_of) as of a day, so the kids' rounds, the herd credit
+    and the record route read the same date the schedule page shows."""
+
+    templates: Mapping[str, VaccineTemplate]
+    pre_kidding_template_id: int | None
+    evidence: Mapping[int, Mapping[int, ProgrammeEvidence]]
+    dams: Mapping[int, bool | None]
+    facts: Mapping[int, ProtocolFacts]
+    _cache: dict[tuple[str, date], dict[int, DatedRepeat]] = field(default_factory=dict)
+
+    @property
+    def animal_ids(self) -> list[int]:
+        return sorted(self.facts)
+
+    def group_now(self, animal_id: int) -> str | None:
+        facts = self.facts.get(animal_id)
+        return facts.group if facts is not None else None
+
+    def pre_kidding_ids(self, animal_id: int) -> frozenset[int]:
+        if self.pre_kidding_template_id is None:
+            return frozenset()
+        return _evidence_ids(self.evidence.get(animal_id, {}).get(self.pre_kidding_template_id))
+
+    def raw(self, programme: str, animal_id: int, day: date) -> ProgrammeEvidence | None:
+        template = self.templates.get(programme)
+        if template is None:
+            return None
+        return _evidence_upto(self.evidence.get(animal_id, {}).get(template.id), day)
+
+    def counted(
+        self,
+        programme: str,
+        animal_id: int,
+        day: date,
+        *,
+        extra: Sequence[DoseRecord] = (),
+    ) -> list[DoseRecord]:
+        """The doses of ``programme`` the animal's schedule counts, dated on
+        or before ``day`` (with ``extra`` doses added)."""
+        template = self.templates.get(programme)
+        if template is None:
+            return []
+        evidence = self.raw(programme, animal_id, day)
+        if extra:
+            doses = (*(evidence.doses if evidence else ()), *extra)
+            primary = min(
+                (*((evidence.primary,) if evidence and evidence.primary else ()), *doses),
+                key=_dose_key,
+            )
+            evidence = ProgrammeEvidence(tuple(sorted(doses, key=_dose_key, reverse=True)), primary)
+        facts = self.facts.get(animal_id)
+        _ordered, counted = counted_schedule_doses(
+            template,
+            evidence,
+            facts.dob if facts is not None else None,
+            dam_et_protected=self.dams.get(animal_id) if programme == ET_TEMPLATE else None,
+        )
+        return list(counted)
+
+    def repeat_of(
+        self,
+        programme: str,
+        animal_id: int,
+        day: date,
+        *,
+        extra: Sequence[DoseRecord] = (),
+    ) -> DatedRepeat | None:
+        template = self.templates.get(programme)
+        if template is None:
+            return None
+        facts = self.facts.get(animal_id)
+        dob = facts.dob if facts is not None else None
+        return dated_repeat_of(
+            programme,
+            self.counted(programme, animal_id, day, extra=extra),
+            valid_from=valid_dose_from(programme, template.first_dose_age_months, dob),
+            dob=dob,
+            et_first_dose_age_months=template.first_dose_age_months,
+            group_now=self.group_now(animal_id),
+            pre_kidding_ids=self.pre_kidding_ids(animal_id),
+        )
+
+    def repeats(self, programme: str, day: date) -> dict[int, DatedRepeat]:
+        """{animal_id: DatedRepeat} of ``programme`` as of ``day``."""
+        key = (programme, day)
+        cached = self._cache.get(key)
+        if cached is None:
+            cached = {}
+            for animal_id in self.facts:
+                found = self.repeat_of(programme, animal_id, day)
+                if found is not None:
+                    cached[animal_id] = found
+            self._cache[key] = cached
+        return cached
+
+
+async def load_dated_repeat_inputs(
+    db: AsyncSession, farm_id: int, *, animal_ids: Sequence[int] | None = None
+) -> DatedRepeatInputs:
+    """The dated-repeat inputs of the farm's ACTIVE animals with a live
+    vaccine record (only ``animal_ids`` when given): the schedule's evidence
+    loader over FMD, ET and the pre-kidding course (live records only,
+    load_dose_evidence), the dams' ET protection (et_dam_protection) and the
+    protocol facts (protocol_facts). A fixed number of statements, whatever
+    the herd's size; every query carries the farm."""
+    templates = {
+        template.name: template
+        for template in (
+            await db.execute(
+                select(VaccineTemplate).where(
+                    VaccineTemplate.name.in_([*DATED_REPEAT_PROGRAMMES, PRE_KIDDING_ET_TEMPLATE])
+                )
+            )
+        ).scalars()
+    }
+    dosed = aliased(HealthEvent, name="dated_repeat_dose")
+    query = select(Animal).where(
+        Animal.farm_id == farm_id,
+        Animal.status == AnimalStatus.ACTIVE.value,
+        exists()
+        .where(
+            dosed.farm_id == Animal.farm_id,
+            dosed.animal_id == Animal.id,
+            dosed.type == HealthEventType.VACCINE.value,
+            live_health_event(dosed),
+        )
+        .correlate(Animal),
+    )
+    if animal_ids is not None:
+        query = query.where(Animal.id.in_(sorted(set(animal_ids))))
+    animals = list((await db.execute(query.order_by(Animal.id))).scalars())
+    pre_kidding = templates.get(PRE_KIDDING_ET_TEMPLATE)
+    evidence = (
+        await load_dose_evidence(
+            db, farm_id, [animal.id for animal in animals], list(templates.values()), upto=date.max
+        )
+        if animals and templates
+        else {}
+    )
+    dams = (
+        await et_dam_protection(db, farm_id, [animal for animal in animals if animal.dam_id])
+        if ET_TEMPLATE in templates
+        else {}
+    )
+    return DatedRepeatInputs(
+        templates={name: templates[name] for name in DATED_REPEAT_PROGRAMMES if name in templates},
+        pre_kidding_template_id=pre_kidding.id if pre_kidding is not None else None,
+        evidence=evidence,
+        dams=dams,
+        facts=await protocol_facts(db, farm_id, animals),
+    )
+
+
+@dataclass(frozen=True)
+class ProtocolStamp:
+    """The farm protocol's next ET date the record route stores on one
+    animal's dose (et_protocol_next_dues): its derivation and the override
+    the record is written with."""
+
+    animal_id: int
+    due: EtProtocolDue
+    override: NextDueOverride
+
+
+async def et_protocol_next_dues(
+    db: AsyncSession,
+    farm_id: int,
+    animals: Sequence[Animal],
+    *,
+    dose_date: date,
+    event_type: str,
+    template: VaccineTemplate | None,
+    template_name: str | None,
+    product_name: str,
+    disease_target: str,
+    given_next_due: date | None,
+) -> dict[int, ProtocolStamp]:
+    """The protocol dates a record about to be written stores (register
+    KNOWN-GAP; dated-repeats-and-young-stock-guards), ``{animal id:
+    ProtocolStamp}``. The record route is the only writer, so every path
+    (the round panel, a pen, one animal, a linked duty, an offline replay)
+    stamps alike; nothing is written here, and the caller holds the
+    animals' locks.
+
+    A dose is stamped when the record counts as an ET course dose (linked to
+    ET, by its own, chosen or inferred schedule; or with no schedule, naming
+    ET by its text: it is then linked to ET), never under 'ET + TT
+    pre-kidding'; no next-due date was typed (a typed date, for one animal or
+    a pen, is the vet's and is never replaced); the animal is in a protocol
+    group now (et_protocol_group, as at replay for an offline record); the
+    new dose is the animal's latest live ET dose and the first of its group
+    (merge_near_duplicates: a dose under 14 days after the group's first is
+    the same dose); and et_protocol_due over its counted ET doses with the
+    new one gives a date. The date is the 1st of a month; the authority
+    names the group (ET_FINISHER_NEXT_DUE_AUTHORITY,
+    ET_GROWER_NEXT_DUE_AUTHORITY)."""
+    if event_type != HealthEventType.VACCINE.value or given_next_due is not None or not animals:
+        return {}
+    every = list((await db.execute(select(VaccineTemplate))).scalars())
+    et = next((row for row in every if row.name == ET_TEMPLATE), None)
+    if et is None:
+        return {}
+    link: VaccineTemplate
+    if template is not None:
+        if template.name != ET_TEMPLATE:
+            return {}
+        link = template
+    else:
+        names = record_programme_names(
+            linked=None,
+            event_type=event_type,
+            schedule_template_name=template_name,
+            product_name=product_name or None,
+            disease_target=disease_target or None,
+            programmes=every,
+        )
+        if ET_TEMPLATE not in names or PRE_KIDDING_ET_TEMPLATE in names:
+            return {}
+        link = et
+    inputs = await load_dated_repeat_inputs(
+        db, farm_id, animal_ids=[animal.id for animal in animals]
+    )
+    # An animal with no live vaccine record yet has no facts in the inputs:
+    # its dose is a lone first dose, which the protocol never dates.
+    new_dose = DoseRecord(_NEW_DOSE_ID, dose_date, None, None)
+    stamps: dict[int, ProtocolStamp] = {}
+    for animal in animals:
+        group_now = inputs.group_now(animal.id)
+        if group_now is None:
+            continue
+        stored = inputs.raw(ET_TEMPLATE, animal.id, date.max)
+        if stored is not None and any(
+            dose.event_date > dose_date
+            for dose in (*stored.doses, *((stored.primary,) if stored.primary else ()))
+        ):
+            # A later dose is on record: this one is not the latest.
+            continue
+        counted = inputs.counted(ET_TEMPLATE, animal.id, date.max, extra=(new_dose,))
+        groups = merge_near_duplicates(counted, lambda dose: dose.event_date)
+        if not groups or groups[-1][0].event_id != _NEW_DOSE_ID:
+            continue
+        dob = animal.effective_dob
+        due = et_protocol_due(
+            counted,
+            valid_from=valid_dose_from(ET_TEMPLATE, et.first_dose_age_months, dob),
+            dob=dob,
+            et_first_dose_age_months=et.first_dose_age_months,
+            group_now=group_now,
+            pre_kidding_ids=inputs.pre_kidding_ids(animal.id),
+        )
+        if due is None:
+            continue
+        stamps[animal.id] = ProtocolStamp(
+            animal.id,
+            due,
+            NextDueOverride(
+                next_due_date=due.due,
+                next_due_authority=ET_PROTOCOL_AUTHORITY_OF[due.group],
+                schedule_template_id=link.id,
+                schedule_template_name=link.name,
+            ),
+        )
+    return stamps

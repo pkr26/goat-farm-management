@@ -808,7 +808,12 @@ async def test_the_fmd_booster_comes_28_days_on_and_no_round_ever_boosts_goat_po
     plus the 7-day lead). An FMD dose on 11 Dec has its booster on 8 Jan (28
     days) and is in; one on 12 Dec (booster 9 Jan) waits for February: with
     the old 25 days both were in January. Neither kid is ever asked for a
-    Goat Pox or PPR booster."""
+    Goat Pox or PPR booster.
+
+    dated-repeats-and-young-stock-guards re-baseline: February is a worm
+    check month, so its FMD booster round is given from the 10th (H08-GAP:
+    no FMD, PPR or Goat Pox until 9 days after the 1 February drench) and
+    the February sweep runs on 10 February."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -828,7 +833,7 @@ async def test_the_fmd_booster_comes_28_days_on_and_no_round_ever_boosts_goat_po
     assert [components_of(task) for task in january] == [["FMD"]]
     assert await round_target_ids(january[0].id) == [in_january]
 
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     boosters = await young_stock_rounds(farm_id, BOOSTER)
     assert {component for task in boosters for component in components_of(task)} == {"FMD"}

@@ -1435,9 +1435,11 @@ async def test_the_loaders_market_inputs_cost_a_fixed_number_of_statements(
 ) -> None:
     """load_deferral_facts for FMD on a herd list, on herds of 50 and 250
     (40% males in MALE_KIDS, ORM bulk inserts): the same statement count for
-    both; owed_doses called once per load, with only the sale-stream males
-    and programmes ['FMD']; a judgement with no FMD makes no owed_doses
-    call (RI2).
+    both; owed_doses called once per load for the market inputs, with only
+    the sale-stream males and programmes ['FMD'] (and, since
+    dated-repeats-and-young-stock-guards, once more for every judged goat's
+    owed FMD from a kids' spacing hold: two fixed reads, never one per
+    animal); a judgement with no FMD makes no owed_doses call (RI2).
 
     matrix: HRDS-LOADER-COST
     """
@@ -1468,7 +1470,11 @@ async def test_the_loaders_market_inputs_cost_a_fixed_number_of_statements(
         assert len(ids) == size
         count, calls = await loader_statements(farm_id, ids, [FMD], monkeypatch)
         counts.append(count)
-        assert calls == [(males, [FMD])], calls
+        # dated-repeats-and-young-stock-guards re-baseline (register Q6, plan
+        # REQ-12 and REQ-24): a second fixed read, every judged goat's owed
+        # FMD from a kids' or booster list's spacing hold (the month-later
+        # spacing applies once per dose); never one per animal.
+        assert calls == [(males, [FMD]), (sorted(ids), [FMD])], calls
         _count, none = await loader_statements(farm_id, ids, ["PPR"], monkeypatch)
         assert none == []
     assert counts[0] == counts[1], counts

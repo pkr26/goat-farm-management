@@ -142,7 +142,12 @@ async def record_round_component(
     **extra: object,
 ) -> httpx.Response:
     """Close one component of a herd round for one pen, as the health form does.
-    ``extra`` joins the record (health-fu-03: et_repeat_acknowledged)."""
+    ``extra`` joins the record (health-fu-03: et_repeat_acknowledged).
+
+    dated-repeats-and-young-stock-guards re-baseline: the review is read on
+    the record's date (event_date), as the health form sends it, so the pen
+    it records leaves out a goat the one deferral rule defers that day (a
+    kid given an ET dose earlier that month: register Q6)."""
     reviewed = await client.post(
         "/api/health/events/preview",
         json={
@@ -150,6 +155,7 @@ async def record_round_component(
             "bucket": bucket,
             "task_id": task_id,
             "round_component": component,
+            "event_date": on.isoformat(),
         },
         headers=headers,
     )
@@ -337,9 +343,12 @@ async def test_booster_and_et_rounds_follow_the_first_doses(
     # The booster round is declared on the same 1st as the kids' round and
     # shares its pens: a kid that round doses has "had one" dose the next day
     # but is weeks from its booster, so the duty names the listed animals.
+    # dated-repeats-and-young-stock-guards re-baseline (register KNOWN-GAP):
+    # it is the 'booster and repeat round', which also lists dated repeats.
     assert boosters["FMD"].title == (
-        "Booster round (January 2026): FMD — listed animals only "
-        "(their second dose is due; animals first dosed in the last few weeks are not due yet)"
+        "Booster and repeat round (January 2026): FMD — listed animals only "
+        "(their second dose or a dated repeat is due; animals first dosed in the last few "
+        "weeks are not due yet)"
     )
     assert await round_target_ids(boosters["FMD"].id) == [buckling["id"]]
     assert await round_target_ids(boosters[ET].id) == [buckling["id"]]
@@ -412,7 +421,9 @@ async def test_purchased_animal_gets_the_booster_its_quarantine_fmd_dose_needs(
         )
         await db.commit()
 
-    freeze_business_date(monkeypatch, date(2026, 2, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # in February, a worm-check month, the kids' FMD steps come from the 10th.
+    freeze_business_date(monkeypatch, date(2026, 2, 10))
     await run_ensure(farm_id)
     (fmd_booster,) = [
         task
@@ -550,7 +561,9 @@ async def test_vet_set_next_due_date_replaces_the_computed_booster_date(
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
     assert await fmd_booster_round(farm_id, "May", 2026) is None
-    freeze_business_date(monkeypatch, date(2026, 6, 1))
+    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
+    # June is a worm-check month, so the FMD booster round comes on the 10th.
+    freeze_business_date(monkeypatch, date(2026, 6, 10))
     await run_ensure(farm_id)
     june = await fmd_booster_round(farm_id, "June", 2026)
     assert june is not None

@@ -25,6 +25,8 @@ DOCS = REPO / "docs"
 GUIDE = DOCS / "field-workflows.md"
 EN = REPO / "frontend" / "src" / "lib" / "i18n" / "en.ts"
 
+# dated-repeats-and-young-stock-guards re-baseline: the kids' second-dose
+# season (JUVENILE_SECOND_DOSE_SEASON) is a ninth bullet, before the last one.
 REASON_BULLETS = (
     "diseaseHold",
     "mayBeInKid",
@@ -33,6 +35,7 @@ REASON_BULLETS = (
     "bakridLot",
     "spacing",
     "marketReady",
+    "secondDoseSeason",
     "notFit",
 )
 
@@ -71,7 +74,7 @@ def test_the_field_guide_holds_before_you_vaccinate_word_for_word() -> None:
     assert items == expected
     # One bullet per crew-facing reason group: each persisted reason has one
     # (the frontend's REASON_BULLET maps them, vaccine-deferrals.test.ts).
-    assert len(REASON_BULLETS) == 8 and len(DeferralReason) == 12
+    assert len(REASON_BULLETS) == 9 and len(DeferralReason) == 13
 
 
 def test_p2_p3_and_p4_point_to_before_you_vaccinate() -> None:
