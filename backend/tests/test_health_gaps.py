@@ -42,6 +42,15 @@ async def _treat(
         product_name="Enrofloxacin 10%",
         date=iso(on),
         withdrawal_until=iso(withdrawal_until),
+        # medicine-register (CAL-BAKRID): with no route the goat table holds
+        # enrofloxacin 28 days; the typed windows here carry the vet's word.
+        withdrawal_authority="Dr. Rao, Rx 12",
+        # medicine-fu-01 (pa-22): enrofloxacin is a reserve antibiotic (AMEG
+        # category B): the vet's prescription and written reason.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 12",
+        reserve_justification_kind="VET_REASON",
+        reserve_justification="Pneumonia not responding to oxytetracycline",
     )
 
 
@@ -140,7 +149,10 @@ async def test_famacha_monthly_round_materializes_and_weighing_survives(
     )
     famacha = [t for t in rows if t.get("category") == "FAMACHA"]
     assert famacha, f"FAMACHA round missing from cadence output: {titles[:6]}"
-    assert "conjunctiva" in famacha[0]["title"].lower()
+    # health-08-worm-checks (register CAL-FAMACHA): FAMACHA and the Five
+    # Point Check, by season and pen, with the register's drench rule.
+    assert "famacha and five point check" in famacha[0]["title"].lower()
+    assert "deworm 4-5" in famacha[0]["title"]
 
     # The round lands on the farm's seeded VET role.
     async with get_sessionmaker()() as db:

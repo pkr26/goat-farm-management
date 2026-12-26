@@ -218,6 +218,116 @@ Bakrid, for up to about two months): if he is meant for a Qurbani buyer, keep hi
 really pay a festival premium for 10-11-month males, lower the festival minimum age in the
 scenario.
 
+
+## Programme tiers and the register's template values (`a7c9e1b3d5f8`)
+
+health-07. `vaccine_templates` gains `programme_tier` (CORE, CONDITIONAL, TRIGGERED, ADVISORY),
+`max_age_months`, `event_type` (VACCINE, DEWORMING, TREATMENT), `precredit_rule` and
+`juvenile_revaccination`, each set for the seeded programmes by name. The seeded schedule values
+and timing notes are rewritten only on rows that still hold the earlier seeded values (FMD 3/3.5/6
+to 4/4/6, PPR 3/-/12 to 4/-/36, Goat Pox 3/3.5/12 to 4/-/36, ET 4/3.5/12 to 2/4/12, HS
+6/3.5/12 to 4/4/12, Deworming -/-/6 to 2/-/-); an owner's own values are left alone.
+`ck_health_events_schedule_template_type` widens to TREATMENT so a treatment can cite the
+anti-coccidial drench. The swap runs inside the release's transaction (ops-01: a schema change
+and its runtime grants commit or roll back together, so no autocommit block) and holds ACCESS
+EXCLUSIVE on `health_events` for its validation scan: about 80 ms per million health records,
+measured on PostgreSQL 14.
+
+Rolling back below this revision restores the earlier values on rows still at the new ones, drops
+the five columns and unlinks every TREATMENT record that cites a programme (its
+`schedule_template_name` keeps the name; the count is logged), so the previous release's
+narrower constraint holds again.
+## The dam's ET status at kidding and a litter's coccidiosis (`e5a7c9b1d3f6`)
+
+kidding-litter-and-colostrum. `kidding_records` gains `dam_et_status` and `dam_tt_status`
+(BOOSTED or NOT_BOOSTED, checked) and the litter's coccidiosis confirmation
+(`coccidiosis_confirmed_on`, `coccidiosis_recorded_by_id`, `coccidiosis_recorded_at`, with
+checks that it is on or after the kidding and recorded with its time); `kid_entries` gains
+`colostral_et_protected` (NULL on a stillborn kid, checked). No backfill: a kidding recorded
+before this release keeps NULL, and the schedule page and the kids' rounds read such a kid's
+protection from its dam's doses as before. Rolling back drops the columns and constraints
+(the counts of stored statuses, flags and confirmations are logged); the duties they put on
+the board stay as they are.
+
+## The medicine register (`d2f4a6c8e0b3`)
+
+medicine-register. Three new tables: `medicine_products` (a farm's registered medicines and
+vaccines, from their labels: route, composition, the label's goat and longest meat withdrawals,
+a vaccine's programmes; one active product per name per farm, archived and never edited),
+`medicine_product_substances` (each product's ticked active ingredients and their strength;
+a refused drug cannot be stored) and `health_event_products` (the 1-4 products of one
+handling linked to each goat's record, with `given` false for a goat left out of one).
+`health_events` gains `substances`, `withdrawal_rule_until`, `withdrawal_rule`,
+`withdrawal_authority`, `course_days`, `manure_heap_until`, `medicine_cautions`, `dosed_on` and
+`no_medicine_given`, with checks: substances are the reference's codes; a refused substance is
+stored only with the 730-day hold; a hold shorter than the rule's needs a vet's authority; a
+dose day falls after the record's date and within 30 days of it; a no-medicine treatment stores
+no rule and no substances. No backfill: the farm holds no records from before this release,
+and an older row keeps `'[]'`, NULL and false. The runtime grants of the new tables come from
+`app.db_privileges` in the same transaction. Rolling back logs the counts it loses (products,
+links, rule dates, acknowledged cautions, dose days, banned drugs recorded as given) and drops
+the tables and columns; `withdrawal_until` stays, so every hold the release set still blocks a
+sale or cull.
+
+## The double-dose medicine caution (`c7e9a1b3d5f0`)
+
+medicine-register, round-5 repair. A goat's doses are counted per source: two of a record's
+products, or two parts of its typed text, that give one drug are that drug twice, and
+levamisole on a day the goat already had it is a second dose that day. Such a record raises
+the DOUBLE_DOSE caution, and one saved with 'Given anyway' stores it in `medicine_cautions`,
+so `ck_health_events_medicine_cautions` widens to it. The swap runs inside the release's
+transaction (NOT VALID, then validated; it cannot fail, since the narrower constraint held
+every row). Rolling back logs how many records carry the mark, removes it from them (each
+record keeps its hold and its other marks) and restores the narrower list.
+
+## Antibiotic stewardship, India's animal-use bans, dose basis and tick checks (`a1c3e5f7b9d2`)
+
+medicine-fu-01 (principles audit pa-22 parts 1-4 and pa-27 parts 2 and 8; owner decisions
+OD-7 and OD-16). The medicine reference gains 24 recordable codes (more antibiotics with their
+EMA AMEG categories, the beta-lactamase inhibitors, fenvalerate, permethrin, fipronil and the
+tick fever medicines buparvaquone, diminazene and imidocarb) and 15 refused ones (India's
+animal-use bans: S.O. 4338(E) of 23 September 2025, and the vulture-safety NSAID bans), so the
+vocabulary checks widen (NOT VALID, then validated: they cannot fail), and
+`ck_health_events_medicine_cautions` widens to ACARICIDE_FAILED, IMIDOCARB_SAME_DAY,
+TICK_FEVER_PREGNANCY and GOAT_FATAL. `health_events` gains `prescription_ref`,
+`reserve_justification_kind`, `reserve_justification` and `prescription_state` with checks: a
+row giving an antibiotic, an NSAID, a tick fever medicine or a refused drug carries a state
+(PRESCRIBED, MISSING or SELLER) and no other row does; PRESCRIBED names the vet and the
+prescription; a reserve (category B) antibiotic's justification is kept only on its rows and
+required when prescribed; a category A combination is prescribed only on a culture result. A
+guarded data step marks an older such row SELLER when it is dated before its animal's purchase
+date and MISSING otherwise, logging the counts (the farm holds none). `health_event_products`
+gains the dose basis (weight and its date, band, mg per kg, mg, ml, dilute). Three tables:
+`tick_checks` (a pen's or batch's tick check of one acaricide treatment, with its recheck duty;
+the duty's key is ON DELETE SET NULL, since the terminal-duty purge deletes duties, beside a
+tenant key checked at commit), `tick_check_goats` (the marked goats, each tied to its own row
+of the record) and `tick_check_audit` (voided recheck results, append-only while their check
+exists). Grants come from `app.db_privileges` in the same transaction. Rolling back logs each
+loss and drops the tables, the dose columns and the prescription columns, removes the four new
+caution marks, deletes ingredient rows of the new codes and strips the new codes from records'
+substances; every `withdrawal_until` stays, and a newly refused drug recorded as already given
+keeps its PROHIBITED_GIVEN mark and 730-day hold.
+
+## Vaccine deferrals, fitness marks, given-anyway reasons and exclusion kinds (`d4f6a8c0e2b5`)
+
+herd-round-deferrals-and-spacing (the owner's research register of 18 December 2026: Q17,
+CAL-GOAT-POX, CAL-FMD, CAL-BAKRID, Q2, Q14, H06-PARTIAL; principles audit pa-01 parts 1-2 and
+pa-23 part 4). Two tables: `vaccine_fitness_marks` (a crew's 'Not fit today' mark of one goat:
+its signs, the temperature, a note, who recorded it, on a vaccine duty or none; append-only but
+for a single void, and a contract trigger keeps a duty's mark on that duty's own goats) and
+`vaccine_deferrals` (one author-less row per vaccine list, goat and vaccine the one deferral rule
+deferred: its reason, the day judged, the day the dose is owed from and the reason's detail;
+append-only, and a contract trigger keeps a row on a herd round's declared component for one of
+its targets, or on a seeded vaccine of a purchase batch's protocol duty for an animal of that
+batch). Both leave with their duty (a mark also with its goat); the actor-attribution triggers
+guard a mark's recorder and voider. `health_events` gains `deferral_reasons` (the reasons a dose
+given anyway overrode, only on a goat's vaccine record) and `health_round_exclusions` gains
+`exclusion_kind` (OTHER, the default and every existing exclusion; NOT_ELIGIBLE; NO_DOSE_OWED;
+LEFT_THE_HERD). No data step (no farm holds goats yet). Grants come from `app.db_privileges` in
+the same transaction. Rolling back logs the marks (and how many were voided), the rows by
+reason, the given-anyway records and the exclusions by kind, then drops the triggers, the
+tables and the two columns.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

@@ -263,9 +263,14 @@ describe("HealthPage herd round recorded in sets, independent (health-05)", () =
     });
     await user.type(within(dialog).getByLabelText("Administered by"), "Ramesh");
 
-    await user.click(await review(user, dialog, 250));
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    const first = await review(user, dialog, 250);
+    await waitFor(() => expect(first).toBeEnabled());
+    await user.click(first);
     await within(dialog).findByTestId("health-chunk-next");
-    await user.click(await review(user, dialog, 10));
+    const second = await review(user, dialog, 10);
+    await waitFor(() => expect(second).toBeEnabled());
+    await user.click(second);
     await waitFor(() => expect(recordBodies).toHaveLength(2));
     const carried = {
       date: dosed, product_name: "Raksha PPR", withdrawal_until: withdrawal,
@@ -315,7 +320,10 @@ describe("HealthPage herd round recorded in sets, independent (health-05)", () =
     await pickOption(user, within(dialog).getByRole("combobox", { name: "Bucket *" }), "Breeding");
 
     await user.click(await review(user, dialog, 3));
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING" }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } }]);
     expect(within(dialog).queryByTestId("health-chunk-progress")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Add health event" })).not.toBeInTheDocument());

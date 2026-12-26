@@ -44,8 +44,29 @@ her the day-4 combination drench. Q17 and Q18 state both, computed from the
 sweep, the protocol and the record route; the hfu-11/16/18 riders state the
 next-due confirmation floor, the late-registration wait and the ration
 wording the triage found loose.
+
+signoff-answers: on 17 December 2026 the owner ruled that clinical and
+husbandry questions are decided by research for this farm, not left to a
+vet, and the register of 18 December 2026 decided every question on the
+page. The register is kept in the repo as docs/clinical-decisions-2026-12.md.
+Each Answer line records its decision as the register words it, with the
+register's key sources (URLs), the clusters that build it, its confidence
+and a link to its section there, and the summary table says it is decided;
+the register's other rows (the litter checks, the health-06/07/08 values,
+the farm calendar) get a section each. The checked tables keep the code's
+values until each build ships, so the tests above still compare them with
+the code; the assertions that pinned "Open" now pin the decision.
+
+signoff-answers round 2: the farm had no goats when the decisions were made
+and the app is being built new (owner, 18 December 2026), so no page keeps
+an interim step worked by hand until a cluster ships. Round 1's interim
+owner actions in the field guide were removed rather than corrected, and
+the register's owner actions are the owner's setup and recurring ones only;
+outside that section the register is the research run's copy, byte for
+byte. The tests at the end pin all three.
 """
 
+import hashlib
 import importlib
 import re
 from dataclasses import dataclass
@@ -97,14 +118,17 @@ from app.models.feed_rules import (
 from app.models.helpers import _QUARANTINE_PROTOCOL, quarantine_schedule
 from app.models.species import GOAT_PROFILE
 from app.schemas.health import GIVEN_BEFORE_PURCHASE_DATE_DETAIL
-from app.seed import FEED_RECIPES, VACCINE_TEMPLATES
+from app.seed import FEED_RECIPES, VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
     _PPR_TITLE_KEY,
     _PPR_TITLE_TEMPLATE,
     CADENCE_HERD_ROUND_KEYS,
+    RETIRED_HERD_ROUND_KEYS,
+    _kid_pen_worm_count_title,
 )
 from app.services.health import (
+    OWED_DOSE_SESSION_ROUND_KEY,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
@@ -114,10 +138,18 @@ from app.services.health import (
 )
 from app.services.health_rounds import (
     _RELEASE_IGNORES_ROUND_KEYS,
-    PRECREDIT_REPEAT_FRACTION,
+    KID_PEN_WORM_COUNT_KEY,
+    PRECREDIT_REACH_TOLERANCE_DAYS,
+    WORM_CHECK_PEN_EPG_LIMITS,
+    WORM_CHECK_REFUGIA_PENS,
     batch_duty_programmes,
+    earliest_reaching_dose_day,
+    reach_threshold,
     round_cohort_for_task,
 )
+from app.services.herd_series import WHOLE_HERD_SERIES
+from app.services.vaccine_course import BOOSTER_COUNT_MIN_DAYS
+from app.services.vaccine_deferrals import DEFERRAL_RULES
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
     MONTH_NAMES,
@@ -171,7 +203,13 @@ REQUIRED_TEMPLATES = frozenset(
 )
 REQUIRED_CONSTANTS = frozenset(
     {
-        "PRECREDIT_REPEAT_FRACTION",
+        # hfu-08: the reach rule's tolerance and its juvenile ages (Q1), and
+        # the booster rounds' quiet period around kidding (Q2, Q4).
+        "PRECREDIT_REACH_TOLERANCE_DAYS",
+        "JUVENILE_DOSE_MAX_AGE_MONTHS",
+        "JUVENILE_CREDIT_MAX_AGE_MONTHS",
+        "NEAR_TERM_VACCINE_QUIET_DAYS",
+        "POSTPARTUM_VACCINE_DELAY_DAYS",
         "COHORT_LEAD_DAYS",
         "COHORT_CATCH_UP_DAYS",
         "VALID_DOSE_EARLY_DAYS",
@@ -187,8 +225,108 @@ REQUIRED_CONSTANTS = frozenset(
         "MALE_KIDS_STEP_UP_DAYS",
         # signoff-fu-01 (hfu-16 rider): Q6's least next-due confirmation gap.
         "NEXT_DUE_SHORT_GAP_FLOOR_DAYS",
+        # bakrid-guard-core: the Bakrid guard's four constants (CAL-BAKRID).
+        "BAKRID_NO_VACCINE_DAYS",
+        "BAKRID_NO_FMD_DAYS",
+        "BAKRID_LAST_ROUTINE_SCORING_DAYS",
+        "BAKRID_CATCH_UP_DAYS",
+        # health-08-worm-checks: the drench-vaccine spacing (H08-GAP), the
+        # worm checks' drench-by days (CAL-DEWORMING), the kid-pen count
+        # (LITTER-CHECKS) and the FAMACHA intervals (CAL-FAMACHA). It deleted
+        # PRECREDIT_REPEAT_FRACTION (Q1).
+        "DEWORM_VACCINE_WARN_DAYS",
+        "DEWORM_TO_VACCINE_PLAN_DAYS",
+        "DEWORM_GAP_PROGRAMMES",
+        "WORM_CHECK_DRENCH_BY_DAY",
+        "KID_PEN_DRENCH_BY_DAY",
+        "KID_PEN_COUNT_DAY",
+        "KID_PEN_COUNT_MAX_AGE_DAYS",
+        "FAMACHA_ROUND_DAYS",
+        "FAMACHA_ALL_PENS_DRY_SEASON_DAYS",
+        # kidding-litter-and-colostrum: the litter checks' rules and the
+        # coccidiosis problem window (LITTER-CHECKS), a kid's early ET and its
+        # dated booster (Q6), the drying-off udder checks (Q14) and the
+        # pre-kidding window and priming horizon of the dam's status (Q4).
+        "KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS",
+        "KID_SCOURS_COCCIDIOSTAT_MAX_AGE_MONTHS",
+        "KID_OPG_RECHECK",
+        "KID_OPG_RECOUNT_DAYS",
+        "KID_WEANING_EPG_TREAT_ALL",
+        "COCCIDIOSIS_PROBLEM_WINDOW_DAYS",
+        # The verification round 1 repair: toltrazuril only up to 6 weeks and
+        # 20 kg (LITTER-CHECKS), the problem window's age guard.
+        "TOLTRAZURIL_MAX_AGE_DAYS",
+        "TOLTRAZURIL_MAX_WEIGHT_KG",
+        "KID_ET_UNPROTECTED_DAM_DAY",
+        "KID_EARLY_ET_BOOSTER_DAYS",
+        "DRY_OFF_UDDER_CHECK_DAYS",
+        "PRE_KIDDING_WINDOW_START_LEAD_DAYS",
+        "PRE_KIDDING_WINDOW_END_LEAD_DAYS",
+        "PRIMED_LAST_DOSE_MAX_AGE_DAYS",
+        # medicine-register: the medicine reference's rules (CAL-BAKRID B-D,
+        # CAL-DEWORMING, LITTER-CHECKS, Q14, Q18, CAL-ECTOPARASITE, CAL-FMD).
+        "DEFAULT_MEAT_WITHDRAWAL_DAYS",
+        "OFF_LABEL_WITHDRAWAL_FACTOR",
+        "UNREGISTERED_MIN_WITHDRAWAL_DAYS",
+        "ANTI_COCCIDIAL_UNKNOWN_HOLD_DAYS",
+        "PROHIBITED_GIVEN_HOLD_DAYS",
+        "PROHIBITED_FOOD_ANIMAL_SUBSTANCES",
+        "FMD_BLEMISH_SALE_CAUTION_DAYS",
+        "SALICYLANILIDES",
+        "SALICYLANILIDE_REPEAT_MIN_DAYS",
+        "CLOSANTEL_MAX_DOSES_PER_GOAT_PER_YEAR",
+        "CLOSANTEL_DOSE_WINDOW_DAYS",
+        "NO_ALBENDAZOLE_FEMALES_FROM_MONTHS",
+        "NO_LEVAMISOLE_FROM_GESTATION_DAY",
+        "NO_LEVAMISOLE_BUCKETS",
+        "TOLTRAZURIL_MANURE_SEPARATE_DAYS",
+        "TOLTRAZURIL_MANURE_SAME_PLOT_YEARS",
+        "DRENCH_WEIGHT_BAND_KG",
+        "YOUNG_KID_OWN_WEIGHT_MAX_AGE_MONTHS",
+        "KID_MAX_AGE_MONTHS",
+        "ROUTINE_PAIR_SALE_WITHIN_DAYS",
+        "TEST_DIP_MIN_GOATS",
+        "TEST_DIP_MAX_GOATS",
+        "MAX_COURSE_DAYS",
+        "DOSED_ON_MAX_LAG_DAYS",
+        "MAX_PRODUCTS_PER_RECORD",
+        # medicine-fu-01: the tick count and its recheck (CAL-ECTOPARASITE)
+        # and the reserve antibiotics' Bakrid window (CAL-BAKRID).
+        "TICK_CHECK_GOATS",
+        "TICK_RECHECK_FROM_DAYS",
+        "TICK_RECHECK_TO_DAYS",
+        "ACARICIDE_MIN_EFFICACY_PERCENT",
+        "TICK_CHECK_MIN_TICKS_BEFORE",
+        "TICK_CHECK_RECENT_TREATMENT_DAYS",
+        "TICK_CHECK_SAME_TREATMENT_DAYS",
+        # herd-round-deferrals-and-spacing: the one deferral rule's constants
+        # (Q14, Q17, CAL-GOAT-POX, CAL-FMD).
+        "POSSIBLE_PREGNANCY_MIN_AGE_MONTHS",
+        "POSSIBLE_PREGNANCY_BUCKETS",
+        "POSSIBLE_PREGNANCY_LIVE_PROGRAMMES",
+        "POSSIBLE_PREGNANCY_BOUND_DAYS",
+        "PURCHASE_OPEN_SCAN_MIN_DAY",
+        "HERD_VACCINE_EARLY_PREGNANCY_DAYS",
+        "LIVE_VACCINE_LATEST_GESTATION_DAY",
+        "FMD_CLOSTRIDIAL_SPACING_DAYS",
+        "FMD_CLOSTRIDIAL_PROGRAMMES",
+        "FEVER_THRESHOLD_C",
+        "FITNESS_FAMACHA_MIN",
+        "FITNESS_BCS_MIN",
+        "FITNESS_RECHECK_MIN_DAYS",
+        "BATCH_FEVER_RECHECK_DAYS",
+        "FITNESS_MAX_RECHECKS",
+        "FITNESS_KILLED_PROGRAMMES",
+        "MARKET_READY_FMD_OWED_AFTER_DAYS",
+        "SPOT_TREAT_ONLY_BUCKETS",
+        "SPOT_TREAT_ONLY_FROM_GESTATION_DAY",
+        "RESERVE_BAKRID_WINDOW_DAYS",
+        "TICK_COUNT_MAX",
     }
 )
+# The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
+# before hfu-08; health-08-worm-checks deleted it, register Q1).
+HALF_INTERVAL_BEFORE_HFU_08 = 0.5
 # hfu-18 added Q11 (MAINTENANCE_75_25 limestone), Q12 (the 61-90-day male
 # ration's Ca:P) and Q13 (intake percentages and reference weights).
 # breeding-01 added Q14 (does bought in kid: pre-kidding dates, the quarantine
@@ -199,6 +337,8 @@ REQUIRED_CONSTANTS = frozenset(
 # since arrival).
 DECISIONS = (*(f"Q{number}" for number in range(1, 19)), "Known gap")
 DECISION_FIELDS = ("Current behaviour", "Options", "Deadline", "Who decides", "Answer")
+# signoff-answers: how every Answer line, and every summary row's answer, starts.
+DECIDED = "Decided 2026-12-18"
 
 # The sign-off item that replaces items 5 and 6 of the health-03 hand-off.
 REPLACEMENT = (
@@ -262,6 +402,87 @@ def module_for(path: str) -> str:
     return path.removeprefix("backend/").removesuffix(".py").replace("/", ".")
 
 
+def test_stated_medicine_values_equal_the_reference() -> None:
+    """medicine-register: the checked medicines table is the goat table
+    (MEDICINE_MEAT_WITHDRAWAL_DAYS, by route class), each substance's classes,
+    its goat dose by mouth and how a goat is weighed for it, row for row."""
+    from app.models import medicine_reference as ref
+
+    weighed = {
+        "BAND": "5-kg band, top weight",
+        "NEVER_ABOVE": "own weight, never above",
+        "OWN": "own weight",
+    }
+
+    def weighing(code: str) -> str:
+        if code in ref.DRENCH_BAND_SUBSTANCES:
+            return weighed["BAND"]
+        if code in ref.NEVER_ABOVE_SUBSTANCES:
+            return weighed["NEVER_ABOVE"]
+        return weighed["OWN"]
+
+    expected: list[list[str]] = []
+    for (code, route), days in ref.MEDICINE_MEAT_WITHDRAWAL_DAYS.items():
+        rate = ref.dose_rate(code)
+        by_mouth = route in (None, "ORAL") and rate is not None
+        expected.append(
+            [
+                code,
+                ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+                route or "any",
+                str(days),
+                f"{rate.normalize():f}" if by_mouth and rate is not None else "none",
+                weighing(code) if by_mouth else "none",
+            ]
+        )
+    assert checked_rows("medicines") == expected
+
+
+def test_stated_withdrawal_floors_equal_the_reference() -> None:
+    """medicine-fu-01: the checked withdrawal-floors table is
+    GOAT_WITHDRAWAL_FLOOR_DAYS with each floor's basis, row for row."""
+    from app.models import medicine_reference as ref
+
+    expected = [
+        [
+            code,
+            ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+            route or "any",
+            str(days),
+            ref.FLOOR_BASIS[(code, route)],
+        ]
+        for (code, route), days in ref.GOAT_WITHDRAWAL_FLOOR_DAYS.items()
+    ]
+    assert checked_rows("withdrawal-floors") == expected
+
+
+def test_stated_prescriptions_equal_the_reference() -> None:
+    """medicine-fu-01: the checked prescriptions table lists every medicine a
+    record may give that needs the vet's prescription (an antibiotic, a pain
+    and fever medicine, a tick fever medicine; the refused drugs are on the
+    constants table), its AMEG category and what the record needs."""
+    from app.models import medicine_reference as ref
+
+    expected = []
+    for code in ref.PAPERWORK_SUBSTANCES:
+        if code in ref.PROHIBITED_FOOD_ANIMAL_SUBSTANCES:
+            continue
+        importance = ref.importance_of(code)
+        reserve = importance in ("A", "B")
+        assert reserve == (code in ref.RESERVE_CODES), code
+        expected.append(
+            [
+                code,
+                ", ".join(ref.SUBSTANCE_BY_CODE[code].classes),
+                importance or "none",
+                "the vet, the prescription and a culture result or the vet's written reason"
+                if reserve
+                else "the vet and the prescription",
+            ]
+        )
+    assert checked_rows("prescriptions") == expected
+
+
 def test_signoff_is_linked_from_the_docs_index_and_the_domain_model() -> None:
     for page in ("README.md", "domain.md"):
         text = (DOCS / page).read_text(encoding="utf-8")
@@ -310,18 +531,49 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
                 )
             ).all()
         }
-    for name, (age_cell, weeks_cell, days_cell, repeat_cell, window_cell) in stated.items():
+        tiers = {
+            row.name: row.programme_tier
+            for row in (
+                await db.execute(select(VaccineTemplate.name, VaccineTemplate.programme_tier))
+            ).all()
+        }
+        rules = {
+            row.name: row.precredit_rule
+            for row in (
+                await db.execute(select(VaccineTemplate.name, VaccineTemplate.precredit_rule))
+            ).all()
+        }
+    # health-07: the table states every seeded programme, with its tier.
+    assert stated.keys() == seeded.keys(), stated.keys() ^ seeded.keys()
+    for name, (
+        tier_cell,
+        age_cell,
+        weeks_cell,
+        days_cell,
+        repeat_cell,
+        credit_cell,
+        series_cell,
+    ) in stated.items():
         age, weeks, repeat = seeded[name]
         assert stored[name] == (age, weeks, repeat), f"{name}: the database differs from seed.py"
+        assert tier_cell == tiers[name] == VACCINE_TEMPLATE_METADATA[name].programme_tier, name
         assert optional_number(age_cell) == age, f"{name} first-dose age"
         assert optional_number(weeks_cell) == weeks, f"{name} booster weeks"
         booster_days = _booster_interval(float(weeks)).days if weeks else None
         assert optional_number(days_cell) == booster_days, f"{name} booster days"
         assert optional_number(repeat_cell) == repeat, f"{name} repeat months"
-        # precredit_recent_coverage: add_months(day, -(repeat * fraction)),
-        # whose month arithmetic truncates a fraction of a month.
-        window = int(float(repeat) * PRECREDIT_REPEAT_FRACTION) if repeat else None
-        assert optional_number(window_cell) == window, f"{name} credit window"
+        # hfu-08: the herd round's credit rule (precredit_recent_coverage)
+        # and the whole-herd series its reach rule looks to.
+        rule = VACCINE_TEMPLATE_METADATA[name].precredit_rule
+        assert credit_cell == (rule or "no rule") == (rules[name] or "no rule"), name
+        series = WHOLE_HERD_SERIES.get(name)
+        expected_series = (
+            ", ".join(f"{day} {MONTH_NAMES[month - 1]}" for month, day in series.dates)
+            + (", where enabled" if series.conditional else "")
+            if series is not None
+            else "none"
+        )
+        assert series_cell == expected_series, f"{name} whole-herd series"
 
 
 def herd_round_tasks() -> dict[str, Task]:
@@ -347,6 +599,16 @@ def herd_round_tasks() -> dict[str, Task]:
         title_args={"year": 2027},
         due_date=date(2027, 1, 1),
     )
+    # health-08-worm-checks: the kid-pen count, issued on the 15th by its
+    # own rule (cadence._ensure_kid_pen_worm_count), not by the calendar.
+    tasks[KID_PEN_WORM_COUNT_KEY] = Task(
+        farm_id=1,
+        title=_kid_pen_worm_count_title("January", 2027),
+        category=TaskCategory.DEWORMING.value,
+        title_key=KID_PEN_WORM_COUNT_KEY,
+        title_args={"month": "January", "year": 2027},
+        due_date=date(2027, 1, 15),
+    )
     return tasks
 
 
@@ -358,19 +620,34 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     # not age-gated this way). hfu-18: the check used to be
     # set(tasks) <= CADENCE_HERD_ROUND_KEYS - YOUNG_STOCK_ROUND_KEYS, true by
     # construction, so a new whole-herd series could join the cadence
-    # without a row on the page.
+    # without a row on the page. cadence-jan27: a series the cadence no
+    # longer issues (RETIRED_HERD_ROUND_KEYS: the January CCPP round) is
+    # kept for retention only and has no row, as the register says.
+    # herd-round-deferrals-and-spacing: the owed-dose rounds list only the
+    # goats a session found owed (server-owned, never age-gated), like the
+    # catch-ups.
     whole_herd_series = (
         CADENCE_HERD_ROUND_KEYS
         - YOUNG_STOCK_ROUND_KEYS
-        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY, OWED_DOSE_SESSION_ROUND_KEY}
+        - RETIRED_HERD_ROUND_KEYS
     )
     assert whole_herd_series <= rows.keys(), whole_herd_series - rows.keys()
     assert rows.keys() == tasks.keys(), rows.keys() ^ tasks.keys()
-    # The two gates the stale hand-off misstated must stay on the page.
-    assert {"et_hs_premonsoon_round", "ccpp_round"} <= rows.keys()
+    assert not RETIRED_HERD_ROUND_KEYS & rows.keys(), RETIRED_HERD_ROUND_KEYS & rows.keys()
+    # The gate the stale hand-off misstated must stay on the page; the CCPP
+    # round's row went with the round (cadence-jan27, register CAL-CCPP), and
+    # the page says so under the table.
+    assert "et_hs_premonsoon_round" in rows
+    after_table = squash(
+        signoff_text().split("<!-- /checked:gates -->", 1)[1].split("\n\n**", 1)[0]
+    )
+    for key in RETIRED_HERD_ROUND_KEYS:
+        assert f"`{key}`" in after_table, key
+    assert "No seasonal round comes in January." in after_table
     async with get_sessionmaker()() as db:
         for title_key, task in tasks.items():
-            _round, _key, programmes, gate, leaves_to_course = rows[title_key]
+            _round, _key, programmes, gate, pens, leaves_to_course = rows[title_key]
             cohort = await round_cohort_for_task(db, task)
             assert cohort.young_stock is None, title_key
             assert tuple(item.strip() for item in programmes.split(",")) == cohort.components, (
@@ -379,11 +656,57 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
             assert optional_number(gate) == cohort.min_age_months, (
                 f"{title_key}: doc gate {gate}, code {cohort.min_age_months}"
             )
+            # health-08-worm-checks: the pens a worm check lists (every pen
+            # unless WORM_CHECK_PENS names them).
+            expected_pens = ", ".join(cohort.buckets) if cohort.buckets else "every pen"
+            assert pens == expected_pens, f"{title_key}: doc pens {pens}, code {expected_pens}"
             assert leaves_to_course in ("yes", "no"), title_key
             assert (leaves_to_course == "yes") == bool(cohort.course_programmes), title_key
 
 
-COUNT_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+def test_stated_deferrals_equal_the_rule() -> None:
+    """herd-round-deferrals-and-spacing (R17): the deferrals table is
+    DEFERRAL_RULES, row for row and in its order: each reason's vaccines,
+    lists and owed-from day as the rule's own docs fields state them."""
+    rows = checked_rows("deferrals")
+    assert rows == [
+        [rule.reason.value, rule.docs_vaccines, rule.docs_lists, rule.docs_owed_from]
+        for rule in DEFERRAL_RULES
+    ]
+
+
+def test_stated_worm_check_limits_equal_the_code() -> None:
+    """health-08-worm-checks (CAL-DEWORMING): the pen egg limits and the pens
+    where a pen over its limit spares its refugia goats, as the herd-round
+    panel's worm-check guide states them to the crew."""
+    rows = checked_rows("worm-checks")
+    stated = {pen: (int(limit), spared) for pen, limit, spared in rows}
+    assert stated == {
+        pen: (limit, "yes" if pen in WORM_CHECK_REFUGIA_PENS else "no")
+        for pen, limit in WORM_CHECK_PEN_EPG_LIMITS.items()
+    }
+    en = (REPO_ROOT / "frontend" / "src" / "lib" / "i18n" / "en.ts").read_text(encoding="utf-8")
+    guide = re.search(r'"health\.wormCheck\.limits":\s*"((?:[^"\\]|\\.)*)"', en)
+    assert guide is not None, "the worm-check guide's limits line is missing"
+    for limit in {limit for limit, _spared in stated.values()}:
+        assert f"{limit} " in guide.group(1), limit
+
+
+COUNT_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    # medicine-fu-01: the withdrawal-floors and prescriptions tables.
+    "nine": 9,
+    "ten": 10,
+    # herd-round-deferrals-and-spacing: the deferrals table.
+    "eleven": 11,
+}
 
 
 def decision_section(text: str, decision: str) -> str:
@@ -424,7 +747,10 @@ async def test_stated_pre_kidding_duties_equal_a_confirmed_pregnancy(
     assert stated == actual
 
     # Q4's prose names each duty's offset, and its worked example counts the
-    # pre-kidding doses, the May round's ET and the June ET booster.
+    # pre-kidding doses. hfu-08 re-baseline (register Q4: they are her ET
+    # doses, so the May round credits her and no June booster follows): the
+    # count is the pre-kidding doses alone; the page keeps the count before
+    # hfu-08, with the May round's ET and the June ET booster (two more).
     q4 = decision_section(signoff_text(), "Q4")
     for _duty, days, _template in actual.values():
         assert re.search(rf"\b{days} days before\b", q4), f"Q4 does not state the {days}-day duty"
@@ -435,7 +761,10 @@ async def test_stated_pre_kidding_duties_equal_a_confirmed_pregnancy(
     counts = re.findall(r"\b(\w+) ET-containing doses\b", q4)
     assert counts, "Q4 does not count the ET-containing doses"
     for word in counts:
-        assert COUNT_WORDS.get(word.lower()) == len(actual) + 2, f"Q4: {word} ET-containing doses"
+        assert COUNT_WORDS.get(word.lower()) in (len(actual), len(actual) + 2), (
+            f"Q4: {word} ET-containing doses"
+        )
+    assert len(actual) in {COUNT_WORDS.get(word.lower()) for word in counts}
 
 
 def test_the_stale_hand_off_items_are_replaced() -> None:
@@ -489,7 +818,7 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     rounds at once, due that day, with the cohort window counted from the
     month's 1st (cadence._ensure_young_stock_rounds); on a farm with no PPR
     round yet it issues the annual PPR round too. A release landing on
-    15 December 2026 therefore puts December's Goat Pox booster round, and
+    15 December 2026 therefore puts December's FMD booster round, and
     the PPR round, on the board on 15 December, not on the next 1st: the
     vet answers Q2, Q3, Q4 and Q6 before the release goes out. Before
     verification round 2 the page moved those deadlines to "the 1st of the
@@ -517,16 +846,22 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2026, 12, 1))
-    # Lone Goat Pox doses: booster dates 8 and 9 December, either side of
-    # December's window end (the 1st plus COHORT_LEAD_DAYS).
+    # Lone FMD doses: booster dates 8 and 9 December, either side of
+    # December's window end (the 1st plus COHORT_LEAD_DAYS). health-07: the
+    # example was Goat Pox's booster round until Goat Pox lost its booster
+    # (register Q3); FMD's 4-week booster round works the same way.
+    async with get_sessionmaker()() as db:
+        fmd = (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "FMD"))
+        ).scalar_one()
+    assert fmd.booster_weeks is not None
+    window_end = cohort_window(date(2026, 12, 1))[1]
+    first = window_end - _booster_interval(float(fmd.booster_weeks))
     lone = {
         on: json_int((await make_animal(client, headers, f"DEPLOY-{on:%d%b}"))["id"])
-        for on in (date(2026, 11, 13), date(2026, 11, 14))
+        for on in (first, first + timedelta(days=1))
     }
     async with get_sessionmaker()() as db:
-        goat_pox = (
-            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "Goat Pox"))
-        ).scalar_one()
         for on, animal_id in lone.items():
             db.add(
                 HealthEvent(
@@ -534,9 +869,9 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
                     animal_id=animal_id,
                     date=on,
                     type="VACCINE",
-                    disease_target=goat_pox.name,
-                    schedule_template_name=goat_pox.name,
-                    schedule_template_id=goat_pox.id,
+                    disease_target=fmd.name,
+                    schedule_template_name=fmd.name,
+                    schedule_template_id=fmd.id,
                 )
             )
         await db.commit()
@@ -545,12 +880,12 @@ async def test_the_first_sweep_after_a_deployment_issues_the_months_rounds_that_
     await run_ensure(farm_id)
 
     boosters = [
-        task for task in await herd_rounds(farm_id, BOOSTER) if components_of(task) == ["Goat Pox"]
+        task for task in await herd_rounds(farm_id, BOOSTER) if components_of(task) == ["FMD"]
     ]
     assert [(task.due_date, task.title_args["month"]) for task in boosters] == [
         (deployed, "December")
     ]
-    assert await round_target_ids(boosters[0].id) == [lone[date(2026, 11, 13)]]
+    assert await round_target_ids(boosters[0].id) == [lone[first]]
     ppr_rounds = await herd_rounds(farm_id, _PPR_TITLE_KEY)
     assert [task.due_date for task in ppr_rounds] == [deployed]
     assert await round_target_ids(ppr_rounds[0].id) == sorted(lone.values())
@@ -589,6 +924,9 @@ class CourseWindowCase:
     first_dose: date  # that first dose
     booster_date: date  # its booster date: the window's last day, the schedule's booster due
     vet_dose: date  # a dose listed on the 1st by a vet's date on the window's last day
+    # hfu-08: a dose later than vet_dose with the same vet's date, under 14
+    # days before the 1st, which waits for next month's round.
+    vet_dose_too_recent: date
     first_dose_age_months: int
     born: date  # a kid reaching the first-dose age on the window's last day
     late_due: date  # the day after the window
@@ -626,7 +964,10 @@ def course_window_case() -> CourseWindowCase:
         earliest_booster_days=(Q6_ANCHOR - first_dose).days,
         first_dose=first_dose,
         booster_date=window_end,
-        vet_dose=Q6_ANCHOR - timedelta(days=COHORT_LEAD_DAYS),
+        # hfu-08 (register Q2): a booster on a vet's date is never asked
+        # before BOOSTER_COUNT_MIN_DAYS after the dose.
+        vet_dose=Q6_ANCHOR - timedelta(days=BOOSTER_COUNT_MIN_DAYS),
+        vet_dose_too_recent=Q6_ANCHOR - timedelta(days=COHORT_LEAD_DAYS),
         first_dose_age_months=int(age),
         born=add_months(window_end, -int(age)),
         late_due=late_due,
@@ -716,6 +1057,11 @@ def test_q6_states_what_the_course_windows_do_to_dose_timing() -> None:
         f"{day_month(case.booster_date)} is listed on {anchor}, "
         f"{(case.booster_date - Q6_ANCHOR).days} days before the vet's date and "
         f"{(Q6_ANCHOR - case.vet_dose).days} days after the dose",
+        # hfu-08: never before day 14 after the dose.
+        f"never asked before `BOOSTER_COUNT_MIN_DAYS` ({BOOSTER_COUNT_MIN_DAYS}) after the "
+        "first dose",
+        f"one on {day_month(case.vet_dose_too_recent)} with the same date waits for "
+        f"{MONTH_NAMES[case.next_anchor.month - 1]}'s round",
         f"A first dose comes up to {lead} days before the first-dose age",
         f"A kid reaching {case.first_dose_age_months} months on "
         f"{day_month(case.booster_date)} (born {day_month(case.born)} {case.born.year}) "
@@ -764,7 +1110,8 @@ def test_q6_states_what_the_course_windows_do_to_dose_timing() -> None:
         "the first monthly booster round after this page reaches the vet" in (fields["Deadline"])
     ), fields["Deadline"]
     assert fields["Who decides"] == "The farm vet.", fields["Who decides"]
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    # signoff-answers: decided on 18 December 2026; hfu-08 builds the windows.
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert "hfu-08" in fields["Answer"], fields["Answer"]
 
 
@@ -774,11 +1121,14 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     """Q6's worked dates through the real cadence sweep on 1 December 2026
     and 1 January 2027, and the schedule page.
 
-    December's FMD booster round lists the kid first dosed on 13 Nov
-    (booster date 8 Dec) on 1 Dec, 18 days after that dose, while its
+    December's FMD booster round lists the kid first dosed on 10 Nov
+    (booster date 8 Dec) on 1 Dec, 21 days after that dose, while its
     schedule page shows the booster due on 8 Dec; it also lists the dose of
-    24 Nov carrying the vet's date of 8 Dec, 7 days after it. A dose a day
-    later (booster 9 Dec) is first asked by January's round, 23 days late.
+    17 Nov carrying the vet's date of 8 Dec, 14 days after it, but not the
+    dose of 24 Nov with the same date: since hfu-08 a booster on a vet's
+    date is never asked before day 14 (register Q2), so January's round
+    lists that one. A dose a day later than the first (booster 9 Dec) is
+    first asked by January's round, 23 days late.
     December's 3-month round lists the kid reaching 3 months on 8 Dec, 7
     days early, and January's the one reaching it on 9 Dec. A second FMD dose
     given on 1 Dec completes the course: the schedule moves to the 6-month
@@ -810,10 +1160,30 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
         dosed=case.vet_dose,
         vet_next_due=case.booster_date,
     )
+    # hfu-08: the same vet's date on a dose under 14 days before the 1st.
+    vet_recent = await kid_with_lone_fmd_dose(
+        client,
+        headers,
+        "Q6-VET-RECENT",
+        born=primed_born,
+        dosed=case.vet_dose_too_recent,
+        vet_next_due=case.booster_date,
+    )
     at_age = json_int((await make_kid(client, headers, "Q6-AT-AGE", sex="M", born=case.born))["id"])
     day_after = case.born + timedelta(days=1)
     after = json_int((await make_kid(client, headers, "Q6-AFTER", sex="M", born=day_after))["id"])
     await age_animal_introduction(farm_id, Q6_ANCHOR)
+
+    async def et_course(animal_id: int, born: date) -> None:
+        """herd-round-deferrals-and-spacing re-baseline: the kid's ET course
+        (2 months and 28 days later) is on record, so no kids' ET round asks
+        its ET while a 4-month round asks its FMD: the one deferral rule
+        holds FMD 7 days after an ET ask (register CAL-FMD)."""
+        await seed_dose(farm_id, animal_id, ET, born + timedelta(days=60))
+        await seed_dose(farm_id, animal_id, ET, born + timedelta(days=88))
+
+    await et_course(at_age, case.born)
+    await et_course(after, day_after)
 
     def first_dose_round(tasks: list[Task], month: str) -> Task:
         (round_,) = [
@@ -862,7 +1232,7 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     # with the first dose, so the round really asks for the booster that day.
     assert await fmd_coverage(december.id, [early, vet]) == []
     assert (december.due_date - case.first_dose).days == case.earliest_booster_days
-    assert (december.due_date - case.vet_dose).days == case.lead_days
+    assert (december.due_date - case.vet_dose).days == BOOSTER_COUNT_MIN_DAYS
     assert await fmd_schedule(early) == (case.booster_date, case.booster_date)
     # Given on the round's day, 18 days after the first dose, that dose is the
     # booster: the course is complete and the schedule moves to the repeat.
@@ -888,6 +1258,7 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     entered = json_int(
         (await make_kid(client, headers, "Q6-ENTERED", sex="M", born=case.late_entry_born))["id"]
     )
+    await et_course(entered, case.late_entry_born)
     await run_ensure(farm_id)
     december_rounds = [
         task
@@ -903,9 +1274,10 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     next_month = MONTH_NAMES[case.next_anchor.month - 1]
     january = await fmd_booster_round(farm_id, next_month, case.next_anchor.year)
     assert january is not None and january.due_date == case.next_anchor
-    # The 13 Nov and 24 Nov kids stay with December's open round.
-    assert await round_target_ids(january.id) == [late]
-    assert await fmd_coverage(january.id, [late]) == []
+    # The first-dose and vet-dated kids stay with December's open round; the
+    # vet-dated dose under 14 days before 1 December is January's (hfu-08).
+    assert await round_target_ids(january.id) == sorted([late, vet_recent])
+    assert await fmd_coverage(january.id, [late, vet_recent]) == []
     assert (january.due_date - case.late_due).days == case.late_days
     january_first = first_dose_round(await herd_rounds(farm_id, FIRST_DOSE), next_month)
     assert await round_target_ids(january_first.id) == sorted([after, entered])
@@ -916,10 +1288,10 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
 HEALTH_PAGE = REPO_ROOT / "frontend" / "src" / "app" / "(app)" / "health" / "page.tsx"
 # How Q6 names the seeded programmes whose next-due threshold is the booster
 # interval less the lead.
+# health-07 (register Q3): Goat Pox has no booster interval.
 PROGRAMME_LABELS = {
     "FMD": "FMD",
     "Enterotoxaemia (ET)": "ET",
-    "Goat Pox": "Goat Pox",
     "Haemorrhagic Septicaemia (HS)": "HS",
 }
 
@@ -943,7 +1315,7 @@ def test_q6_states_the_vet_next_due_confirmation_threshold() -> None:
     (gap,) = {thresholds[name] for name in above_floor}
     booster_days = course_window_case().booster_days
     assert gap == booster_days - COHORT_LEAD_DAYS > NEXT_DUE_SHORT_GAP_FLOOR_DAYS
-    for name in ("PPR", "CCPP", "Deworming", "ET + TT pre-kidding"):
+    for name in ("PPR", "Goat Pox", "CCPP", "Deworming", "ET + TT pre-kidding"):
         assert seeded[name] is None, name
         assert thresholds[name] == NEXT_DUE_SHORT_GAP_FLOOR_DAYS, name
     twin = re.search(
@@ -962,8 +1334,8 @@ def test_q6_states_the_vet_next_due_confirmation_threshold() -> None:
         f"fewer days after the dose than the programme's booster interval less "
         f"`COHORT_LEAD_DAYS` ({gap} days for {labels} as seeded",
         "`next_due_short_acknowledged`",
-        "A programme with no booster interval (PPR, CCPP, deworming and the pre-kidding "
-        f"ET + TT, as seeded) takes `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` "
+        "A programme with no booster interval (PPR, Goat Pox, CCPP, deworming and the "
+        f"pre-kidding ET + TT, as seeded) takes `NEXT_DUE_SHORT_GAP_FLOOR_DAYS` "
         f"({NEXT_DUE_SHORT_GAP_FLOOR_DAYS}), which is also the least the threshold ever is",
         "`NEXT_DUE_SHORT_GAP_FLOOR_DAYS` in `frontend/src/app/(app)/health/page.tsx`",
         "so it follows the booster lead the vet chooses below",
@@ -1055,9 +1427,13 @@ def test_q4_is_due_from_the_deployment_day_and_states_the_booster_rounds_example
         "gets her pre-kidding doses on "
         + " and ".join(str(day.day) for day in pre_kidding[:-1])
         + f" and {day_month(pre_kidding[-1])}",
-        f"the {day_month(Q4_ROUND)} {Q4_ROUND.year} ET booster round lists her",
+        # hfu-08: the pre-kidding doses count as ET, so they complete her
+        # course, and the round leaves out a doe in her quiet period.
+        f"the {day_month(Q4_ROUND)} {Q4_ROUND.year} ET booster round does not list her",
+        "Before hfu-08 that round listed her: "
         f"{NUMBER_WORDS[doses]} ET-containing doses in {(Q4_ROUND - Q4_ET_DOSE).days} days",
         f"the last {(Q4_KIDDING - Q4_ROUND).days} days before kidding",
+        f"her quiet period starts on {day_month(Q4_KIDDING - timedelta(days=13))}",
     ):
         assert phrase in current, f"Q4 Current behaviour lacks {phrase!r}"
 
@@ -1360,9 +1736,11 @@ def test_q16_states_the_bought_males_step_up_and_its_questions() -> None:
     assert fields["Deadline"].startswith("The next male batch's release")
     assert "the next female batch's release" in fields["Deadline"]
     assert fields["Who decides"].startswith("The farm vet, with a nutritionist")
-    assert fields["Answer"].startswith("Open")
+    # signoff-answers: decided on 18 December 2026.
+    assert fields["Answer"].startswith(f"{DECIDED}: ")
     cells = summary_cells(signoff_text(), "Q16")
-    assert cells[2:] == ["Vet, nutritionist", "Open"], cells
+    assert cells[2] == "Vet, nutritionist", cells
+    assert cells[3].startswith(f"{DECIDED}: "), cells
 
 
 async def test_stated_intake_values_equal_the_code() -> None:
@@ -1413,9 +1791,12 @@ async def test_stated_intake_values_equal_the_code() -> None:
     assert "Every automatic feed amount" not in fields["Current behaviour"]
 
 
-def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
-    """hfu-18 D2: domain.md says the open clinical and ration decisions are
-    all on this page; the three the code marks as awaiting sign-off now are."""
+def test_q11_to_q13_are_ration_decisions_on_the_summary_table() -> None:
+    """hfu-18 D2: domain.md sends the reader to this page for the clinical and
+    ration decisions; the three the code marks as awaiting sign-off are on it.
+    signoff-answers: all three were decided on 18 December 2026, and domain.md
+    says the decisions are settled (was: "The open clinical and ration
+    decisions ... are listed in")."""
     text = signoff_text()
     expected = {
         "Q11": ("No date: the daily ration", "Vet", "The farm vet"),
@@ -1426,11 +1807,12 @@ def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
     for decision, (first_affected, who, decides) in expected.items():
         cells = summary_cells(text, decision)
         assert len(cells) == 4, cells
-        assert cells[1:] == [first_affected, who, "Open"], cells
+        assert cells[1:3] == [first_affected, who], cells
+        assert cells[3].startswith(f"{DECIDED}: "), cells
         fields = decision_fields(decision)
         assert fields["Deadline"].startswith("None on the calendar"), fields["Deadline"]
         assert fields["Who decides"].startswith(decides), fields["Who decides"]
-        assert fields["Answer"].startswith("Open."), fields["Answer"]
+        assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert decision_fields("Q13")["Who decides"] == "A nutritionist, with the owner."
     # signoff-fu-01 (hfu-18 rider): the summary cells give each ration's
     # Ca:P as the decision's own prose rounds it.
@@ -1439,10 +1821,8 @@ def test_q11_to_q13_are_open_ration_decisions_on_the_summary_table() -> None:
         assert f"about {ratio}:1" in summary_cells(text, decision)[0], decision
         assert f"about {ratio}:1" in decision_fields(decision)["Current behaviour"], decision
     domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
-    assert (
-        "The open clinical and ration decisions, with the current defaults and their deadlines, "
-        "are listed in [Clinical sign-off](clinical-signoff.md)."
-    ) in domain
+    assert DOMAIN_DECISIONS_SENTENCE in domain
+    assert "The open clinical and ration decisions" not in domain
 
 
 def test_q1_states_the_schedule_pages_overdue_day_and_what_keeping_the_window_means() -> None:
@@ -1470,6 +1850,26 @@ def test_q1_states_the_schedule_pages_overdue_day_and_what_keeping_the_window_me
         assert phrase in current, f"Q1 lacks {phrase!r}"
         assert f"OVERDUE from {day_month(due)} {due.year}" not in current
     assert "OVERDUE from 3 November 2026" in current
+    # hfu-08: the reach rule's worked dates, from the code's own threshold
+    # (the next whole-herd round less PRECREDIT_REACH_TOLERANCE_DAYS).
+    et_reach = reach_threshold(ET, date(2026, 5, 1), repeats[ET])
+    assert et_reach == date(2027, 5, 1) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    fmd_reach = reach_threshold("FMD", date(2027, 3, 1), repeats["FMD"])
+    assert fmd_reach is not None and repeats["FMD"] is not None
+    ppr_reach = reach_threshold("PPR", date(2027, 12, 15), repeats["PPR"])
+    assert ppr_reach is not None and repeats["PPR"] is not None
+    for phrase in (
+        "its repeat date, 2 November 2026, falls short of "
+        f"{day_month(et_reach)} {et_reach.year} (the 1 May 2027 round less "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days)",
+        f"its repeat date, 29 June 2027, falls short of {day_month(fmd_reach)} "
+        f"{fmd_reach.year} (1 September less {PRECREDIT_REACH_TOLERANCE_DAYS} days); a dose "
+        f"from {day_month(earliest_reaching_dose_day(fmd_reach, repeats['FMD']))} 2027 is",
+        "a round declared on 15 December 2027 credits adult doses from "
+        f"{day_month(earliest_reaching_dose_day(ppr_reach, repeats['PPR']))} 2025 (their "
+        f"36-month repeat date reaches {day_month(ppr_reach)} {ppr_reach.year}",
+    ):
+        assert phrase in current, f"Q1 lacks {phrase!r}"
     keep = fields["Options"]
     # signoff-fu-01 (hfu-18 rider): "on its date" is the booster round's
     # date less its lead, which Q6 states.
@@ -1509,7 +1909,9 @@ def test_riders_q5_q9_q10_state_what_the_code_does() -> None:
         "Haemorrhagic Septicaemia (HS)"
     ]
     assert "maternal antibody" not in hs_note.lower()
-    assert "maternal antibody interference makes earlier priming unreliable" in seed
+    # health-07: HS's age is the register's 4 months (Q5), and the seed's
+    # comment says why; Q5 keeps the earlier comment's reason as history.
+    assert "Conditional (register Q5)" in seed
     q5 = decision_fields("Q5")["Current behaviour"]
     assert "the comment on the seeded HS template" in q5, q5
     assert "the seed's note" not in q5
@@ -1560,12 +1962,13 @@ def test_the_go_live_checklist_is_linked_from_q2_and_the_docs_index() -> None:
 def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> None:
     """hfu-18 R7. domain.md's 'HS (first dose 6 months)' read as if no kid
     under 6 months got HS, while the May ET + HS round lists kids from ET's
-    4 months (the checked gates table)."""
+    4 months (the checked gates table). health-07: HS's first dose is the
+    register's 4 months (Q5), and the round is gated by it."""
     gate = {row[1]: row[3] for row in checked_rows("gates")}["et_hs_premonsoon_round"]
     hs_age = {name: age for name, age, _weeks, _repeat, _note in VACCINE_TEMPLATES}[
         "Haemorrhagic Septicaemia (HS)"
     ]
-    assert hs_age is not None and float(gate) < hs_age
+    assert hs_age is not None and float(gate) == hs_age
     domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
     assert (
         f"HS (first dose {hs_age:g} months) (the May ET + HS round lists kids from {gate} months; "
@@ -1709,6 +2112,8 @@ def test_q7_says_an_open_round_and_the_catch_up_both_ask_and_what_closed_means()
 Q17_FIRST_ROUND = date(2026, 12, 15)
 # The research reviewed for this app gives adult PPR every 3 years.
 Q17_THREE_YEARS = 36
+# The months _ensure_ppr_round holds itself between two PPR rounds.
+Q17_ROUND_MONTHS = 12
 
 
 async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
@@ -1718,16 +2123,18 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     clinical decisions and calls the annual PPR round an app default to
     confirm before deployment, but no decision asked about it. The sweep
     puts each PPR round 12 months after the last one's due date, a figure
-    _ensure_ppr_round holds itself: the template's repeat_months (12 too)
-    sets the schedule page's next date and Q1's credit window, not the
-    round. Measured here on the sweep: no second round the day before the
-    anniversary, one on it, and still one when the template alone says 36
-    months (a template-only migration would leave the round annual)."""
+    _ensure_ppr_round holds itself: the template's repeat_months sets the
+    schedule page's next date and Q1's credit window, not the round.
+    health-07 set the template to the register's 36 months (Q17), and the
+    round is still annual: measured here on the sweep, no second round the
+    day before the anniversary, one on it (herd-vaccines-01-cadence replaces
+    the anniversary round with the 15 December round)."""
     seeded = {name: (weeks, repeat) for name, _age, weeks, repeat, _note in VACCINE_TEMPLATES}
     weeks, repeat = seeded["PPR"]
     assert weeks is None and repeat is not None
-    months = int(repeat)
-    window = int(float(repeat) * PRECREDIT_REPEAT_FRACTION)
+    template_months = int(repeat)
+    assert template_months == Q17_THREE_YEARS
+    months = Q17_ROUND_MONTHS
 
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1743,12 +2150,6 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     freeze_business_date(monkeypatch, anniversary - timedelta(days=1))
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND]
-    async with get_sessionmaker()() as db:
-        template = (
-            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == "PPR"))
-        ).scalar_one()
-        template.repeat_months = Q17_THREE_YEARS
-        await db.commit()
     freeze_business_date(monkeypatch, anniversary)
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND, anniversary]
@@ -1761,20 +2162,25 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     assert cells[0].endswith(
         f"PPR repeat interval: every {months} months, from the farm's last PPR round"
     ), cells
-    assert cells[1:] == [
+    assert cells[1:3] == [
         "The farm's next annual PPR round; the day the release is deployed on a farm with no "
         "PPR round yet",
         "Vet, with the DVO",
-        "Open",
     ], cells
+    # signoff-answers: decided on 18 December 2026.
+    assert cells[3].startswith(f"{DECIDED}: "), cells
     fields = decision_fields("Q17")
     current = fields["Current behaviour"]
     for phrase in (
-        f"The PPR template's `repeat_months` is {months} (`VACCINE_TEMPLATES` in "
+        f"The PPR template's `repeat_months` is {template_months} (`VACCINE_TEMPLATES` in "
         "`backend/app/seed.py`",
-        f"the schedule page's next PPR date, {months} months after the last dose "
+        f"the schedule page's next PPR date, {template_months} months after the last dose "
         "(`vaccination_schedule_for_animal` in `backend/app/services/health.py`)",
-        f"Q1's credit window, {window} months",
+        # hfu-08: Q1's reach rule (the coming 15 December less 28 days).
+        f"through Q1's reach rule (hfu-08), how far back a round credits an adult dose: while "
+        f"its {template_months}-month repeat date reaches the coming 15 December less "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days, about the last two years and "
+        f"{PRECREDIT_REACH_TOLERANCE_DAYS} days",
         "The annual PPR round does not read the template: `_ensure_ppr_round` in "
         f"`backend/app/services/cadence.py` puts each round on the board {months} months after "
         f"the due date of the farm's last PPR round, a {months} written in the code",
@@ -1784,7 +2190,8 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         assert phrase in current, f"Q17 Current behaviour lacks {phrase!r}"
     # The round's age gate and its leaving kids to the kids' rounds, as the
     # checked gates table (compared with round_cohort_for_task) states them.
-    _round, _key, _programmes, gate, leaves_to_course = {
+    # health-08-worm-checks added the Pens column.
+    _round, _key, _programmes, gate, _pens, leaves_to_course = {
         row[1]: row for row in checked_rows("gates")
     }[_PPR_TITLE_KEY]
     assert leaves_to_course == "yes"
@@ -1799,8 +2206,8 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         f"a template data migration (`repeat_months` {Q17_THREE_YEARS}) and "
         f"`_ensure_ppr_round` reading the template, which holds its own {months} months today",
         f"a {Q17_THREE_YEARS}-month repeat would credit a dose up to "
-        f"{int(Q17_THREE_YEARS * PRECREDIT_REPEAT_FRACTION)} months back, and a gap could "
-        f"reach {int(Q17_THREE_YEARS * (1 + PRECREDIT_REPEAT_FRACTION))} months",
+        f"{int(Q17_THREE_YEARS * HALF_INTERVAL_BEFORE_HFU_08)} months back, and a gap could "
+        f"reach {int(Q17_THREE_YEARS * (1 + HALF_INTERVAL_BEFORE_HFU_08))} months",
         f"Herd rounds are kept for {retention} days (`retention_cadence_round_days`)",
         "Follow the state's PPR camps and record their doses, with Q1's credit",
     ):
@@ -1812,7 +2219,7 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     assert fields["Who decides"].startswith("The farm vet, with the district veterinary officer"), (
         fields["Who decides"]
     )
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
     assert "hfu-08" in fields["Answer"] and "health-07" in fields["Answer"]
     # The intro's PPR note points to the decision.
     intro = squash(text.split("\n## ", 1)[0])
@@ -1870,7 +2277,9 @@ def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
     text = signoff_text()
     cells = summary_cells(text, "Q18")
     assert cells[0].endswith(Q18_SUMMARY), cells
-    assert cells[1:] == ["Day 4 of the next purchase batch", "Vet", "Open"], cells
+    assert cells[1:3] == ["Day 4 of the next purchase batch", "Vet"], cells
+    # signoff-answers: decided on 18 December 2026.
+    assert cells[3].startswith(f"{DECIDED}: "), cells
     fields = decision_fields("Q18")
     current = fields["Current behaviour"]
     days = {key: offset for key, (offset, _p) in Q18_SINGLE_PROGRAMME_DUTIES.items()}
@@ -1907,7 +2316,7 @@ def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
         assert phrase in options, f"Q18 Options lack {phrase!r}"
     assert fields["Deadline"].startswith("Day 4 of the next purchase batch"), fields["Deadline"]
     assert fields["Who decides"] == "The farm vet.", fields["Who decides"]
-    assert fields["Answer"].startswith("Open."), fields["Answer"]
+    assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
 
 
 async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_day4_duty(
@@ -1950,7 +2359,10 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
                 "scope": "animal",
                 "animal_id": animal_id,
                 "type": "DEWORMING",
-                "product_name": "Albendazole",
+                # medicine-register (H07-VALUES, Q14): albendazole for a
+                # female in quarantine is cautioned; the farm's white drench
+                # is fenbendazole. The subject here is the purchase-day rule.
+                "product_name": "Fenbendazole",
                 "date": on.isoformat(),
                 **extra,
             },
@@ -2016,7 +2428,8 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
     the day-40 duty would have given the second dose after 35 days."""
     seeded = {name: weeks for name, _age, weeks, _repeat, _note in VACCINE_TEMPLATES}
     fmd_weeks, pox_weeks = seeded["FMD"], seeded["Goat Pox"]
-    assert fmd_weeks is not None and pox_weeks is not None
+    # health-07 (register Q3): Goat Pox has no booster; one dose is the course.
+    assert fmd_weeks is not None and pox_weeks is None
     batch = PurchaseBatch(id=1, farm_id=1, date=Q18_ARRIVAL)
     due = {spec["title_key"]: spec["due_date"] for spec in quarantine_schedule(batch)}
     calendar = {
@@ -2049,9 +2462,9 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
     earliest = release_day - dose_day
     latest = earliest + longest_wait
     assert (earliest, round(latest, -1)) == (40, 70)
-    # Goat Pox: the November round on day 5, the day-30 duty.
+    # Goat Pox: the November round on day 5 is the whole course; the day-30
+    # duty leaves the animal out.
     assert 11 in calendar["goat_pox_round"]
-    assert _booster_interval(float(pox_weeks)) == _booster_interval(float(fmd_weeks))
 
     current = decision_fields("Q18")["Current behaviour"]
     for phrase in (
@@ -2071,7 +2484,479 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
         f"So a round dose on day {dose_day} is boosted about {earliest} to {round(latest, -1)} "
         f"days later, where the day-{fmd_day} duty would have given the second dose "
         f"{fmd_day - dose_day} days after it",
-        f"Goat Pox works the same way with the November Goat Pox round and the day-{pox_day} "
-        f"duty, which would have given it {pox_day - dose_day} days after a day-{dose_day} dose",
+        f"Goat Pox has no booster since health-07 (Q3): a November Goat Pox round dose on day "
+        f"{dose_day} is the animal's whole course, and the day-{pox_day} duty, which would have "
+        f"given it {pox_day - dose_day} days after that dose, leaves it out",
     ):
         assert phrase in current, f"Q18 Current behaviour lacks {phrase!r}"
+
+
+# ---------------------------------------------------------------------------
+# signoff-answers: the decisions of 18 December 2026
+# ---------------------------------------------------------------------------
+# On 17 December 2026 the owner ruled that clinical and husbandry questions
+# are decided by research for this farm, not left to a vet. The register of
+# 18 December 2026 (six topic researchers, two skeptics each, a gap-fill and
+# a final integration) is kept in the repo. Every decision on the page
+# records its answer from it; the register's other rows are recorded under
+# their own heading. The farm had no goats when the decisions were made, so
+# no page keeps an interim step worked by hand until a cluster ships, and the
+# register's owner actions are the owner's setup and recurring ones.
+REGISTER = DOCS / "clinical-decisions-2026-12.md"
+REGISTER_TITLE = "Clinical decisions (December 2026)"
+REGISTER_LINK = f"[{REGISTER_TITLE}](clinical-decisions-2026-12.md)"
+FIELD_WORKFLOWS = DOCS / "field-workflows.md"
+FURTHER_HEADING = "## Further decisions of 18 December 2026"
+OWNER_ACTIONS_HEADING = "## Owner actions (setup and recurring)"
+# The register's own sections, in order.
+REGISTER_SECTIONS = (
+    "## Summary",
+    "## Decisions",
+    "## Farm health calendar",
+    "## Quarantine protocol (v2, new batches)",
+    "## Kid programme",
+    "## Pregnancy programme",
+    "## Cross-topic conflicts and how they were resolved",
+    OWNER_ACTIONS_HEADING,
+    "## Build plan",
+)
+# The register outside its owner actions (from the start of the page to the
+# "## Owner actions" heading, then from "## Build plan" to the end) is the
+# research run's copy of 18 December 2026, byte for byte: its sha256.
+REGISTER_OUTSIDE_OWNER_ACTIONS_SHA256 = (
+    "9c9cc3e1cd944d7a44c1b06a4f26fa6c142d6366159471fc4c32718bdd123221"
+)
+# The owner's update of 18 December 2026: the farm has no goats yet, so the
+# register's owner actions are these setup and recurring ones, in order, with
+# no one-off 2026 or 2027 date. Each is (its bold lead, what its action says).
+NO_GOATS_SENTENCE = (
+    "The farm had no goats when these decisions were made (December 2026), so the interim "
+    "steps for a farm already holding goats were dropped"
+)
+OWNER_ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Each January and June",
+        (
+            "District Veterinary Officer",
+            "PPR, goat pox, deworming and NADCP FMD camp dates and whether goats are included",
+            "the HS and anthrax village lists",
+            "any Bharat Pashudhan dose records",
+        ),
+    ),
+    (
+        "Before the first day-30 quarantine visit",
+        (
+            "RBPT and iELISA, pooled McMaster and sedimentation counts, and capA/capB and "
+            "Mycoplasma PCR (ADDL Nizamabad, VBRI Hyderabad, PVNR TVU), with turnaround and cost",
+        ),
+    ),
+    (
+        "Each joining",
+        ("two transabdominal scan visits at joining start + 69 and + 90 days", "kid counts"),
+    ),
+    (
+        "Before the first monsoon with goats",
+        ("FAMACHA cards and training for one worker given the VET preset",),
+    ),
+    (
+        "At the August worm check of the first year with goats",
+        ("drench test (FECRT), then every 2-3 years",),
+    ),
+    (
+        "With the first batches",
+        (
+            "Feed-lab Ca and P of the five recipes, Napier dry matter and aflatoxin",
+            "each mineral-mix label",
+            "a test of each water source (Mg, hardness, TDS, fluoride)",
+        ),
+    ),
+    (
+        "For each product bought",
+        (
+            "its leaflet (pregnancy wording, withdrawal, opened-vial life; the stricter label "
+            "wins)",
+            "stock ET + TT before January, May and September and goat FMD vaccine before March "
+            "and September",
+        ),
+    ),
+    (
+        "Each year",
+        (
+            "Confirm the local Bakrid date",
+            "check CDSCO for a licensed CCPP vaccine",
+            "choose the toltrazuril-manure plots",
+            "have a Telugu speaker review new strings",
+        ),
+    ),
+)
+# Round 1's interim owner actions (a field-guide section of steps worked by
+# hand until each cluster ships), removed on 18 December 2026: no page keeps
+# them, links them or repeats their one-off steps. The phrases are the ones
+# round 1 and its verifiers pinned or found loose.
+DROPPED_INTERIM_HEADING = "Interim owner actions"
+DROPPED_INTERIM_ANCHOR = "#interim-owner-actions"
+DROPPED_INTERIM_PHRASES = (
+    # The December 2026 goat pox and PPR list, the annual PPR round.
+    "no dose of that vaccine since 17 November 2024",
+    "with a PPR dose since 17 November 2024",
+    # The A does' day-100 ET + TT and the B priming.
+    "EKD-56 to EKD-50",
+    "never later than gestation day 114",
+    "latest ET dose is before 2 May 2026",
+    "ET + TT priming at the B joining",
+    # The 1 January 2027 CCPP skip and the deworming round worked as a check.
+    "no CCPP round, and the deworming round",
+    "Checked — no drench needed (test-and-treat)",
+    # The 1 February 2027 worm check by hand.
+    "the pre-kidding worm check by hand",
+    "whose count is over its limit",
+    "200 eggs per gram",
+    "400 for MALE_KIDS and FEMALE_KIDS",
+    # The kids of an unprotected dam.
+    "at 7 days old and again 28 days later (day 35)",
+    "If a kids' ET round later lists it, exclude it",
+    # The 1 March 2027 FMD exclusion list.
+    "the FMD exclusion list",
+    "served on or after 19 January 2027",
+    "15 March or 1 April 2027 session",
+    "expected kidding date is on or before 15 March 2027",
+    "kidded on or after 15 February 2027",
+    "given ET or ET + TT since 22 February 2027",
+    "to be sold by 30 April 2027",
+    # The 1 May 2027 contingency round.
+    "the May round gives ET only",
+    "Give the rest ET + TT",
+    # The interim medicine rules and the 2027 Qurbani lot by hand.
+    "Until medicine-register ships",
+    "Never give a goat",
+    "until 18 March 2027",
+    "no closantel from 22 March 2027",
+    "no vaccine from 19 April 2027",
+    "catch-up doses from 24 May 2027",
+    # Quarantine protocol v2 by hand.
+    "protocol v2 by hand",
+    # Standing tasks with one-off dates.
+    "about 26 March 2027 and 16 April 2027",
+    "Before 1 June 2027",
+)
+# Four of the register's first-affected dates name a step by hand; the page's
+# summary of the further decisions gives each date without it.
+DROPPED_FIRST_AFFECTED: dict[str, str] = {
+    "H06-PARTIAL": "; A pre-kidding doses Jan-Feb 2027 by hand",
+    "H08-QUARANTINE": "by hand until built, ",
+    "CAL-FMD": " (manual exclusion list if needed)",
+    "CAL-GOAT-POX": "Dec 2026 owner list; ",
+}
+# The page's decisions by register id: the known gap is KNOWN-GAP there.
+REGISTER_IDS: dict[str, str] = {
+    **{f"Q{number}": f"Q{number}" for number in range(1, 19)},
+    "Known gap": "KNOWN-GAP",
+}
+# The register's rows this page never asked, each under FURTHER_HEADING.
+FURTHER_DECISIONS = (
+    "LITTER-CHECKS",
+    "H06-PARTIAL",
+    "H07-TIERS",
+    "H07-VALUES",
+    "H08-QUARANTINE",
+    "H08-GAP",
+    "CAL-FMD",
+    "CAL-ET-HS",
+    "CAL-GOAT-POX",
+    "CAL-CCPP",
+    "CAL-DEWORMING",
+    "CAL-FAMACHA",
+    "CAL-ECTOPARASITE",
+    "CAL-BAKRID",
+)
+# domain.md's sentence on where the decisions are (was: "The open clinical and
+# ration decisions, with the current defaults and their deadlines, are listed
+# in [Clinical sign-off](clinical-signoff.md).").
+DOMAIN_DECISIONS_SENTENCE = (
+    "The clinical and ration decisions behind them were settled on 18 December 2026 by "
+    f"research for this farm ({REGISTER_LINK}), and [Clinical sign-off](clinical-signoff.md) "
+    "lists each one with the default the code still applies, its answer and the clusters that "
+    "build it. Until a cluster ships, the rules below describe the code as it is."
+)
+
+
+@dataclass(frozen=True)
+class RegisterRow:
+    """One decision as docs/clinical-decisions-2026-12.md states it."""
+
+    decision: str  # the decision paragraph, squashed
+    confidence: str
+    first_affected: str
+    sources: tuple[str, ...]  # the key sources' URLs
+    build: tuple[str, ...]  # the clusters that build it
+
+
+def register_rows() -> dict[str, RegisterRow]:
+    """Every ``### <id>`` row under the register's "## Decisions"."""
+    assert REGISTER.is_file(), f"{REGISTER.relative_to(REPO_ROOT)} is missing"
+    text = REGISTER.read_text(encoding="utf-8")
+    decisions = text.split("\n## Decisions\n", 1)[1].split("\n## ", 1)[0]
+    rows: dict[str, RegisterRow] = {}
+    for chunk in re.split(r"^### ", decisions, flags=re.M)[1:]:
+        heading, body = chunk.split("\n", 1)
+        paragraphs = [part.strip() for part in body.split("\n\n") if part.strip()]
+        confidence = re.search(r"^- Confidence: (.+)$", paragraphs[0], re.M)
+        first_affected = re.search(r"^- First affected: (.+)$", paragraphs[0], re.M)
+        assert confidence is not None and first_affected is not None, heading
+        sources, build = body.split("Key sources:", 1)[1].split("Build:", 1)
+        rows[heading.strip()] = RegisterRow(
+            decision=squash(paragraphs[1]),
+            confidence=confidence.group(1).strip(),
+            first_affected=first_affected.group(1).strip(),
+            sources=tuple(re.findall(r"https?://\S+", sources)),
+            build=tuple(re.findall(r"^- (\S+)\s*$", build, re.M)),
+        )
+    return rows
+
+
+def heading_slug(heading: str) -> str:
+    """GitHub's heading anchor: lower case, punctuation other than '-' and
+    '_' dropped, spaces turned into hyphens."""
+    return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+def assert_records_the_register(answer: str, register_id: str, row: RegisterRow) -> None:
+    """``answer`` (squashed) records the register's row: decided, the decision
+    as the register words it (no paraphrase can drift from its values), the
+    key sources' URLs, every building cluster, the confidence, and a link to
+    the row's section of the register."""
+    assert answer.startswith(f"{DECIDED}: "), (register_id, answer[:120])
+    assert row.decision in answer, f"{register_id}: the answer does not quote the register"
+    for url in row.sources:
+        assert f"<{url}>" in answer, f"{register_id}: no source {url}"
+    for cluster in row.build:
+        assert re.search(rf"(?<![\w-]){re.escape(cluster)}(?![\w-])", answer), (
+            f"{register_id}: does not name {cluster}"
+        )
+    assert f"Confidence: {row.confidence}." in answer, register_id
+    link = f"](clinical-decisions-2026-12.md#{heading_slug(register_id)})"
+    assert link in answer, f"{register_id}: no link to its register section"
+
+
+def further_sections() -> dict[str, str]:
+    """The ``### <id>. <title>`` sections under FURTHER_HEADING, keyed by id."""
+    text = signoff_text()
+    assert f"\n{FURTHER_HEADING}\n" in text, f"no {FURTHER_HEADING!r}"
+    further = text.split(f"\n{FURTHER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    sections: dict[str, str] = {}
+    for chunk in re.split(r"^### ", further, flags=re.M)[1:]:
+        sections[chunk.split("\n", 1)[0].split(".", 1)[0].strip()] = chunk
+    return sections
+
+
+def test_the_register_is_kept_in_the_repo_and_linked() -> None:
+    """The register is in the repo, whole: every decision the page records,
+    the calendar, the three programmes, the owner actions and the build
+    plan. The docs index lists it and the top of the page links it."""
+    rows = register_rows()
+    text = REGISTER.read_text(encoding="utf-8")
+    assert text.startswith(f"# {REGISTER_TITLE}\n\n[Documentation index](README.md)"), text[:120]
+    assert tuple(re.findall(r"^## .+$", text, re.M)) == REGISTER_SECTIONS
+    expected = set(REGISTER_IDS.values()) | set(FURTHER_DECISIONS)
+    assert set(rows) == expected, set(rows) ^ expected
+    for register_id, row in rows.items():
+        assert row.decision and row.sources and row.build, register_id
+    index = (DOCS / "README.md").read_text(encoding="utf-8")
+    assert re.search(rf"^\| {re.escape(REGISTER_LINK)} \| .+ \|$", index, re.M), index
+    title, top, _rest = signoff_text().split("\n\n", 2)
+    assert title == "# Clinical sign-off"
+    assert REGISTER_LINK in top, top
+
+
+def test_every_decision_records_the_registers_answer() -> None:
+    """Q1-Q18 and the known gap were open. Each Answer now records the
+    register's decision with its key sources, the clusters that build it,
+    the confidence and the register section, and the summary row says it is
+    decided. No URL on the page is anything but a register source."""
+    rows = register_rows()
+    text = signoff_text()
+    for decision in DECISIONS:
+        register_id = REGISTER_IDS[decision]
+        answer = decision_fields(decision)["Answer"]
+        assert_records_the_register(answer, register_id, rows[register_id])
+        assert summary_cells(text, decision)[3].startswith(f"{DECIDED}: "), decision
+    assert re.search(r"\*\*Answer\.\*\*\s+Open\b", text) is None
+    sources = {url for row in rows.values() for url in row.sources}
+    stray = set(re.findall(r"https?://[^\s>)]+", text)) - sources
+    assert stray == set(), stray
+
+
+def test_the_further_decisions_record_the_registers_answers() -> None:
+    """The register's rows the page never asked (the litter checks the
+    health-03 hand-off left to the vet, health-06's partial dose, health-07's
+    tiers and counting values, health-08's quarantine and drench gap, the
+    calendar) each get a section with what the code does today and the
+    answer, recorded as for Q1-Q18, and a summary row with the register's
+    first affected date. Round 2: where the register's date names a step by
+    hand (DROPPED_FIRST_AFFECTED), the row gives the date without it."""
+    rows = register_rows()
+    text = signoff_text()
+    sections = further_sections()
+    assert tuple(sections) == FURTHER_DECISIONS, tuple(sections)
+    assert set(DROPPED_FIRST_AFFECTED) <= set(FURTHER_DECISIONS)
+    further = text.split(f"\n{FURTHER_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    for register_id, section in sections.items():
+        heading = section.split("\n", 1)[0]
+        assert re.search(r"^\*\*Current behaviour\.\*\* \S", section, re.M), register_id
+        assert section.count("**Answer.**") == 1, register_id
+        answer = squash(section.split("**Answer.**", 1)[1])
+        assert_records_the_register(answer, register_id, rows[register_id])
+        (row,) = [line for line in further.splitlines() if line.startswith(f"| [{register_id}](")]
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        assert len(cells) == 3, cells
+        assert cells[0] == f"[{register_id}](#{heading_slug(heading)})", cells
+        first_affected = rows[register_id].first_affected.split(" Doc:", 1)[0].rstrip(".")
+        dropped = DROPPED_FIRST_AFFECTED.get(register_id, "")
+        assert first_affected.count(dropped) == 1 if dropped else True, (register_id, dropped)
+        assert cells[1] == first_affected.replace(dropped, "", 1), cells
+        for step in ("by hand", "manual", "owner list", "interim"):
+            assert step not in cells[1], cells
+        assert cells[2].startswith(f"{DECIDED}: "), cells
+
+
+def test_the_intro_says_the_decisions_are_made_and_the_tables_hold_the_code() -> None:
+    """The page no longer says the decisions are open. It says who decided
+    them and how, that the checked tables keep the code's values until each
+    build ships, and how a cluster marks its part built. Round 2: it sends
+    the owner to no interim steps, since the farm had no goats when the
+    decisions were made."""
+    text = signoff_text()
+    intro = squash(text.split("\n## ", 1)[0])
+    assert "The decisions below are still open" not in intro
+    assert "Write the answer and the date on its **Answer** line" not in intro
+    for phrase in (
+        "On 17 December 2026 the owner ruled that these questions are decided by research for "
+        "this farm rather than left to a vet, and every question on this page was decided on "
+        f"18 December 2026: the register, with its evidence, is {REGISTER_LINK}.",
+        "whom it was first put to (**Who decides**)",
+        "Until those clusters ship, the code still does what **Current behaviour** says, and the "
+        "checked tables below keep the code's values, not the decided ones.",
+        'adds "built by" and its name (for example "built by health-07") to the Answer lines it '
+        "completes",
+    ):
+        assert phrase in intro, phrase
+    assert DROPPED_INTERIM_ANCHOR not in intro, intro
+    assert "by hand" not in intro, intro
+
+
+def test_the_domain_model_says_the_decisions_are_settled() -> None:
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    head = squash((DOCS / "domain.md").read_text(encoding="utf-8").split("\n## ", 1)[0])
+    assert DOMAIN_DECISIONS_SENTENCE in head
+    assert "The open clinical and ration decisions" not in domain
+
+
+def test_the_q6_and_q13_summaries_keep_their_qualifiers() -> None:
+    """The summary cells name who each age or intake is for: the day-7 ET of
+    an unprotected dam's kids and the 7-month second PPR and Goat Pox (Q6),
+    and the mature does of the 2.5% intake (Q13). The domain model's
+    young-stock course says the same of Q6."""
+    text = signoff_text()
+    q6 = summary_cells(text, "Q6")[3]
+    assert "(day 7 for kids of an unprotected dam)" in q6, q6
+    assert "second PPR and Goat Pox at 7 months after a first dose under 6 months" in q6, q6
+    q13 = summary_cells(text, "Q13")[3]
+    assert "below day 100 for mature does (maidens 3.0%)" in q13, q13
+    domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
+    assert "(for a kid of an unprotected dam, at 7 days old and 28 days later instead)" in domain
+    assert "plus a second PPR and Goat Pox dose at 7 months when the first came under 6 months" in (
+        domain
+    )
+
+
+def build_plan_clusters() -> tuple[str, ...]:
+    """The clusters of the register's build plan, in order."""
+    text = REGISTER.read_text(encoding="utf-8")
+    plan = text.split("\n## Build plan\n", 1)[1]
+    return tuple(re.findall(r"^### (\S+) — ", plan, re.M))
+
+
+def test_no_page_keeps_an_interim_step_for_a_farm_already_holding_goats() -> None:
+    """The owner, 18 December 2026: the farm has no goats yet and the app is
+    being built new, so no page tells anyone to work a decided rule by hand
+    until its cluster ships. Round 1's interim owner actions (one-off steps
+    for December 2026 and early 2027, the March FMD exclusion list, the May
+    contingency round, the February worm check and quarantine protocol v2 by
+    hand, the interim medicine rules) were removed from the field guide, not
+    corrected: no page keeps, links or repeats them. The decisions they stood
+    in for stay on the Answer lines and in the register, each with the
+    clusters that build it."""
+    clusters = build_plan_clusters()
+    assert {"signoff-answers", "quarantine-v2", "medicine-register", "hfu-08"} <= set(clusters)
+    pages = sorted(path for path in DOCS.glob("*.md") if path != REGISTER)
+    names = {"field-workflows.md", "clinical-signoff.md", "domain.md", "deployment.md"}
+    assert names | {"README.md"} <= {page.name for page in pages}
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        flat = squash(text)
+        assert DROPPED_INTERIM_ANCHOR not in text, page.name
+        assert DROPPED_INTERIM_HEADING.casefold() not in flat.casefold(), page.name
+        for phrase in (*DROPPED_INTERIM_PHRASES, "Owner actions until it is built", "if not built"):
+            assert phrase not in flat, (page.name, phrase)
+        for cluster in clusters:
+            for step in (
+                f"until {cluster} ships",
+                f"until {cluster} is live",
+                f"if {cluster} is not live",
+                f"{cluster} is still not live",
+            ):
+                assert step not in flat, (page.name, step)
+    # No section or bold lead of the field guide is a one-off dated step.
+    guide = FIELD_WORKFLOWS.read_text(encoding="utf-8")
+    dated = re.findall(r"^(?:#{1,6} [^\n]*|\s*- \*\*[^*\n]*)\b202[67]\b", guide, re.M)
+    assert dated == [], dated
+
+
+def owner_actions() -> tuple[str, list[tuple[str, str]]]:
+    """The register's owner actions: the paragraph before the list, and each
+    bullet's bold lead and action."""
+    text = REGISTER.read_text(encoding="utf-8")
+    assert f"\n{OWNER_ACTIONS_HEADING}\n" in text, OWNER_ACTIONS_HEADING
+    section = text.split(f"\n{OWNER_ACTIONS_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+    blocks = [block.strip() for block in section.split("\n\n") if block.strip()]
+    assert len(blocks) == 2, blocks
+    intro, bullets = blocks
+    actions: list[tuple[str, str]] = []
+    for line in bullets.splitlines():
+        match = re.fullmatch(r"- \*\*(.+?)\*\* — (.+)", line)
+        assert match is not None, line
+        actions.append((match.group(1), match.group(2)))
+    return intro, actions
+
+
+def test_the_registers_owner_actions_are_the_setup_and_recurring_ones() -> None:
+    """The register's owner actions are what research cannot settle and the
+    app cannot do, for a farm starting with no goats: the owner's eight
+    setup and recurring actions of 18 December 2026, in order, with no
+    one-off date and no step for the time before a cluster ships. One
+    sentence before them says the interim steps were dropped, and why."""
+    intro, actions = owner_actions()
+    assert intro.startswith(NO_GOATS_SENTENCE), intro
+    assert intro.endswith(".") and ". " not in intro, intro
+    assert [lead for lead, _action in actions] == [lead for lead, _phrases in OWNER_ACTIONS]
+    for (lead, action), (_lead, phrases) in zip(actions, OWNER_ACTIONS, strict=True):
+        for phrase in phrases:
+            assert phrase in action, (lead, phrase)
+        line = f"{lead} {action}"
+        for step in ("interim", "until", "ships", "by hand", "if not built"):
+            assert step not in line, (lead, step)
+        assert re.search(r"\b20\d\d\b", line) is None, line
+
+
+def test_the_register_outside_its_owner_actions_is_the_research_runs_copy() -> None:
+    """The register is a dated record. Outside its owner actions it is the
+    research run's copy of 18 December 2026, byte for byte, the notes on
+    interim steps included: the owner actions' first sentence says those
+    steps were dropped. A decision that changes later goes into a new
+    register, not into this one."""
+    text = REGISTER.read_text(encoding="utf-8")
+    head, rest = text.split("\n## Owner actions", 1)
+    tail = rest.split("\n## Build plan", 1)[1]
+    outside = f"{head}\n## Build plan{tail}"
+    digest = hashlib.sha256(outside.encode("utf-8")).hexdigest()
+    assert digest == REGISTER_OUTSIDE_OWNER_ACTIONS_SHA256, digest

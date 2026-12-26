@@ -15,10 +15,13 @@ cannot rewrite its comparison baseline.
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute
 
 from app.main import create_app
 
@@ -247,12 +250,104 @@ def test_conftest_auto_key_hook_matches_the_spec_required_header_set() -> None:
             "/api/feeding/records-void",
             normalized,
         )
-        return re.sub(
+        normalized = re.sub(
             r"^/api/health/events/\{event_id\}/void$",
             "/api/health/events-void",
+            normalized,
+        )
+        return re.sub(
+            r"^/api/health/fitness-marks/\{mark_id\}/void$",
+            "/api/health/fitness-marks-void",
             normalized,
         )
 
     spec_required = _spec_routes_requiring_idempotency_key(_committed_schema())
     normalized = {conftest_style(path) for path in spec_required}
     assert normalized == set(IDEMPOTENCY_REQUIRED_PATHS)
+
+
+def test_the_frontend_registry_keys_only_routes_that_take_a_key() -> None:
+    """The reverse of the tripwire (herd-round-deferrals-and-spacing,
+    verification round 5): every route isIdempotencyProtectedMutation sends
+    an Idempotency-Key to is a published POST that declares the header. The
+    server ignores a header a route does not declare, so a registry entry for
+    such a route would make the client treat a retry as replayed while the
+    server judged it again (and a matcher that names no route is dead)."""
+    if not IDEMPOTENT_REQUEST_TS.exists():  # backend-only checkout
+        pytest.skip("frontend/src/lib/idempotent-request.ts not present")
+    source = IDEMPOTENT_REQUEST_TS.read_text()
+    start = source.index("export function isIdempotencyProtectedMutation")
+    body = source[start : source.index("\n}\n", start)]
+    exact = set(re.findall(r'path === "(/api/[^"]+)"', body))
+    patterns = [
+        re.compile(literal.replace("\\/", "/")) for literal in re.findall(r"/\^(.+?)\$/", body)
+    ]
+    assert exact and patterns, "registry extraction found nothing — parser drift"
+    posts = {
+        path: methods["post"]
+        for path, methods in _committed_schema()["paths"].items()
+        if isinstance(methods.get("post"), dict)
+    }
+
+    def takes_key(operation: dict[str, Any]) -> bool:
+        return any(
+            parameter.get("name") == "Idempotency-Key" and parameter.get("in") == "header"
+            for parameter in operation.get("parameters", [])
+        )
+
+    keyed: list[str] = []
+    problems = [f"{path}: no such POST" for path in sorted(exact) if path not in posts]
+    keyed += sorted(exact & set(posts))
+    for pattern in patterns:
+        matched = [path for path in posts if pattern.fullmatch(re.sub(r"\{[^}]+\}", "1", path))]
+        if not matched:
+            problems.append(f"/{pattern.pattern}/: matches no published POST")
+        keyed += matched
+    problems += [
+        f"{path}: declares no Idempotency-Key" for path in keyed if not takes_key(posts[path])
+    ]
+    assert not problems, problems
+
+
+def _depends_on(dependant: Dependant, call: object) -> bool:
+    """Whether ``call`` is anywhere in a route's dependency tree."""
+    return any(child.call is call or _depends_on(child, call) for child in dependant.dependencies)
+
+
+def _api_routes(router: object) -> Iterator[APIRoute]:
+    """Every APIRoute the app serves: ``include_router`` keeps each included
+    router inside a private container route (tests/test_rbac_exhaustive.py
+    walks the table the same way)."""
+    for route in getattr(router, "routes", []):
+        if isinstance(route, APIRoute):
+            yield route
+            continue
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            yield from _api_routes(included)
+
+
+def test_every_route_that_requires_an_idempotency_key_publishes_it_required() -> None:
+    """The published contract and the runtime agree on which mutations need a
+    key, in both directions (herd-round-deferrals-and-spacing, verification
+    round 5). A route that depends on ``required_idempotency_key`` answers a
+    keyless request 422 before any work, but FastAPI publishes its header as
+    optional unless app/main.py's _REQUIRED_IDEMPOTENCY_HEADER_ROUTES lists
+    it, and then the tripwire above cannot see it: the Not-fit panel's mark
+    void shipped that way, so every Void from the app was a 422. A route the
+    spec marks required must really refuse a keyless request, too."""
+    from app.services.idempotency import required_idempotency_key
+
+    app = create_app()
+    runtime: set[str] = set()
+    for route in _api_routes(app.router):
+        if _depends_on(route.dependant, required_idempotency_key):
+            assert route.methods == {"POST"}, (route.path, route.methods)
+            runtime.add(route.path)
+    assert runtime, "found no route that requires an Idempotency-Key: walker drift"
+    published = _spec_routes_requiring_idempotency_key(app.openapi())
+    assert runtime == published, (
+        "routes that refuse a keyless request but publish the key as optional: "
+        f"{sorted(runtime - published)}; routes published as requiring a key that "
+        f"do not refuse a keyless request: {sorted(published - runtime)}"
+    )

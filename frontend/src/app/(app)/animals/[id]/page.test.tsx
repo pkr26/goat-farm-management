@@ -464,8 +464,15 @@ describe("AnimalProfilePage", () => {
 
     it("links dam and sire to their profiles", async () => {
       await renderProfile();
-      expect(screen.getByRole("link", { name: "#7" })).toHaveAttribute("href", "/animals/7");
-      expect(screen.getByRole("link", { name: "#8" })).toHaveAttribute("href", "/animals/8");
+      // duties-06 (UI-030): the parent's back link names this animal.
+      expect(screen.getByRole("link", { name: "#7" })).toHaveAttribute(
+        "href",
+        "/animals/7?returnTo=%2Fanimals%2F1",
+      );
+      expect(screen.getByRole("link", { name: "#8" })).toHaveAttribute(
+        "href",
+        "/animals/8?returnTo=%2Fanimals%2F1",
+      );
     });
 
     it("hides dam and sire rows when null", async () => {
@@ -736,7 +743,11 @@ describe("AnimalProfilePage", () => {
     it("renders the kids card for a doe with linked kid tags", async () => {
       await renderProfile();
       expect(screen.getByText("Kids (1)")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "G-021" })).toHaveAttribute("href", "/animals/21");
+      // duties-06 (UI-030): the kid's back link names this parent.
+      expect(screen.getByRole("link", { name: "G-021" })).toHaveAttribute(
+        "href",
+        "/animals/21?returnTo=%2Fanimals%2F1",
+      );
       expect(screen.getByText("1 Jun 2026")).toBeInTheDocument();
     });
 
@@ -751,7 +762,11 @@ describe("AnimalProfilePage", () => {
       useProfileHandler(profileWith({ sex: "M" }));
       await renderProfile();
       expect(screen.getByText("Kids (1)")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "G-021" })).toHaveAttribute("href", "/animals/21");
+      // duties-06 (UI-030): the kid's back link names this parent.
+      expect(screen.getByRole("link", { name: "G-021" })).toHaveAttribute(
+        "href",
+        "/animals/21?returnTo=%2Fanimals%2F1",
+      );
     });
 
     it("hides the kids card for a buck with no sired offspring", async () => {

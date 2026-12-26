@@ -22,10 +22,12 @@ decides whether a round already happened only from task rows, in any status:
 
 | Series | What it reads | Longest lookback |
 | --- | --- | --- |
-| Calendar rounds: FMD (Mar, Sep), ET+HS (May), Goat Pox (Nov), CCPP (Jan), deworming (Jan, Jun) | The herd-level row for the series' latest occurrence | One calendar year: 366 days across 29 February |
+| Calendar rounds: FMD (Mar, Sep), ET+HS (May), Goat Pox (Nov), worm checks (pre-kidding Feb; Jun, Aug, Oct), external-parasite check (Feb, Oct) | The herd-level row for the series' latest occurrence (a worm check and the external-parasite check: this month's only, never late) | One calendar year: 366 days across 29 February |
 | Annual PPR round | The latest PPR round | 12 calendar months, with no lower bound |
+| Kid-pen worm count | This month's count, and the latest worm check of any kind, due by the sweep's day, that listed a goat now in a kid pen | 75 days before the 15th |
 | Buck rotation | Any rotation duty per buck | 365 days |
-| Hoof trimming, spraying, disinfection, weighing, FAMACHA | Any duty of the category | 182 days |
+| Hoof trimming, disinfection, weighing | Any duty of the category | 182 days |
+| FAMACHA | The latest FAMACHA duty, and the latest worm check not skipped (a worm check is that fortnight's scoring) | 28 days |
 
 Terminal duties (DONE, SKIPPED, VERIFIED) are purged
 `GOATFARM_RETENTION_TERMINAL_TASK_DAYS` after the transition that made them terminal.
@@ -50,23 +52,42 @@ Two settings now protect this history. Both are validated at boot:
   the same value, or it **refuses to boot**. Herd-level rows (no animal, no purchase
   batch) whose `title_key` is a herd round series are kept until this horizon. The
   series are `fmd_vaccination_round`, `et_hs_premonsoon_round`, `goat_pox_round`,
-  `ccpp_round`, `deworming_round`, `ppr_vaccination_round`, the young-stock course's
+  `deworming_round` (the worm checks of 1 June, 1 August and 1 October),
+  `prekidding_worm_check` (the 1 February pre-kidding check), `kid_pen_worm_count` (the
+  kid-pen count), `ppr_vaccination_round`, `ccpp_round` (the January CCPP round, which
+  the cadence no longer issues since cadence-jan27: its rows are kept as history,
+  `RETIRED_HERD_ROUND_KEYS` in `cadence.py`), the young-stock course's
   `young_stock_first_dose_round` and `young_stock_booster_round`, and the
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
   HS the herd had while the batch was in quarantine, and the
   `health_record_void_catch_up_round` a voided health record issues for the vaccines its
-  animals then owe (hfu-09) (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). A voided health
-  record itself is never deleted: it stays in the log with its reason. Health-round targets, coverage and attributed exclusions are deleted
-  with their task by a foreign-key cascade. Keeping the round therefore also keeps the
+  animals then owe (hfu-09), and the `owed_vaccine_dose_session` rounds the 1st and the
+  15th issue for doses an earlier list left out (herd-round-deferrals-and-spacing)
+  (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). A voided health
+  record itself is never deleted: it stays in the log with its reason. A pen's tick check
+  (`tick_checks`, its counted goats in `tick_check_goats` and every voided recheck in
+  `tick_check_audit`, medicine-fu-01) is kept with the health records it counts: no sweep
+  deletes it. Its recheck duty follows the ordinary terminal horizon; when a terminal
+  recheck duty is purged, the check stays and its `task_id` becomes null. Health-round targets, coverage and attributed exclusions (with their
+  kind: OTHER, NOT_ELIGIBLE, NO_DOSE_OWED or LEFT_THE_HERD) are deleted with their task by a
+  foreign-key cascade, and so are a list's vaccine deferral rows (`vaccine_deferrals`) and
+  the "Not fit today" marks recorded on it (`vaccine_fitness_marks`); a mark recorded with
+  no duty (a one-goat form) stays with the animal. Both tables are append-only: a mark is
+  voided, never deleted. Keeping the round therefore also keeps the
   record of which animals were dosed or excluded, and why, for more than three years.
   That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts
   one.
 
-These rounds add 8 duties per farm per year: 7 calendar rounds and 1 PPR round. The
+These rounds add 9 duties per farm per year: 8 calendar rounds and 1 PPR round. The
+kid-pen count adds one only in a month whose kids' round gives a kid in a kid pen its
+4-month vaccines while the kid pens have gone uncounted for 75 days. The external-parasite
+check (twice a year) and the FAMACHA duties (about 20 a year) are plain duties on the
+ordinary terminal horizon. The
 young-stock course adds up to 5 a month (two first-vaccination rounds and three booster
 rounds, only in months when some animal is due), so a farm that kids all year keeps
 roughly 30 to 60 more round rows a year. A released purchase batch adds at most one
-catch-up round, and only when a CCPP or ET + HS round closed while it was in quarantine. Each round adds one target row per animal it
+catch-up round, and only when an ET + HS round (or a CCPP round the farm declared itself)
+closed while it was in quarantine. Each round adds one target row per animal it
 covered, plus coverage and exclusion rows. They hold animal ids, vaccine or dewormer
 components, linked health events, free-text exclusion reasons and the user id of
 whoever recorded an exclusion. That attribution is

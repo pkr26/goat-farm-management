@@ -70,6 +70,11 @@ def _write(
         "date": _iso(on),
         "withdrawal_until": _iso(on + timedelta(days=28)),
         "expected_animal_ids": animal_ids,
+        # medicine-fu-01 (pa-22): an antibiotic or NSAID record names the
+        # prescribing vet and the prescription's reference (ignored on the
+        # other products' rows).
+        "vet_name": "Dr Rao",
+        "prescription_ref": "Rx 1",
         **extra,
     }
 
@@ -371,6 +376,9 @@ async def test_old_clients_and_other_scopes_keep_their_rules(
         "type": "TREATMENT",
         "product_name": PRODUCT,
         "expected_animal_ids": ids,
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        "vet_name": "Dr Rao",
+        "prescription_ref": "Rx 1",
     }
     assert (await _post(client, owner, {**batch_write, "date": _iso(yesterday)})).status_code == 201
     assert (await _post(client, owner, {**batch_write, "date": _iso(today())})).status_code == 201

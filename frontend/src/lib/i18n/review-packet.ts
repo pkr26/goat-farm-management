@@ -52,6 +52,9 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
   "serverErrors.etRepeat",
   "serverErrors.etRepeatMany",
+  // health-06: a combined ET + Tetanus duty's dose whose disease target names
+  // neither vaccine in a way the server reads, without both vaccines ticked.
+  "serverErrors.combinedTargetUnreadable",
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
@@ -77,6 +80,64 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.withdrawalVoidAck",
   "serverErrors.healthAlreadyVoided",
   "serverErrors.healthVoidOwnerOnly",
+  // medicine-register: the medicine refusals (a banned drug, a hold below the
+  // rule, an unanswered mark, an unticked ingredient, free-text alternatives)
+  // and the product list's and the record route's detail sentences.
+  "serverErrors.prohibitedMedicine",
+  "serverErrors.withdrawalBelowRule",
+  "serverErrors.medicineCaution",
+  "serverErrors.medicineContentsMismatch",
+  "serverErrors.medicineAlternatives",
+  "serverErrors.medicineDuplicate",
+  "serverErrors.dosedOnRange",
+  "serverErrors.omission",
+  "serverErrors.prohibitedFlag",
+  // medicine-register repair (round 1): a programme record's medicines, the
+  // omissions it allows and what a vaccination counts for.
+  "serverErrors.omissionVaccine",
+  "serverErrors.omissionProgramme",
+  "serverErrors.programmeDewormer",
+  "serverErrors.programmeSellerDose",
+  "serverErrors.programmeCoccidiostat",
+  "serverErrors.noMedicineProgramme",
+  "serverErrors.noMedicine",
+  "serverErrors.vaccineTreatmentProgramme",
+  "serverErrors.vaccineProgrammeMismatch",
+  // medicine-register repair (round 4): a strength the label's own figure
+  // contradicts (a percentage typed as mg per ml).
+  "serverErrors.strengthMismatch",
+  // medicine-register repair (round 5): a strength typed for a bolus,
+  // tablet, capsule, powder, granules or paste.
+  "serverErrors.solidStrength",
+  // medicine-fu-01: the record's paperwork (the vet's prescription, a reserve
+  // antibiotic's justification, a culture result), the tick question, the
+  // counted goats, the recheck window and a failure's confirmation.
+  "serverErrors.prescriptionRequired",
+  "serverErrors.justificationRequired",
+  "serverErrors.cultureRequired",
+  "serverErrors.tickCheckRequired",
+  "serverErrors.tickCheckGoats.NOT_ON_RECORD",
+  "serverErrors.tickCheckGoats.LATE_PREGNANT",
+  "serverErrors.tickCheckGoats.RECENTLY_TREATED",
+  "serverErrors.tickCheckGoats.TOO_FEW",
+  "serverErrors.tickCheckGoats.NOT_MARKED",
+  "serverErrors.tickCheckGoats.MISSING",
+  "serverErrors.tickCheckGoats.DEPARTED",
+  "serverErrors.tickRecheckWindow",
+  "serverErrors.tickFailureConfirm",
+  // herd-round-deferrals-and-spacing: a record that doses a left-out goat, the
+  // 'Vaccinated anyway' tick, the 'Not fit today' mark and its void, and the
+  // leave-out reasons of a herd round and an owed list.
+  "serverErrors.vaccineDeferred",
+  "serverErrors.vaccineDeferredMany",
+  "serverErrors.vaccineDeferralGivenNotTarget",
+  "serverErrors.fitnessFeverTemperature",
+  "serverErrors.fitnessTemperatureIsFever",
+  "serverErrors.exclusionNoDoseOwedOwner",
+  "serverErrors.exclusionKindVaccineOnly",
+  "serverErrors.owedRoundAddition",
+  "serverErrors.fitnessMarkVoidForbidden",
+  "serverErrors.fitnessMarkAlreadyVoided",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -673,6 +734,700 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "simulation.narrative.eligibleAnimalsAnyAge",
   "simulation.narrative.festivalNoEligible",
   "simulation.narrative.festivalShortHold",
+  // duties-05 (UI-012): on the tablet a vaccination, deworming, pregnancy-scan
+  // or kidding duty has one large button that names the job (worker.openForm,
+  // whose English changed to 'Record details', is the one for any other form
+  // duty), the board's refusal to save a Done for such a duty, and the
+  // sentence for one with no form link (the tablet and the duty board).
+  // Before te-fu-03's block, whose place at the end of this list its own test
+  // pins.
+  "worker.recordVaccination",
+  "worker.recordDeworming",
+  "worker.recordScan",
+  "worker.recordKidding",
+  "worker.openForm",
+  "worker.formRequired",
+  "tasks.formNoLink",
+  // security-10: End shift when the tablet could not read its saved duties
+  // (the question's title and words), and the tablet's alert for that failed
+  // read. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "worker.endShiftConfirm.title_unknown",
+  "worker.endShiftConfirm.description_unknown",
+  "worker.outboxUnreadable",
+  // duties-07 and duties-09 (grp-duties-1, UI-053): on the tablet's duty card
+  // and the offline page, the badge and the note of a duty the verifier sent
+  // back; and on the card, whether its Done or Skip is saved on the tablet,
+  // needs checking, or was just sent. Before te-fu-03's block, whose place
+  // at the end of this list its own test pins.
+  "worker.card.sentBack",
+  "worker.card.sentBackNote",
+  "worker.card.saved",
+  "worker.card.needsReview",
+  "worker.card.sent",
+  // duties-06 (UI-030): the back link to the page a duty link or an
+  // animal's tag link came from: the tablet's duty board, the pens, a
+  // purchase batch, another animal, or a page the others do not name. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "nav.back.duties",
+  "nav.back.pens",
+  "nav.back.batch",
+  "nav.back.animal",
+  "nav.back.previous",
+  // duties-10 (fe-worker-offline-8): the tablet's saved-duties panel lists
+  // every saved duty still waiting to send or needing review, then the
+  // accepted receipts, with a button that shows every accepted one. Before
+  // te-fu-03's block, whose place at the end of this list its own test pins.
+  "worker.receipts.needsAction",
+  "worker.receipts.acceptedList",
+  "worker.receipts.showAllAccepted",
+  // duties-11 (fe-worker-offline-9): each saved Done or Skip in that panel
+  // names its duty (Completed or Skipped with its title, the animal, the due
+  // date, when it was recorded), a mark and a help line for one recorded on
+  // the offline page, and the Dismiss question, which now shows the duty
+  // above it. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "worker.receipts.completedLine",
+  "worker.receipts.skippedLine",
+  "worker.receipts.animal",
+  "worker.receipts.due",
+  "worker.receipts.recordedAt",
+  "worker.receipts.recordedOffline",
+  "worker.receipts.offlineHelp",
+  "worker.receipts.dismissDescription",
+  // security-11: signed in, but the farm list could not be read after the
+  // sign-in or a reload: the farm picker's (and the tablet setup's) 'could
+  // not load your farms', and the tablet's 'the farm did not load', each with
+  // Retry. Before te-fu-03's block, whose place at the end of this list its
+  // own test pins.
+  "farmSelect.loadFailed.title",
+  "farmSelect.loadFailed.description",
+  "worker.farmUnavailable.title",
+  "worker.farmUnavailable.description",
+  // health-06: a combined ET + Tetanus duty's two vaccines, ticked on the
+  // health form as given (the duty closes only with both), and the health
+  // log's line for a disease target the server could not read (often typed in
+  // Telugu), which the record keeps in its notes. Before te-fu-03's block,
+  // whose place at the end of this list its own test pins.
+  "health.form.componentsLabel",
+  "health.form.componentsHint",
+  "health.validation.componentsBoth",
+  "health.log.targetAsEntered",
+  // health-07: the schedule page's 'not needed' status, the tier line of a
+  // conditional, triggered or advisory programme and the note under a dose
+  // given too young; and the no-albendazole mark on a female in the breeding
+  // pen (the pregnant doe's mark, rewritten, is in the health-fu-03 block).
+  // The herd-round panel's too-young note (health.round.youngStockNoteTooYoung)
+  // is in the herd-rounds section. Before te-fu-03's block, whose place at
+  // the end of this list its own test pins.
+  "health.schedule.statusNotApplicable",
+  "health.schedule.tierConditional",
+  "health.schedule.tierTriggered",
+  "health.schedule.tierAdvisory",
+  "health.schedule.belowMinAgeDose",
+  "health.review.breedingNoAlbendazole",
+  // health-08-worm-checks: the drench-vaccine spacing warning on a review and
+  // a one-animal record (H08-GAP), and the worm-check guide beside a worm
+  // check's round panel. Before te-fu-03's block.
+  "health.review.drenchGapDrench",
+  "health.review.drenchGapDrenchNoProduct",
+  "health.review.drenchGapVaccine",
+  "health.form.drenchGapVaccineWarning",
+  "health.form.drenchGapVaccineWarningOne",
+  "health.form.drenchGapDrenchWarning",
+  "health.form.drenchGapDrenchWarningOne",
+  "health.form.drenchGapAnimalDrench",
+  "health.form.drenchGapAnimalDrenchNoProduct",
+  "health.form.drenchGapAnimalVaccine",
+  "health.wormCheck.title",
+  "health.wormCheck.sample",
+  "health.wormCheck.limits",
+  "health.wormCheck.scores",
+  "health.wormCheck.drugs",
+  "health.wormCheck.close",
+  "health.wormCheck.wetSeason",
+  "health.wormCheck.youngKid",
+  "health.wormCheck.nose",
+  "health.wormCheck.bakridLot",
+  "health.wormCheck.scours",
+  // health-08-worm-checks round 3: a worm check's pen review and its scope
+  // hint say that a pen's Record writes a deworming for every goat it lists.
+  // The round panel's worm-check explainer (health.round.explainerWormCheck)
+  // is in the herd-rounds section.
+  "health.form.wormCheckReviewNote",
+  "health.form.herdRoundScopeHintWormCheck",
+  // kidding-litter-and-colostrum: a litter's coccidiosis confirmation, the
+  // kidding dialog's colostrum hint and the health form's hint on a kid's
+  // early ET dose. Its duty titles and kidding-history facts are in those
+  // sections. Before te-fu-03's block.
+  "kidding.coccidiosis.open",
+  "kidding.coccidiosis.title",
+  "kidding.coccidiosis.description",
+  "kidding.coccidiosis.dateLabel",
+  "kidding.coccidiosis.save",
+  "kidding.coccidiosis.withdraw",
+  "kidding.coccidiosis.withdrawHint",
+  "kidding.coccidiosis.saved",
+  "kidding.coccidiosis.withdrawn",
+  "kidding.coccidiosis.validation.required",
+  "kidding.coccidiosis.validation.beforeBirth",
+  "kidding.coccidiosis.validation.future",
+  "kidding.dialog.colostrumHint",
+  "health.form.kidEarlyEtNextDueHint",
+  // medicine-register: the medicine panel, its procedures (P2-P6), the
+  // Medicines page (P1), the status dialog's sale notices (P7), the duty
+  // links, the log lines and the changed pen-set date hint.
+  "medicine.substance.fenbendazole",
+  "medicine.substance.albendazole",
+  "medicine.substance.triclabendazole",
+  "medicine.substance.levamisole",
+  "medicine.substance.tetramisole",
+  "medicine.substance.ivermectin",
+  "medicine.substance.moxidectin",
+  "medicine.substance.doramectin",
+  "medicine.substance.eprinomectin",
+  "medicine.substance.abamectin",
+  "medicine.substance.closantel",
+  "medicine.substance.rafoxanide",
+  "medicine.substance.oxyclozanide",
+  "medicine.substance.niclosamide",
+  "medicine.substance.toltrazuril",
+  "medicine.substance.amprolium",
+  "medicine.substance.cypermethrin",
+  "medicine.substance.deltamethrin",
+  "medicine.substance.flumethrin",
+  "medicine.substance.amitraz",
+  "medicine.substance.chlorpyrifos",
+  "medicine.substance.coumaphos",
+  "medicine.substance.diazinon",
+  "medicine.substance.dichlorvos",
+  "medicine.substance.malathion",
+  "medicine.substance.phoxim",
+  "medicine.substance.trichlorfon",
+  "medicine.substance.fenthion",
+  "medicine.substance.propetamphos",
+  "medicine.substance.ethion",
+  "medicine.substance.oxytetracycline",
+  "medicine.substance.tylosin",
+  "medicine.substance.enrofloxacin",
+  "medicine.substance.ceftiofur",
+  "medicine.substance.penicillin",
+  "medicine.substance.meloxicam",
+  "medicine.substance.flunixin",
+  "medicine.substance.nitrofuran",
+  "medicine.substance.nitroimidazole",
+  "medicine.substance.glycopeptide",
+  "medicine.substance.chloramphenicol",
+  "medicine.substance.colistin",
+  "medicine.substance.streptomycin",
+  "medicine.substance.dihydrostreptomycin",
+  "medicine.substance.sulphamethoxazole",
+  "medicine.substance.carbadox",
+  "medicine.class.BENZIMIDAZOLE",
+  "medicine.class.IMIDAZOTHIAZOLE",
+  "medicine.class.MACROCYCLIC_LACTONE",
+  "medicine.class.SALICYLANILIDE",
+  "medicine.class.COCCIDIOSTAT",
+  "medicine.class.PYRETHROID",
+  "medicine.class.ORGANOPHOSPHATE",
+  "medicine.class.FORMAMIDINE",
+  "medicine.class.ANTIBIOTIC",
+  "medicine.class.NSAID",
+  "medicine.class.PROHIBITED",
+  "medicine.rule.LABEL",
+  "medicine.rule.TABLE",
+  "medicine.rule.OFF_LABEL",
+  "medicine.rule.DEFAULT",
+  "medicine.rule.UNREGISTERED",
+  "medicine.rule.UNNAMED",
+  "medicine.rule.PROHIBITED_GIVEN",
+  "health.medicine.title",
+  "health.medicine.loading",
+  "health.medicine.failed",
+  "health.medicine.failedReason",
+  "health.medicine.holdUntil",
+  "health.medicine.holdBasis",
+  "health.medicine.noHold",
+  "health.medicine.unregistered",
+  "health.medicine.unnamed",
+  "health.medicine.unnamedNoTick",
+  "health.medicine.archivedMatch",
+  "health.medicine.archivedMatchNoHold",
+  "health.medicine.antiCoccidialUnknown",
+  "health.medicine.noMedicine",
+  "health.medicine.noMedicineHint",
+  "health.medicine.courseDays",
+  "health.medicine.courseDaysHint",
+  "health.medicine.amproliumHint",
+  "health.medicine.authority",
+  "health.medicine.authorityHint",
+  "health.medicine.doseDayTitle",
+  "health.medicine.doseDayOn",
+  "health.medicine.doseDayToday",
+  "health.medicine.doseDayHint",
+  "health.medicine.doseDayTooLate",
+  "health.medicine.prohibitedTitle",
+  "health.medicine.prohibitedGiven",
+  "health.medicine.prohibitedMisread",
+  "health.medicine.prohibitedOwnRecord",
+  "health.medicine.alternativesTitle",
+  "health.medicine.cautionsTitle",
+  "health.medicine.everyGoat",
+  "health.medicine.caution.salicylanilideRepeat",
+  "health.medicine.caution.salicylanilideTwice",
+  "health.medicine.caution.salicylanilideCourse",
+  "health.medicine.caution.closantelYearlyLimit",
+  "health.medicine.caution.albendazoleFemale",
+  "health.medicine.caution.levamisoleLatePregnancy",
+  "health.medicine.caution.levamisoleLateCourse",
+  "health.medicine.caution.levamisoleLateBucket",
+  "health.medicine.caution.levamisoleWithOrganophosphate",
+  "health.medicine.caution.organophosphate",
+  "health.medicine.caution.nonPyrethroid",
+  "health.medicine.caution.bakridWithdrawal",
+  "health.medicine.caution.bakridTypedHold",
+  "health.medicine.caution.doubleDose",
+  "health.medicine.caution.doubleDoseDay",
+  "health.medicine.choice.omit",
+  "health.medicine.choice.keepOnly",
+  "health.medicine.choice.leaveOut",
+  "health.medicine.choice.ownFirst",
+  "health.medicine.choice.givenAnyway",
+  "health.medicine.choice.keepDate",
+  "health.medicine.choice.tickAll",
+  "health.medicine.note.saleStockPair",
+  "health.medicine.note.singleDrenchGroup",
+  "health.medicine.dose.band",
+  "health.medicine.dose.own",
+  "health.medicine.dose.mgOnly",
+  "health.medicine.dose.weighFirst",
+  "health.medicine.dose.byLabel",
+  "health.medicine.dose.fromList",
+  "health.medicine.dose.noAlbendazole",
+  "health.medicine.dose.doubleDose",
+  "health.medicine.dose.givenEarlier",
+  "health.medicine.dose.dilute",
+  "health.medicine.dose.strength",
+  "health.medicine.pairsTitle",
+  "health.medicine.pair.saleStock",
+  "health.medicine.pair.other",
+  "health.medicine.scoursNote",
+  "health.medicine.manure",
+  "health.medicine.testDip",
+  "health.medicine.fmd",
+  "health.medicine.rowsTitle",
+  "health.medicine.row",
+  "health.medicine.rowNoHold",
+  "health.medicine.leftOutNote",
+  "health.medicine.leftOutPlainNote",
+  "health.medicine.leftOutList",
+  "health.medicine.putBack",
+  "health.medicine.givenEditor",
+  "health.medicine.givenEditorLeaveOut",
+  "health.medicine.givenEditorLastProduct",
+  "health.medicine.vaccineEveryGoat",
+  "health.medicine.procedureTitle",
+  "health.medicine.cautionProcedureTitle",
+  "health.medicine.prohibitedProcedureTitle",
+  "health.medicine.acaricideTitle",
+  "health.medicine.manureTitle",
+  "health.medicine.pickerLabel",
+  "health.medicine.pickerHint",
+  "health.medicine.pickerEmpty",
+  "health.medicine.pickerAdd",
+  "health.medicine.suggest",
+  "health.medicine.headerLink",
+  "health.medicine.procedure.step1",
+  "health.medicine.procedure.step2",
+  "health.medicine.procedure.step3",
+  "health.medicine.procedure.step4",
+  "health.medicine.procedure.step5",
+  "health.medicine.procedure.step6",
+  "health.medicine.procedure.step7",
+  "health.medicine.procedure.step8",
+  "health.medicine.procedure.step9",
+  "health.medicine.procedure.step10",
+  "health.medicine.cautionProcedure.step1",
+  "health.medicine.cautionProcedure.step2",
+  "health.medicine.cautionProcedure.step3",
+  "health.medicine.cautionProcedure.step4",
+  "health.medicine.prohibited.step1",
+  "health.medicine.prohibited.step2",
+  "health.medicine.prohibited.step3",
+  "health.medicine.prohibited.step4",
+  "health.medicine.acaricide.step1",
+  "health.medicine.acaricide.step2",
+  "health.medicine.acaricide.step3",
+  "health.medicine.acaricide.step4",
+  "health.medicine.acaricide.step5",
+  "health.medicine.acaricide.step6",
+  "health.medicine.acaricide.step7",
+  "health.medicine.acaricide.step8",
+  "health.medicine.manure.step1",
+  "health.medicine.manure.step2",
+  "health.medicine.manure.step3",
+  "medicines.procedure.step1",
+  "medicines.procedure.step2",
+  "medicines.procedure.step3",
+  "medicines.procedure.step4",
+  "medicines.procedure.step5",
+  "medicines.procedure.step6",
+  "animalDetail.statusDialog.saleHolds.step1",
+  "animalDetail.statusDialog.saleHolds.step2",
+  "animalDetail.statusDialog.saleHolds.step3",
+  "animalDetail.statusDialog.saleHolds.step4",
+  "medicines.title",
+  "medicines.description",
+  "medicines.add",
+  "medicines.showArchived",
+  "medicines.archivedBadge",
+  "medicines.archive",
+  "medicines.archived",
+  "medicines.saved",
+  "medicines.empty",
+  "medicines.emptyHint",
+  "medicines.loadFailed",
+  "medicines.readOnly",
+  "medicines.column.name",
+  "medicines.column.kind",
+  "medicines.column.ingredients",
+  "medicines.column.hold",
+  "medicines.kind.MEDICINE",
+  "medicines.kind.VACCINE",
+  "medicines.holdDays",
+  "medicines.noHold",
+  "medicines.longNudge",
+  "medicines.strengthPercent",
+  "medicines.dialog.title",
+  "medicines.dialog.name",
+  "medicines.dialog.kind",
+  "medicines.dialog.route",
+  "medicines.dialog.composition",
+  "medicines.dialog.ingredients",
+  "medicines.dialog.strength",
+  "medicines.dialog.strengthHint",
+  "medicines.dialog.banned",
+  "medicines.dialog.goatDays",
+  "medicines.dialog.nil",
+  "medicines.dialog.nilRequired",
+  "medicines.dialog.longestDays",
+  "medicines.dialog.programmes",
+  "medicines.dialog.notes",
+  "medicines.dialog.save",
+  "medicines.reference.title",
+  "medicines.reference.refused",
+  "medicines.reference.withdrawal",
+  "medicines.reference.dose",
+  "medicines.reference.rules",
+  "medicines.reference.pairs",
+  "medicines.reference.youngKid",
+  "medicines.procedureTitle",
+  "animalDetail.statusDialog.withdrawalHold",
+  "animalDetail.statusDialog.fmdBlemish",
+  "animalDetail.statusDialog.saleHoldsTitle",
+  "animalDetail.statusDialog.saleCheckLoading",
+  "animalDetail.statusDialog.saleCheckFailed",
+  "tasks.recordTreatment",
+  "tasks.recordTreatmentHint",
+  "worker.recordTreatment",
+  "health.log.authority",
+  "health.log.course",
+  "health.log.dosedOn",
+  "health.log.manure",
+  "health.log.productsGiven",
+  "health.log.productsLeftOut",
+  "health.log.noMedicine",
+  "health.log.marks",
+  "health.log.markKind.SALICYLANILIDE_REPEAT",
+  "health.log.markKind.CLOSANTEL_YEARLY_LIMIT",
+  "health.log.markKind.ALBENDAZOLE_FEMALE",
+  "health.log.markKind.LEVAMISOLE_LATE_PREGNANCY",
+  "health.log.markKind.LEVAMISOLE_WITH_ORGANOPHOSPHATE",
+  "health.log.markKind.ORGANOPHOSPHATE",
+  "health.log.markKind.NON_PYRETHROID_ACARICIDE",
+  "health.log.markKind.BAKRID_WITHDRAWAL",
+  "health.log.markKind.DOUBLE_DOSE",
+  "health.log.markKind.PROHIBITED_GIVEN",
+  "doc.title.medicines",
+  // medicine-fu-01: the new substances and classes, the prescription and
+  // reserve blocks, the tick question and the farm's tick drug, the tick
+  // fever note, the save toasts, the log's prescription and dose lines, the
+  // Medicines page's prescriptions, floors and tick checks, the recheck page
+  // and its procedure (P8), the boards' ticks hint and the tablet's link.
+  "medicine.substance.fenvalerate",
+  "medicine.substance.permethrin",
+  "medicine.substance.fipronil",
+  "medicine.substance.amoxicillin",
+  "medicine.substance.ampicillin",
+  "medicine.substance.cloxacillin",
+  "medicine.substance.doxycycline",
+  "medicine.substance.chlortetracycline",
+  "medicine.substance.tetracycline",
+  "medicine.substance.florfenicol",
+  "medicine.substance.lincomycin",
+  "medicine.substance.tilmicosin",
+  "medicine.substance.tulathromycin",
+  "medicine.substance.aminoglycoside",
+  "medicine.substance.sulphonamide",
+  "medicine.substance.quinolone",
+  "medicine.substance.cephalosporin",
+  "medicine.substance.cefalexin",
+  "medicine.substance.clavulanate",
+  "medicine.substance.sulbactam",
+  "medicine.substance.tazobactam",
+  "medicine.substance.buparvaquone",
+  "medicine.substance.diminazene",
+  "medicine.substance.imidocarb",
+  "medicine.substance.ureidopenicillin",
+  "medicine.substance.ceftaroline",
+  "medicine.substance.carbapenem",
+  "medicine.substance.monobactam",
+  "medicine.substance.lipopeptide",
+  "medicine.substance.oxazolidinone",
+  "medicine.substance.fidaxomicin",
+  "medicine.substance.plazomicin",
+  "medicine.substance.glycylcycline",
+  "medicine.substance.antiviral",
+  "medicine.substance.nitazoxanide",
+  "medicine.substance.diclofenac",
+  "medicine.substance.aceclofenac",
+  "medicine.substance.ketoprofen",
+  "medicine.substance.nimesulide",
+  "medicine.class.TICK_FEVER",
+  "medicine.class.BETA_LACTAMASE_INHIBITOR",
+  "medicine.class.PHENYLPYRAZOLE",
+  "health.medicine.caution.bakridAntibiotic",
+  "health.medicine.caution.bakridDrench",
+  "health.medicine.caution.nonPyrethroidAmitraz",
+  "health.medicine.caution.acaricideFailed",
+  "health.medicine.caution.acaricideFailedPyrethroid",
+  "health.medicine.caution.acaricideFailedVet",
+  "health.medicine.caution.tickFailure",
+  "health.medicine.caution.imidocarbSameDay",
+  "health.medicine.caution.tickFeverPregnancy",
+  "health.medicine.caution.goatFatal",
+  "health.medicine.prescriptionTitle",
+  "health.medicine.prescriptionRef",
+  "health.medicine.prescriptionVet",
+  "health.medicine.prescriptionProhibited",
+  "health.medicine.reserveTitle",
+  "health.medicine.justification.CULTURE",
+  "health.medicine.justification.VET_REASON",
+  "health.medicine.justificationText",
+  "health.medicine.cultureOnly.CATEGORY_A",
+  "health.medicine.cultureOnly.BAKRID_LOT",
+  "health.medicine.prescriptionMissing",
+  "health.medicine.prescriptionMissingHint",
+  "health.medicine.tick.title",
+  "health.medicine.tick.question",
+  "health.medicine.tick.answer.COUNTED",
+  "health.medicine.tick.answer.NOT_COUNTED",
+  "health.medicine.tick.answer.NO_TICKS",
+  "health.medicine.tick.answer.TEST_DIP",
+  "health.medicine.tick.rows",
+  "health.medicine.tick.goat",
+  "health.medicine.tick.pickGoat",
+  "health.medicine.tick.count",
+  "health.medicine.tick.countHint",
+  "health.medicine.tick.ineligible.LATE_PREGNANT",
+  "health.medicine.tick.ineligible.RECENTLY_TREATED",
+  "health.medicine.tick.recheck",
+  "health.medicine.tick.late",
+  "health.medicine.tick.sameTreatment",
+  "health.medicine.tick.spotOnly",
+  "health.medicine.tickDrug.PYRETHROID",
+  "health.medicine.tickDrug.AMITRAZ",
+  "health.medicine.tickDrug.VET",
+  "health.medicine.tickFeverNote",
+  "health.medicine.toast.sprayMark",
+  "health.medicine.toast.sprayMarkMixed",
+  "health.medicine.toast.tickRecheckDue",
+  "health.log.markKind.ACARICIDE_FAILED",
+  "health.log.markKind.IMIDOCARB_SAME_DAY",
+  "health.log.markKind.TICK_FEVER_PREGNANCY",
+  "health.log.markKind.GOAT_FATAL",
+  "health.log.prescription",
+  "health.log.justification.CULTURE",
+  "health.log.justification.VET_REASON",
+  "health.log.prescriptionMissing",
+  "health.log.prescriptionSeller",
+  "health.log.dose",
+  "health.log.doseBand",
+  "health.log.doseOwn",
+  "health.log.doseAmount",
+  "health.log.doseAmountMg",
+  "health.log.doseDiluted",
+  "medicines.reference.prescriptionTitle",
+  "medicines.reference.category.A",
+  "medicines.reference.category.B",
+  "medicines.reference.category.C",
+  "medicines.reference.category.D",
+  "medicines.reference.floorsTitle",
+  "medicines.reference.floor",
+  "medicines.tickDrugTitle",
+  "medicines.tickFailure",
+  "medicines.tickChecks.title",
+  "medicines.tickChecks.empty",
+  "medicines.tickChecks.loadFailed",
+  "medicines.tickChecks.column.pen",
+  "medicines.tickChecks.column.treated",
+  "medicines.tickChecks.column.drugs",
+  "medicines.tickChecks.column.answer",
+  "medicines.tickChecks.column.result",
+  "medicines.tickChecks.open",
+  "tasks.recordTreatmentHintTicks",
+  "worker.recordTickCount",
+  "tickCheck.procedure.step1",
+  "tickCheck.procedure.step2",
+  "tickCheck.procedure.step3",
+  "tickCheck.procedure.step4",
+  "tickCheck.procedure.step5",
+  "tickCheck.title",
+  "tickCheck.description",
+  "tickCheck.summary",
+  "tickCheck.batch",
+  "tickCheck.window.NOT_YET",
+  "tickCheck.window.OPEN",
+  "tickCheck.window.CLOSED",
+  "tickCheck.procedureTitle",
+  "tickCheck.goatsTitle",
+  "tickCheck.column.goat",
+  "tickCheck.column.before",
+  "tickCheck.column.now",
+  "tickCheck.departed",
+  "tickCheck.countFor",
+  "tickCheck.countedOn",
+  "tickCheck.pickTitle",
+  "tickCheck.save",
+  "tickCheck.saved",
+  "tickCheck.confirmTitle",
+  "tickCheck.confirmBody",
+  "tickCheck.confirmGoat",
+  "tickCheck.applicationQuestion",
+  "tickCheck.applicationYes",
+  "tickCheck.applicationNo",
+  "tickCheck.confirmSave",
+  "tickCheck.result.WORKED",
+  "tickCheck.result.WORKED_NONE",
+  "tickCheck.result.FAILED",
+  "tickCheck.unclear.RETREATED",
+  "tickCheck.unclear.GOAT_NOT_COUNTED",
+  "tickCheck.unclear.NONE_LEFT",
+  "tickCheck.unclear.NO_BEFORE_COUNT",
+  "tickCheck.unclear.FEW_TICKS",
+  "tickCheck.unclear.APPLICATION",
+  "tickCheck.noRecheck",
+  "tickCheck.voided",
+  "tickCheck.skipped",
+  "tickCheck.readOnly",
+  "tickCheck.cannotRecheck",
+  "tickCheck.correctTitle",
+  "tickCheck.correctReason",
+  "tickCheck.correctReplace",
+  "tickCheck.correctSave",
+  "tickCheck.corrected",
+  "tickCheck.audit",
+  "tickCheck.loadFailed",
+  "tickCheck.back",
+  "tickCheck.drug.PYRETHROID",
+  "tickCheck.drug.AMITRAZ",
+  "tickCheck.drug.VET",
+  "tickCheck.pending",
+  "tickCheck.voidedShort",
+  "tickCheck.resultShort.WORKED",
+  "tickCheck.resultShort.FAILED",
+  "tickCheck.resultShort.UNCLEAR",
+  "health.medicine.procedure.step11",
+  "health.medicine.procedure.step12",
+  "health.medicine.procedure.step13",
+  "health.medicine.acaricide.step9",
+  "health.medicine.acaricide.step10",
+  "health.medicine.acaricide.step11",
+  // herd-round-deferrals-and-spacing: the health page's 'Before you vaccinate'
+  // steps, the reason and owed day beside each goat the one deferral rule
+  // leaves out of a vaccine, the 'Not fit today' panel, and the review's
+  // left-out list with its 'Vaccinated anyway' tick. The herd-round panel's
+  // strings (health.round.*) and the owed-doses and vet duties (taskGen.*) are
+  // in their own sections, its refusals in NATIVE_REVIEW_REFUSAL_KEYS; the
+  // four drench-gap warnings it reworded are in health-08-worm-checks' rows
+  // above, flagged again. Before te-fu-03's block, whose place at the end of
+  // this list its own test pins.
+  "health.vaxGuide.title",
+  "health.vaxGuide.step1",
+  "health.vaxGuide.reason.diseaseHold",
+  "health.vaxGuide.reason.mayBeInKid",
+  "health.vaxGuide.reason.nearKidding",
+  "health.vaxGuide.reason.earlyPregnancy",
+  "health.vaxGuide.reason.bakridLot",
+  "health.vaxGuide.reason.spacing",
+  "health.vaxGuide.reason.marketReady",
+  "health.vaxGuide.reason.notFit",
+  "health.vaxGuide.step2",
+  "health.vaxGuide.step3",
+  "health.vaxGuide.step4",
+  "health.vaxGuide.step4Drench",
+  "health.vaxGuide.step4Fever",
+  "health.vaxGuide.step4Other",
+  "health.vaxGuide.step5",
+  "health.vaxGuide.step6",
+  "health.deferral.diseaseHold",
+  "health.deferral.diseaseHoldNoDetail",
+  "health.deferral.inContact",
+  "health.deferral.nearTerm",
+  "health.deferral.kidded",
+  "health.deferral.aborted",
+  "health.deferral.kiddingPen",
+  "health.deferral.bakridFmd",
+  "health.deferral.bakridVaccine",
+  "health.deferral.marketReady",
+  "health.deferral.pprLate",
+  "health.deferral.pprPossible",
+  "health.deferral.livePossible",
+  "health.deferral.livePossibleUnnamed",
+  "health.deferral.pprDayUnknown",
+  "health.deferral.early",
+  "health.deferral.spacingDose",
+  "health.deferral.spacingListed",
+  "health.deferral.fitness",
+  "health.deferral.unknown",
+  "health.deferral.owedFrom",
+  "health.deferral.owedFromEstimated",
+  "health.deferral.owedWhenEnds",
+  "health.deferral.line",
+  "health.deferral.anyVaccine",
+  "health.fitness.legend",
+  "health.fitness.sign.FAMACHA_4_5",
+  "health.fitness.sign.BOTTLE_JAW",
+  "health.fitness.sign.BCS_UNDER_2",
+  "health.fitness.sign.FEVER",
+  "health.fitness.sign.ILL",
+  "health.fitness.temperature",
+  "health.fitness.mark",
+  "health.fitness.markCount",
+  "health.fitness.markCountOne",
+  "health.fitness.done",
+  "health.fitness.doneKilledOnly",
+  "health.fitness.vetReview",
+  "health.fitness.feverWithSigns",
+  "health.fitness.pickGoats",
+  "health.fitness.goat",
+  "health.fitness.void",
+  "health.fitness.voidReason",
+  "health.fitness.voided",
+  // herd-round-deferrals-and-spacing repair 1: the Not-fit panel's open
+  // marks and its temperature check.
+  "health.fitness.openMarks",
+  "health.fitness.openMark",
+  "health.fitness.temperatureRange",
+  "health.form.deferredHeading",
+  "health.form.vaccinatedAnyway",
+  "health.form.vaccinatedAnywayHint",
+  "health.form.vaccineDeferralWarning",
+  "health.form.alreadyDosedOrDeferredAll",
+  // herd-round-deferrals-and-spacing verification round 2: the duty board's
+  // skip dialog says what skipping a vaccine list does to its left-out goats.
+  "tasks.skip.vaccineRoundHint",
+  "tasks.skip.owedRoundHint",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -682,6 +1437,7 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "purchases.review.financeEntry",
   "tasks.tab.awaiting",
   "tasks.verify",
+
 ];
 
 /** Enum labels outside the duty-category and mortality-cause sections that a
@@ -707,6 +1463,269 @@ export interface ReviewFlag {
   note: string;
 }
 
+const NEW_MEDICINE_REGISTER =
+  "New in medicine-register (the farm's medicine list, server-filled sale holds, refused drugs, " +
+  "dose lines and medicine marks); no native speaker has read it. Check the drug names are the " +
+  "transliterations or brand names the crew uses, that 'మందు అవశేష కాలం' reads as the sale " +
+  "hold, and that the steps keep the register's order.";
+const CHANGED_MEDICINE_REGISTER =
+  "Changed in medicine-register: the hint now says the form then asks when the doses were given, " +
+  "so the withdrawal counts from that day; no native speaker has read the change.";
+const NEW_MEDICINE_FU_01 =
+  "New in medicine-fu-01 (antibiotic stewardship: the vet's prescription, reserve antibiotics, " +
+  "India's animal-use bans, the tick count before a pen is treated and its recheck, tick fever " +
+  "medicines); no native speaker has read it. Check that 'మందుల చీటీ (ప్రిస్క్రిప్షన్)', " +
+  "'గోమార్లు' and 'మళ్లీ లెక్క' (the recheck count) read as the crew says them, and that the " +
+  "quoted form labels match the form.";
+const CHANGED_MEDICINE_FU_01 =
+  "Changed in medicine-fu-01: renumbered or reworded for the vet's prescription, the tick count, " +
+  "the farm's tick drug and the Bakrid wording by medicine (the external-parasite title now " +
+  "spells పైరెథ్రాయిడ్); no native speaker has read the change.";
+
+/** medicine-fu-01: the keys it added, and the existing keys whose text it
+ *  changed (review-packet.medicine-fu-01.test.ts holds each to its row and
+ *  flag; review-packet.medicine-register.test.ts leaves the added ones out). */
+export const MEDICINE_FU_01_NEW_KEYS: readonly MessageKey[] = [
+  "medicine.substance.fenvalerate",
+  "medicine.substance.permethrin",
+  "medicine.substance.fipronil",
+  "medicine.substance.amoxicillin",
+  "medicine.substance.ampicillin",
+  "medicine.substance.cloxacillin",
+  "medicine.substance.doxycycline",
+  "medicine.substance.chlortetracycline",
+  "medicine.substance.tetracycline",
+  "medicine.substance.florfenicol",
+  "medicine.substance.lincomycin",
+  "medicine.substance.tilmicosin",
+  "medicine.substance.tulathromycin",
+  "medicine.substance.aminoglycoside",
+  "medicine.substance.sulphonamide",
+  "medicine.substance.quinolone",
+  "medicine.substance.cephalosporin",
+  "medicine.substance.cefalexin",
+  "medicine.substance.clavulanate",
+  "medicine.substance.sulbactam",
+  "medicine.substance.tazobactam",
+  "medicine.substance.buparvaquone",
+  "medicine.substance.diminazene",
+  "medicine.substance.imidocarb",
+  "medicine.substance.ureidopenicillin",
+  "medicine.substance.ceftaroline",
+  "medicine.substance.carbapenem",
+  "medicine.substance.monobactam",
+  "medicine.substance.lipopeptide",
+  "medicine.substance.oxazolidinone",
+  "medicine.substance.fidaxomicin",
+  "medicine.substance.plazomicin",
+  "medicine.substance.glycylcycline",
+  "medicine.substance.antiviral",
+  "medicine.substance.nitazoxanide",
+  "medicine.substance.diclofenac",
+  "medicine.substance.aceclofenac",
+  "medicine.substance.ketoprofen",
+  "medicine.substance.nimesulide",
+  "medicine.class.TICK_FEVER",
+  "medicine.class.BETA_LACTAMASE_INHIBITOR",
+  "medicine.class.PHENYLPYRAZOLE",
+  "health.medicine.caution.bakridAntibiotic",
+  "health.medicine.caution.bakridDrench",
+  "health.medicine.caution.nonPyrethroidAmitraz",
+  "health.medicine.caution.acaricideFailed",
+  "health.medicine.caution.acaricideFailedPyrethroid",
+  "health.medicine.caution.acaricideFailedVet",
+  "health.medicine.caution.tickFailure",
+  "health.medicine.caution.imidocarbSameDay",
+  "health.medicine.caution.tickFeverPregnancy",
+  "health.medicine.caution.goatFatal",
+  "health.medicine.prescriptionTitle",
+  "health.medicine.prescriptionRef",
+  "health.medicine.prescriptionVet",
+  "health.medicine.prescriptionProhibited",
+  "health.medicine.reserveTitle",
+  "health.medicine.justification.CULTURE",
+  "health.medicine.justification.VET_REASON",
+  "health.medicine.justificationText",
+  "health.medicine.cultureOnly.CATEGORY_A",
+  "health.medicine.cultureOnly.BAKRID_LOT",
+  "health.medicine.prescriptionMissing",
+  "health.medicine.prescriptionMissingHint",
+  "health.medicine.tick.title",
+  "health.medicine.tick.question",
+  "health.medicine.tick.answer.COUNTED",
+  "health.medicine.tick.answer.NOT_COUNTED",
+  "health.medicine.tick.answer.NO_TICKS",
+  "health.medicine.tick.answer.TEST_DIP",
+  "health.medicine.tick.rows",
+  "health.medicine.tick.goat",
+  "health.medicine.tick.pickGoat",
+  "health.medicine.tick.count",
+  "health.medicine.tick.countHint",
+  "health.medicine.tick.ineligible.LATE_PREGNANT",
+  "health.medicine.tick.ineligible.RECENTLY_TREATED",
+  "health.medicine.tick.recheck",
+  "health.medicine.tick.late",
+  "health.medicine.tick.sameTreatment",
+  "health.medicine.tick.spotOnly",
+  "health.medicine.tickDrug.PYRETHROID",
+  "health.medicine.tickDrug.AMITRAZ",
+  "health.medicine.tickDrug.VET",
+  "health.medicine.tickFeverNote",
+  "health.medicine.toast.sprayMark",
+  "health.medicine.toast.sprayMarkMixed",
+  "health.medicine.toast.tickRecheckDue",
+  "health.log.markKind.ACARICIDE_FAILED",
+  "health.log.markKind.IMIDOCARB_SAME_DAY",
+  "health.log.markKind.TICK_FEVER_PREGNANCY",
+  "health.log.markKind.GOAT_FATAL",
+  "health.log.prescription",
+  "health.log.justification.CULTURE",
+  "health.log.justification.VET_REASON",
+  "health.log.prescriptionMissing",
+  "health.log.prescriptionSeller",
+  "health.log.dose",
+  "health.log.doseBand",
+  "health.log.doseOwn",
+  "health.log.doseAmount",
+  "health.log.doseAmountMg",
+  "health.log.doseDiluted",
+  "health.void.tickChecksVoided",
+  "health.void.tickDutiesClosed",
+  "health.void.prescriptionReviewsClosed",
+  "health.void.tickDrug",
+  "medicines.reference.prescriptionTitle",
+  "medicines.reference.category.A",
+  "medicines.reference.category.B",
+  "medicines.reference.category.C",
+  "medicines.reference.category.D",
+  "medicines.reference.floorsTitle",
+  "medicines.reference.floor",
+  "medicines.tickDrugTitle",
+  "medicines.tickFailure",
+  "medicines.tickChecks.title",
+  "medicines.tickChecks.empty",
+  "medicines.tickChecks.loadFailed",
+  "medicines.tickChecks.column.pen",
+  "medicines.tickChecks.column.treated",
+  "medicines.tickChecks.column.drugs",
+  "medicines.tickChecks.column.answer",
+  "medicines.tickChecks.column.result",
+  "medicines.tickChecks.open",
+  "tasks.recordTreatmentHintTicks",
+  "worker.recordTickCount",
+  "taskGen.ectoparasite_check_round_amitraz",
+  "taskGen.ectoparasite_check_round_vet",
+  "taskGen.tick_recheck",
+  "taskGen.tick_recheck_uncounted",
+  "taskGen.tick_retreat",
+  "taskGen.tick_next.PYRETHROID",
+  "taskGen.tick_next.AMITRAZ",
+  "taskGen.tick_next.VET",
+  "taskGen.buy_tick_drug",
+  "taskGen.prescription_review",
+  "serverErrors.prescriptionRequired",
+  "serverErrors.justificationRequired",
+  "serverErrors.cultureRequired",
+  "serverErrors.tickCheckRequired",
+  "serverErrors.tickCheckGoats.NOT_ON_RECORD",
+  "serverErrors.tickCheckGoats.LATE_PREGNANT",
+  "serverErrors.tickCheckGoats.RECENTLY_TREATED",
+  "serverErrors.tickCheckGoats.TOO_FEW",
+  "serverErrors.tickCheckGoats.NOT_MARKED",
+  "serverErrors.tickCheckGoats.MISSING",
+  "serverErrors.tickCheckGoats.DEPARTED",
+  "serverErrors.tickRecheckWindow",
+  "serverErrors.tickFailureConfirm",
+  "tickCheck.procedure.step1",
+  "tickCheck.procedure.step2",
+  "tickCheck.procedure.step3",
+  "tickCheck.procedure.step4",
+  "tickCheck.procedure.step5",
+  "tickCheck.title",
+  "tickCheck.description",
+  "tickCheck.summary",
+  "tickCheck.batch",
+  "tickCheck.window.NOT_YET",
+  "tickCheck.window.OPEN",
+  "tickCheck.window.CLOSED",
+  "tickCheck.procedureTitle",
+  "tickCheck.goatsTitle",
+  "tickCheck.column.goat",
+  "tickCheck.column.before",
+  "tickCheck.column.now",
+  "tickCheck.departed",
+  "tickCheck.countFor",
+  "tickCheck.countedOn",
+  "tickCheck.pickTitle",
+  "tickCheck.save",
+  "tickCheck.saved",
+  "tickCheck.confirmTitle",
+  "tickCheck.confirmBody",
+  "tickCheck.confirmGoat",
+  "tickCheck.applicationQuestion",
+  "tickCheck.applicationYes",
+  "tickCheck.applicationNo",
+  "tickCheck.confirmSave",
+  "tickCheck.result.WORKED",
+  "tickCheck.result.WORKED_NONE",
+  "tickCheck.result.FAILED",
+  "tickCheck.unclear.RETREATED",
+  "tickCheck.unclear.GOAT_NOT_COUNTED",
+  "tickCheck.unclear.NONE_LEFT",
+  "tickCheck.unclear.NO_BEFORE_COUNT",
+  "tickCheck.unclear.FEW_TICKS",
+  "tickCheck.unclear.APPLICATION",
+  "tickCheck.noRecheck",
+  "tickCheck.voided",
+  "tickCheck.skipped",
+  "tickCheck.readOnly",
+  "tickCheck.cannotRecheck",
+  "tickCheck.correctTitle",
+  "tickCheck.correctReason",
+  "tickCheck.correctReplace",
+  "tickCheck.correctSave",
+  "tickCheck.corrected",
+  "tickCheck.audit",
+  "tickCheck.loadFailed",
+  "tickCheck.back",
+  "tickCheck.drug.PYRETHROID",
+  "tickCheck.drug.AMITRAZ",
+  "tickCheck.drug.VET",
+  "tickCheck.pending",
+  "tickCheck.voidedShort",
+  "tickCheck.resultShort.WORKED",
+  "tickCheck.resultShort.FAILED",
+  "tickCheck.resultShort.UNCLEAR",
+  "health.medicine.procedure.step11",
+  "health.medicine.procedure.step12",
+  "health.medicine.procedure.step13",
+  "health.medicine.acaricide.step9",
+  "health.medicine.acaricide.step10",
+  "health.medicine.acaricide.step11",
+];
+export const MEDICINE_FU_01_CHANGED_KEYS: readonly MessageKey[] = [
+  "health.medicine.procedure.step2",
+  "health.medicine.procedure.step3",
+  "health.medicine.procedure.step4",
+  "health.medicine.procedure.step5",
+  "health.medicine.procedure.step6",
+  "health.medicine.procedure.step7",
+  "health.medicine.procedure.step8",
+  "health.medicine.procedure.step9",
+  "health.medicine.procedure.step10",
+  "health.medicine.prohibited.step3",
+  "health.medicine.prohibited.step4",
+  "health.medicine.acaricide.step3",
+  "health.medicine.acaricide.step4",
+  "health.medicine.acaricide.step5",
+  "health.medicine.acaricide.step6",
+  "health.medicine.acaricide.step7",
+  "health.medicine.acaricide.step8",
+  "health.medicine.caution.organophosphate",
+  "health.medicine.caution.nonPyrethroid",
+  "health.medicine.caution.bakridWithdrawal",
+  "taskGen.ectoparasite_check_round",
+];
 const NEW_HFU_02 = "New in hfu-02 (quarantine release joins open rounds); no native speaker has read it.";
 const NEW_HFU_09 = "New in hfu-09 (voiding a wrong health record); no native speaker has read it.";
 const NEW_HFU_04 = "New in hfu-04 (round cohort editor, double-dose marker); no native speaker has read it.";
@@ -770,6 +1789,24 @@ const CHANGED_DEWORM =
   `sprays Butox), to the glossary's deworming word ${deworm.word}.`;
 const ALIGNED_DEWORM =
   `Changed in te-fu-02 from 'నులిపురుగు మందులు' to the glossary's one form, ${deworm.word}లు.`;
+const NEW_HEALTH_08_WORM_CHECKS =
+  "New in health-08-worm-checks (worm checks, FAMACHA by season, the external-parasite check " +
+  "and the drench-vaccine spacing warning); no native speaker has read it.";
+const NEW_KIDDING_LITTER =
+  "New in kidding-litter-and-colostrum (the dam's ET status at kidding, a kid's ET at 7 days, " +
+  "the coccidiosis problem window, the drying-off udder check, the doses a dam owes after " +
+  "kidding); no native speaker has read it.";
+const CHANGED_KIDDING_LITTER =
+  "Changed in kidding-litter-and-colostrum: the research register's fixed rules replace 'as " +
+  "the vet plan says'; no native speaker has read it.";
+/** The quarantine-pen rule on the June-October worm check's strings
+ *  (health-08-worm-checks round 2): after all the other pens, at the end, with
+ *  the boots and tools kept for that pen. */
+const QUARANTINE_PEN_LAST =
+  "మిగతా దొడ్లు అన్నీ అయ్యాక చివర్లో, ఆ దొడ్డి కోసమే ఉంచిన వేరు బూట్లు, పనిముట్లతో";
+const WORM_CHECK_WORD =
+  "'పురుగుల పరీక్ష' for the worm check, as the weaning check says it: a check, never the " +
+  `drench (${deworm.word}). Confirm the crew reads it as a worm test, not an insect check.`;
 const DEWORM_ALTERNATIVE =
   `If the crew word test picks ${deworm.alternative}, change TE_CORE_TERMS.deworm and every ` +
   "deworming row together.";
@@ -970,6 +2007,15 @@ const UI_BUG_11_IMPERATIVE =
   "polite '-ండి' form ('తొలగించండి', 'ప్లాన్ సేవ్ చేయండి'). Check it reads as a button, not a " +
   "curt order, and pick one form for both buttons of this confirm.";
 
+const NEW_HEALTH_06 =
+  "New in health-06 (a combined ET + Tetanus duty, the quarantine's day-20 dose or a " +
+  "pre-kidding dose, is one dose of both vaccines: the health form ticks both, and the duty " +
+  "closes only when both were given; a disease target the app cannot read, often typed in " +
+  "Telugu, no longer counts as every vaccine of a duty); no native speaker has read it.";
+const HEALTH_06_PROGRAMMES =
+  "The two ticks show taskGen.programme.et and taskGen.programme.tt ('చిటుకు రోగం (ET)', " +
+  "'ధనుర్వాతం (TT)'), the words the herd rounds use: keep them the same.";
+
 const NEW_PLANNING_17 =
   "New in planning-17 (past 12 months a young male grows evenly from the yearling weight plus " +
   "the young-male weight premium to the adult buck weight and never passes it, so the adult " +
@@ -1009,6 +2055,81 @@ const SECURITY_02_ALLOWANCE =
   "allowance on the server: busy traffic from elsewhere cannot use it up. The owner must take " +
   "from it 'this tablet keeps working when the server is busy', never 'this tablet may sign " +
   "workers in without a PIN'. If the owner knows the word 'కోటా', it may read better.";
+
+const NEW_DUTIES_05 =
+  "New in duties-05 (on the tablet a vaccination, deworming, pregnancy-scan or kidding duty " +
+  "has no Done and no Skip, only one large button that names the job and opens its record " +
+  "form); no native speaker has read it.";
+
+const NEW_SECURITY_10 =
+  "New in security-10 (End shift signs the worker out even when the tablet cannot read its " +
+  "saved duties: it asks once, and the saved duties stay on the tablet); no native speaker " +
+  "has read it.";
+
+const NEW_GRP_DUTIES_1 =
+  "New in duties-07 and duties-09 (grp-duties-1, UI-053: a tablet duty card shows the note of " +
+  "a duty the verifier sent back, and whether its Done or Skip is saved on the tablet, needs " +
+  "checking or was just sent); no native speaker has read it.";
+
+const NEW_DUTIES_06 =
+  "New in duties-06 (a pregnancy-scan or kidding duty opened from the tablet goes back to the " +
+  "duty board once the form is saved or closed, and a link names the page a duty or an " +
+  "animal's tag came from); no native speaker has read it.";
+
+const NEW_DUTIES_10 =
+  "New in duties-10 (the tablet's saved-duties panel lists every saved Done or Skip that " +
+  "still waits to send or needs review, with its buttons, before the accepted receipts, of " +
+  "which it shows the newest 20; it opens by itself when one comes to need review); no " +
+  "native speaker has read it.";
+
+const NEW_DUTIES_11 =
+  "New in duties-11 (each saved Done or Skip in the tablet's saved-duties panel names its " +
+  "duty: Completed or Skipped with the duty's title, the animal, the due date and when it was " +
+  "recorded, and a mark on every action recorded on the offline page without sign-in, so a " +
+  "worker checks an offline draft before confirming it); no native speaker has read it.";
+
+const NEW_SECURITY_11 =
+  "New in security-11 (a sign-in or a reload whose farm list cannot be read, for want of " +
+  "signal or while the server restarts, keeps the person signed in and offers Retry, instead " +
+  "of signing them out); no native speaker has read it.";
+
+const NEW_HEALTH_07 =
+  "New in health-07 (programme tiers: only a core vaccine is ever overdue on an animal's " +
+  "schedule page; a dose given too young does not count); no native speaker has read it.";
+const CHANGED_HEALTH_07 =
+  "Rewritten in health-07 (the owner's research register: fenbendazole with the farm's second " +
+  "dewormer in place of albendazole); no native speaker has read it.";
+
+const NEW_HRDS =
+  "New in herd-round-deferrals-and-spacing (one rule leaves a goat out of a vaccine while a " +
+  "reason holds, shows the reason and the day her dose is owed, and lists her again on the " +
+  "1st or 15th; 'Not fit today' marks a goat the crew finds unfit); no native speaker has read it.";
+const CHANGED_HRDS =
+  "Changed in herd-round-deferrals-and-spacing; no native speaker has read it.";
+const HRDS_LEFT_OUT_OWED =
+  "'వదిలేశారు' (left out) and 'బాకీ' (owed) are this change's two words for a dose the app " +
+  "holds back: keep them the same on the round panel, the review, the refusals, the owed duty " +
+  "and the guide.";
+const HRDS_HOLD_WORD =
+  "'కదలిక నిషేధం' (movement restriction) is the app's word for the suspected-disease hold; " +
+  "here it must also read as 'no vaccine': check the crew does not take it to mean only 'do " +
+  "not move her'.";
+const HRDS_NOT_FIT =
+  "'ఈరోజు టీకాకు తగదు' (not fit for a vaccine today) is the button's, the mark's and the " +
+  "guide's one phrase: keep it word for word.";
+const HRDS_LIVE_KILLED =
+  "'లైవ్ టీకా' (a live vaccine: PPR, goat pox) and 'చంపిన (killed) టీకా' (FMD, ET, ET + TT): " +
+  "check these are the words the AHD staff and the crew use.";
+const HRDS_SESSION =
+  "'1వ లేదా 15వ తేదీ' is the 1st or the 15th of the month, the days an owed list is issued.";
+const HRDS_DATES =
+  "Its dates ({since}, {on}, {due}, {ekd}, {festival}, {marked_on}, {date}) are dates the " +
+  "phone formats.";
+const HRDS_SERVED =
+  "'దాటించి' / 'దాటించిన తేదీ' (served by the buck, the service date) is new here: the " +
+  "breeding pages say 'సంతానోత్పత్తి'. Give the crew's word.";
+const HRDS_NAMES =
+  "'చిటుకు రోగం (ET)', 'ధనుర్వాతం (TT)' and 'గాలికుంటు (FMD)' follow taskGen.programme.*.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -1101,13 +2222,25 @@ const BARE_ACRONYMS =
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   {
     key: "health.review.pregnantNoBenzimidazole",
-    watch: "క్లోసాంటెల్ వాడండి",
+    watch: "ఒక్కటే ఎప్పుడూ ఇవ్వవద్దు",
     note:
-      `${NEW_HEALTH_FU_03} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
-      "and on herd deworming rounds. The crew must take from it 'give her the duty's " +
-      "closantel option (with the ivermectin), never the albendazole, or ask the vet': " +
-      "'క్లోసాంటెల్ వాడండి' must not read as 'closantel only, skip the ivermectin'. " +
-      "{day} is her gestation day ('{day}వ రోజు').",
+      `${CHANGED_HEALTH_07} The mark beside a doe below gestation day 45 on the day-4 deworming ` +
+      "and on herd deworming rounds, now in the register's words: no albendazole; " +
+      "fenbendazole in its place, always together with the farm's second dewormer " +
+      "(closantel or levamisole), never fenbendazole alone. 'దానితో పాటు' must read as 'given " +
+      "as well, each by its own dose', never 'mixed in one drench' (the drugs are never mixed), " +
+      "and 'ఒక్కటే' as 'on its own'. The drug names are transliterated: check the crew says " +
+      "ఫెన్‌బెండజోల్ and లెవామిసోల్, or the brand names they buy. {day} is her gestation day " +
+      "('{day}వ రోజు').",
+  },
+  {
+    key: "health.review.breedingNoAlbendazole",
+    watch: "చూడి అయి ఉండొచ్చు",
+    note:
+      `${NEW_HEALTH_07} The same mark beside a female of 6 months or more in the breeding pen ` +
+      "with no pregnancy recorded: the bucks run with the does, so she may be in kid. " +
+      "'సంతానోత్పత్తి దొడ్డి' is the breeding pen's name (status.BREEDING). It must read as " +
+      "'she may be pregnant', not 'she is pregnant'.",
   },
   {
     key: "health.review.pregnantLiveVaccine",
@@ -1306,12 +2439,63 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "now may wait several months.",
   },
   { key: "taskGen.quarantine_release_catch_up_round", note: NEW_HFU_02 },
-  { key: "taskGen.deworming_round", watch: `${deworm.word} రౌండ్`, note: CHANGED_DEWORM },
+  {
+    key: "taskGen.deworming_round",
+    watch: deworm.word,
+    note:
+      `${CHANGED_DEWORM} Rewritten in health-08-worm-checks: the June, August and October worm ` +
+      "check (no calendar drench); no native speaker has read it.",
+  },
+  { key: "taskGen.deworming_round", watch: "పురుగుల పరీక్ష", note: WORM_CHECK_WORD },
+  {
+    key: "taskGen.prekidding_worm_check",
+    watch: "నిండు చూడి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'నిండు చూడి' (heavily pregnant) for the late-pregnant pen, ` +
+      "'పాలిచ్చే తల్లుల దొడ్లు' (nursing mothers' pens) for Recovery; an option is the pens' own " +
+      "labels (గర్భం B, ప్రసూతి, కోలుకునే దశ).",
+  },
+  {
+    key: "taskGen.kid_pen_worm_count",
+    watch: "గుడ్ల లెక్క",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'నులిపురుగుల గుడ్ల లెక్క' (worm egg count) for the pooled ` +
+      "count of the kid pens; '4 నెలల టీకాలు' is the kids' FMD, PPR and goat pox at 4 months.",
+  },
+  {
+    key: "taskGen.famacha_round",
+    watch: "ఐదు అంశాల పరీక్ష",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'ఐదు అంశాల పరీక్ష' for the Five Point Check (eye, jaw, ` +
+      "body score, tail, nose); 'దవడ కింద వాపు' for bottle jaw, 'ఈతకు దగ్గరలో' for near " +
+      "kidding, 'పోతు' for a buck. The 30-day round's text it replaced said 'treat scores 4-5'.",
+  },
+  {
+    key: "taskGen.famacha_wet_season_round",
+    watch: "1 నెల నిండిన",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} June to October: every goat from 1 month; a kid under 2 ` +
+      "months is drenched only at 4-5 or bottle jaw, never for thinness alone.",
+  },
+  {
+    key: "taskGen.famacha_doe_pens_round",
+    watch: "పాలిచ్చే తల్లుల దొడ్లలో",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} November to May, between the all-pen rounds: the does' pens only.`,
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "గోమార్లు, పేలు, గజ్జి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Replaces the 182-day spray round (taskGen.` +
+      "ectoparasite_spray_round, kept for old duties): a check of every goat, treating only the " +
+      "infested ones and their pen-mates. 'పైరెథ్రాయిడ్ మందు' names the class (deltamethrin, " +
+      "cypermethrin); 'ఉన్న చోట మాత్రమే రాయండి' is the spot treatment of a late-pregnant doe.",
+  },
   { key: "taskGen.quarantine_deworm", watch: `రోజు 4: ${deworm.word}`, note: CHANGED_DEWORM },
   { key: "taskGen.quarantine_fecal_exam", watch: `రోజు 4 ${deworm.word}`, note: CHANGED_DEWORM },
   {
     key: "taskGen.kid_weaning_parasite_check",
-    watch: `పిల్లలకే ${deworm.word}`,
+    watch: `ప్రతి పిల్లకు ${deworm.word}`,
     note: `${CHANGED_DEWORM} The worm check itself stays 'పురుగుల పరీక్ష'.`,
   },
   {
@@ -3787,6 +4971,1637 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "1 నిమిషం ఆగి",
     note: `${NEW_PLATFORM_01} The same sentence when the wait is one minute (singular 'నిమిషం').`,
   },
+  {
+    key: "worker.recordVaccination",
+    watch: "టీకా నమోదు చేయండి",
+    note:
+      `${NEW_DUTIES_05} The button on a vaccination duty's card: one goat's dose, a purchase ` +
+      "batch's quarantine dose or a herd round. It must read as 'record the vaccination you " +
+      "gave', so nobody taps it before vaccinating.",
+  },
+  {
+    key: "worker.recordDeworming",
+    watch: `${deworm.word} నమోదు చేయండి`,
+    note:
+      `${NEW_DUTIES_05} The spec's draft said 'నట్టల మందు నమోదు చేయండి', written before ` +
+      `te-fu-02 chose the glossary's deworming word ${deworm.word}. ${DEWORM_ALTERNATIVE}`,
+  },
+  {
+    key: "worker.recordScan",
+    watch: "స్కాన్ ఫలితం",
+    note:
+      `${NEW_DUTIES_05} The pregnancy check's button. 'స్కాన్ ఫలితం' follows the scan form's ` +
+      "own legend (breeding.scan.result.legend), while the form's title says 'అల్ట్రాసౌండ్ " +
+      "ఫలితం' (breeding.ultrasound.title): check the vet and the crew say 'స్కాన్'.",
+  },
+  {
+    key: "worker.recordKidding",
+    watch: "ఈత నమోదు చేయండి",
+    note:
+      `${NEW_DUTIES_05} The same words as the Kidding page's header button ` +
+      "(kidding.header.record): see that row's note on ఈత and ప్రసవం, and change them together.",
+  },
+  {
+    key: "worker.openForm",
+    watch: TE_CORE_TERMS.recordDetails.word,
+    note:
+      "Changed in duties-05: only the English, from 'Open form' to 'Record details', which is " +
+      "what the Telugu already said (frontend-03's word for opening a form). The tablet now " +
+      "shows it only on a form duty of a kind with no button of its own.",
+  },
+  {
+    key: "worker.formRequired",
+    watch: "నమోదు బటన్",
+    note:
+      `${NEW_DUTIES_05} Shown if the tablet is ever asked to save a Done for such a duty (its ` +
+      "card offers none). 'నమోదు బటన్' (the Record button) names the buttons above by their " +
+      "shared word నమోదు.",
+  },
+  {
+    key: "tasks.formNoLink",
+    watch: "లింక్ లేదు",
+    note:
+      `${NEW_DUTIES_05} On the tablet and the duty board, in place of the button, for a kidding ` +
+      "or scan duty whose link to its breeding record is gone (damaged old data, rare). " +
+      "'లింక్' as in health.form.loadingDuties.",
+  },
+  {
+    key: "worker.endShiftConfirm.title_unknown",
+    watch: "షిఫ్ట్ ముగించాలా?",
+    note:
+      `${NEW_SECURITY_10} The title of the question after a worker taps End shift ` +
+      "('షిఫ్ట్ ముగించు', worker.endShift) on a tablet that could not read its saved duties. " +
+      "It must read as a plain 'end the shift?', in the button's own words, and must not " +
+      "suggest something went wrong with the shift. Its buttons are 'రద్దు చేయి' and " +
+      "'పనులను ఉంచి షిఫ్ట్ ముగించు' (worker.endShiftConfirm.confirm).",
+  },
+  {
+    key: "worker.endShiftConfirm.description_unknown",
+    watch: "ఏవీ తొలగిపోవు",
+    note:
+      `${NEW_SECURITY_10} Under that title. The worker must take from it 'the tablet could not ` +
+      "check my saved duties, and ending the shift deletes none of them', so he ends the shift " +
+      "and hands the tablet over; never 'my duties were lost' or 'do not end the shift'. " +
+      "'తనిఖీ' (check) is the plain check word (te-fu-03); 'చూడలేకపోయాం' (could not see) is " +
+      "an option if the crew says that. 'తొలగిపోవు' (will not be removed) must not read as " +
+      "'will not be sent'.",
+  },
+  {
+    key: "worker.outboxUnreadable",
+    watch: "తెరవలేకపోయాం",
+    note:
+      `${NEW_SECURITY_10} A red line above the duty board when the tablet's storage fails: it ` +
+      "could not read the duties saved on it, so it cannot send them now. It replaced the " +
+      "full-queue sentence (worker.queueFull, 'సేవ్ చేసిన పనులు చాలా ఉన్నాయి'), which said " +
+      "the wrong thing here. 'తెరవలేకపోయాం' (could not open) was chosen over the literal " +
+      "'చదవలేకపోయాం' (could not read): check the crew reads it as a tablet fault, never as " +
+      "'too many duties' or 'your duties were deleted'. 'ఇలాగే జరిగితే మేనేజర్‌కు చెప్పండి' " +
+      "follows worker.loadFailed.server.",
+  },
+  {
+    key: "worker.card.sentBack",
+    watch: "తిరిగి పంపారు",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty the verifier (the Cleaner Manager or a ` +
+      "supervisor) sent back to be done again. The crew must read it as 'they sent it back to " +
+      "you to do again', never 'you sent it back'. The duty board says 'తిరిగి పంపబడింది' " +
+      "(tasks.sentBack) for the same thing: pick one form for both.",
+  },
+  {
+    key: "worker.card.sentBackNote",
+    watch: "తిరిగి పంపారు:",
+    note:
+      `${NEW_GRP_DUTIES_1} The box above the duty's Done, with the verifier's reason. {note} ` +
+      "is the verifier's own words as typed, often English: check the line reads well with " +
+      "English or Telugu after the colon, and that the worker takes from it 'fix this, then " +
+      "tap Done'.",
+  },
+  {
+    key: "worker.card.saved",
+    watch: "సేవ్ అయింది",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty whose Done or Skip is saved on the tablet and ` +
+      "waits for the signal to send it; its buttons are locked meanwhile. It must not read as " +
+      "'done and sent'. 'సేవ్' follows the tablet's other saved-duty lines " +
+      "(worker.queuedToast, worker.offlineDraftSaved).",
+  },
+  {
+    key: "worker.card.needsReview",
+    watch: "తనిఖీ అవసరం",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty whose saved Done or Skip needs checking (the ` +
+      "server refused it, an offline draft waits for the worker's confirmation, or it waited " +
+      "too long to send); its buttons stay locked until the worker deals with it in the " +
+      "saved-duties panel. The header and that panel call the same receipts 'సమీక్ష అవసరం' " +
+      "(worker.receipts.review, worker.receipts.reviewCount); this badge uses te-fu-03's plain " +
+      "check word తనిఖీ, as the spec drafted it. Pick one word for the badge, the header and " +
+      "the panel.",
+  },
+  {
+    key: "worker.card.sent",
+    watch: "పంపబడింది",
+    note:
+      `${NEW_GRP_DUTIES_1} The badge on a duty the tablet has just sent, shown as done until ` +
+      "the duty list reloads. It must read as 'sent', so the worker does not do it again. The " +
+      "End shift question says 'ఇంకా పంపబడలేదు' (not sent yet) with the same verb.",
+  },
+  {
+    key: "nav.back.duties",
+    watch: "పనులకు తిరిగి",
+    note:
+      `${NEW_DUTIES_06} The link at the top of the scan and kidding pages a tablet duty opens, ` +
+      "back to the duty board; the vet taps it when there is nothing to record. It says what " +
+      "the manager board's link says (animalDetail.back.tasks, 'Back to tasks'). The tablet " +
+      "redesign (design.md 5.6) drafts 'నా పనులకు తిరిగి' (back to my duties) for its record " +
+      "pages: pick one for the tablet.",
+  },
+  {
+    key: "nav.back.pens",
+    watch: "దొడ్లకు",
+    note:
+      `${NEW_DUTIES_06} On an animal's page opened from the pens board (/buckets). దొడ్లకు is ` +
+      "the glossary's 'to the pens' (TE_PEN.toMany); it changes with the pen word if the crew " +
+      "word test changes it.",
+  },
+  {
+    key: "nav.back.batch",
+    watch: "బ్యాచ్",
+    note:
+      `${NEW_DUTIES_06} On an animal's page opened from a purchase batch; the link reopens ` +
+      "the batch. {id} is the batch number, as 'బ్యాచ్ #{id}' in purchases.detail.title: " +
+      "check that 'కు' reads well right after the number ('బ్యాచ్ #12కు తిరిగి').",
+  },
+  {
+    key: "nav.back.animal",
+    watch: "కు తిరిగి",
+    note:
+      `${NEW_DUTIES_06} On a page opened from another animal's page (its kid, its dam or ` +
+      "sire, its breeding records). {tag} is that animal's ear tag, usually Latin letters and " +
+      "digits ('D-101'), or its number ('#7') when its page was not opened on this device: " +
+      "check 'D-101కు తిరిగి' and '#7కు తిరిగి' both read naturally.",
+  },
+  {
+    key: "nav.back.previous",
+    watch: "వెనక్కి",
+    note:
+      `${NEW_DUTIES_06} The back link to a page the four above do not name (a report, for ` +
+      "one): it must read as 'go back to where you were', never 'go backwards in time' or " +
+      "'undo'.",
+  },
+  {
+    key: "worker.receipts.needsAction",
+    watch: "సమీక్ష అవసరమైన",
+    note:
+      `${NEW_DUTIES_10} The label over the panel's first list: each Done or Skip saved on the ` +
+      "tablet that still waits to send (it goes by itself), or needs the worker (an offline " +
+      "draft to confirm or discard, a refusal to retry or dismiss). It repeats the words of the " +
+      "Clear accepted question (worker.receipts.clearAcceptedDescription). The duty card calls " +
+      "the same receipts 'తనిఖీ అవసరం' (worker.card.needsReview): pick one word for the card, " +
+      "the header and this panel.",
+  },
+  {
+    key: "worker.receipts.acceptedList",
+    watch: "ఆమోదించిన రసీదులు",
+    note:
+      `${NEW_DUTIES_10} The label over the panel's second list: the receipts of duties the ` +
+      "server took, newest first; each row says 'సర్వర్ ఆమోదించింది' (worker.receipts.sent). It " +
+      "follows 'ఆమోదించిన రసీదులను తొలగించు' (worker.receipts.clearAccepted). It must read as " +
+      "'taken by the app', never as a manager's approval: the verifier's check is ధృవీకరణ " +
+      "(tasks.verify).",
+  },
+  {
+    key: "worker.receipts.showAllAccepted",
+    watch: "చూపించు",
+    note:
+      `${NEW_DUTIES_10} The button under the newest 20 accepted receipts. {count} is how many ` +
+      "the tablet holds, always more than 20. 'మొత్తం ... చూపించు' follows the stock page's " +
+      "'మొత్తం నిల్వ చూపించు' (feedingInventory.lowFilter.showAll).",
+  },
+  {
+    key: "worker.receipts.completedLine",
+    watch: "పూర్తయింది",
+    note:
+      `${NEW_DUTIES_11} The first line of a saved Done, in the panel and in the Dismiss ` +
+      "question. 'పూర్తయింది' is the Done button's own word (worker.complete), so the worker " +
+      "matches the line to the button that was tapped. {title} is the duty's title as the card " +
+      "showed it, in the language of that moment (a Telugu title stays Telugu after a switch to " +
+      "English), or 'పని {id}' (worker.receipts.task) for a duty saved before this update. It " +
+      "must read as 'Done: <duty>', never as 'checked and closed by the manager'.",
+  },
+  {
+    key: "worker.receipts.skippedLine",
+    watch: "వదిలేశారు",
+    note:
+      `${NEW_DUTIES_11} The first line of a saved Skip. 'వదిలేశారు' (they left it) is the past ` +
+      "of the Skip button 'వదిలేయి' (worker.skip); the Skip toast says 'వదిలినట్టు గుర్తించాం' " +
+      "(worker.skippedToast) and the reason the tablet sends 'టాబ్లెట్‌లో దాటవేశారు' " +
+      "(worker.skipReason). It must read as 'skipped, not done', so a worker never confirms " +
+      "someone else's Skip as their own Done. Pick one verb for the button, the toast and this " +
+      "line.",
+  },
+  {
+    key: "worker.receipts.animal",
+    watch: "మేక",
+    note:
+      `${NEW_DUTIES_11} Under the title, for a duty about one animal whose title does not name ` +
+      "it. {tag} is the ear tag ('G-12'). 'మేక' follows the duty board's column " +
+      "(tasks.col.animal).",
+  },
+  {
+    key: "worker.receipts.due",
+    watch: "గడువు",
+    note:
+      `${NEW_DUTIES_11} Under the title: the duty's due date ('1, డిసెం 2026'). 'గడువు' follows ` +
+      "the duty board's column (tasks.col.due) and 'గడువు {date}' on the dashboard " +
+      "(dashboard.kiddings.duePrefix); this one has a colon, like the time recorded beside it.",
+  },
+  {
+    key: "worker.receipts.recordedAt",
+    watch: "నమోదు",
+    note:
+      `${NEW_DUTIES_11} Beside the due date: when the Done or Skip was tapped on this tablet ` +
+      "('14, డిసెం 2026 9:00 AM'). 'నమోదు' (entry) must read as 'recorded at', not as a " +
+      "registration; 'నమోదు సమయం' (time recorded) is an alternative.",
+  },
+  {
+    key: "worker.receipts.recordedOffline",
+    watch: "లాగిన్ లేకుండా",
+    note:
+      `${NEW_DUTIES_11} A mark on every Done or Skip recorded on the offline page with no ` +
+      "sign-in: anyone holding the tablet during the shift could have tapped it. It stays after " +
+      "the worker confirms the draft and after it is sent. 'లాగిన్' follows the offline page's " +
+      "link (worker.offlineShift.signIn); other screens say 'సైన్ ఇన్'.",
+  },
+  {
+    key: "worker.receipts.offlineHelp",
+    watch: "మీరే",
+    note:
+      `${NEW_DUTIES_11} Under an offline draft, above its Confirm and Discard buttons ` +
+      "(worker.receipts.confirmOffline, worker.receipts.discardOffline): the worker confirms only " +
+      "a Done or Skip they recorded themselves, and discards any other. 'నిర్ధారించండి' and " +
+      "'తొలగించండి' are the buttons' own verbs. It must not read as 'confirm if the work was " +
+      "done' (someone else may have done it).",
+  },
+  {
+    key: "worker.receipts.dismissDescription",
+    watch: "ఈ రసీదు",
+    note:
+      "Rewritten in duties-11: the Dismiss question used to name 'పని {id}', a number the " +
+      "worker never sees on the board; the duty now shows above this sentence as in the panel, " +
+      "so it says 'this receipt'. Shown under 'ఈ సమీక్ష రసీదును తీసివేయాలా?' " +
+      "(worker.receipts.dismissTitle). No native speaker has read it.",
+  },
+  {
+    key: "farmSelect.loadFailed.title",
+    watch: "లోడ్ కాలేదు",
+    note:
+      `${NEW_SECURITY_11} The farm picker's message, and the tablet setup's farm choice, when ` +
+      "the owner or manager is signed in but the farm list did not load. It must read as 'your " +
+      "farms did not load', never 'you have no farms'. 'లోడ్ కాలేదు' follows the tablet's " +
+      "worker.loadFailed.title ('పనులు లోడ్ కాలేదు').",
+  },
+  {
+    key: "farmSelect.loadFailed.description",
+    watch: "ఫారమ్‌లు లేవని కాదు",
+    note:
+      `${NEW_SECURITY_11} Under that title, above Retry ('మళ్ళీ ప్రయత్నించు', common.retry) and ` +
+      "Sign out ('సైన్ అవుట్'). The owner must take from it 'I am still signed in and my farms " +
+      "are not gone: check the connection and press Retry', so he never creates a second copy of " +
+      "his farm. 'సైన్ ఇన్ అయ్యే ఉన్నారు' (still signed in) is new in the app: check it reads " +
+      "naturally.",
+  },
+  {
+    key: "worker.farmUnavailable.title",
+    watch: "ఫారం లోడ్ కాలేదు",
+    note:
+      `${NEW_SECURITY_11} On the tablet's duty board, and on the PIN door after a reload, when ` +
+      "the worker is still signed in but the farm did not load. The crew must read it as a " +
+      "signal problem, never 'this tablet has no farm' (that is worker.needFarm.title, 'ఈ " +
+      "టాబ్లెట్‌లో ఫారం లేదు').",
+  },
+  {
+    key: "worker.farmUnavailable.description",
+    watch: "షిఫ్ట్ ముగించు",
+    note:
+      `${NEW_SECURITY_11} Under that title, above the large Retry ('మళ్ళీ ప్రయత్నించు'). The ` +
+      "worker must take from it 'I am still signed in: check the signal and press Retry; if " +
+      "someone else needs the tablet, press End shift', in the buttons' own words " +
+      "('షిఫ్ట్ ముగించు', worker.endShift). 'వేరేవాళ్లకు' (for someone else) is colloquial: " +
+      "check it.",
+  },
+  {
+    key: "health.form.componentsLabel",
+    watch: "వేసిన టీకాలు",
+    note:
+      `${NEW_HEALTH_06} The heading over the two ticks on the health form when the linked duty ` +
+      "is the day-20 ET + Tetanus or a pre-kidding ET + TT duty. It must read as 'the vaccines " +
+      `given in this one dose', not 'the vaccines to give'. ${HEALTH_06_PROGRAMMES}`,
+  },
+  {
+    key: "health.form.componentsHint",
+    watch: "దాని టిక్ తీసేయండి",
+    note:
+      `${NEW_HEALTH_06} Under that heading; both ticks start on. The crew must take from it ` +
+      "'one dose gives both; take a tick off only for a vaccine that was not given', never " +
+      "'tick the ones you want'. 'టిక్ తీసేయండి' follows health.validation.beforePurchaseOnlyDose.",
+  },
+  {
+    key: "health.validation.componentsBoth",
+    watch: "సంబంధిత పని లేకుండా",
+    note:
+      `${NEW_HEALTH_06} Shown, and Save waits, when one tick is off. It must read 'this duty ` +
+      "closes only when both were given; if only one was given, ask the vet first, then record " +
+      "it without the linked duty, choosing the one given, Enterotoxaemia (ET) or Tetanus (TT), " +
+      "in Schedule/template name'. 'సంబంధిత పని' is the form's Linked duty box " +
+      "(health.form.linkedDutyLabel) and 'షెడ్యూల్/టెంప్లేట్ పేరు' its Schedule/template " +
+      "name box (health.form.templateLabel, in the form's collapsed Advanced section). That " +
+      "box lists the programmes by their English names, so the two names stay in English. " +
+      "The health-06 repair added 'ask the vet first' and that choice: one vaccine of a " +
+      "pre-kidding dose, recorded on its own, changes the doe's yearly rows (vet sign-off " +
+      "Q4), and a record typed in Telugu without that choice may count for no vaccine. " +
+      "Check 'ముందు పశువైద్యుడిని అడగండి', the case ending after the quoted label " +
+      "('…పేరు’లో') and the 'choose, then record' order.",
+  },
+  {
+    key: "health.log.targetAsEntered",
+    watch: "నమోదు చేసిన లక్ష్య వ్యాధి",
+    note:
+      `${NEW_HEALTH_06} In the health log's notes, for a record linked to a duty whose disease ` +
+      "target the app could not read (a dash, or the name typed in Telugu): the record carries " +
+      "the duty's own vaccine name, and {text} is what was typed. 'లక్ష్య వ్యాధి' is the " +
+      "form's own field label (health.form.diseaseTargetLabel).",
+  },
+  {
+    key: "serverErrors.combinedTargetUnreadable",
+    watch: "యాప్‌కు అర్థం కాలేదు",
+    note:
+      `${NEW_HEALTH_06} The refusal of a day-20 ET + Tetanus or pre-kidding ET + TT dose whose ` +
+      "disease target names neither vaccine in a way the app reads, without both ticks (the " +
+      "form sends the ticks, so the crew meets it rarely). It must not read as 'you typed the " +
+      "wrong disease': the name may be right but in Telugu. The three ways out are 'write both " +
+      "names', 'leave it empty' and 'tick both vaccines'. " +
+      HEALTH_06_PROGRAMMES,
+  },
+  {
+    key: "health.schedule.statusNotApplicable",
+    watch: "అవసరం లేదు",
+    note:
+      `${NEW_HEALTH_07} The status chip on an animal's schedule page for a programme the farm ` +
+      "does not give by age: a conditional one (HS, CCPP, anthrax), a triggered one (tetanus, " +
+      "deworming, the coccidiosis drench) or an advisory one (black quarter, Johne's), and the " +
+      "drench after 6 months. It sits beside 'పూర్తైంది' (done), 'రాబోయేది' (upcoming) and " +
+      "'ఆలస్యం' (overdue). It must read as 'not needed for this goat now', never as 'never " +
+      "needed': the line under the name says when it is given.",
+  },
+  {
+    key: "health.schedule.tierConditional",
+    watch: "షరతుతో",
+    note:
+      `${NEW_HEALTH_07} Under HS, CCPP and anthrax. 'ఫారం పరిస్థితులు' (the farm's ` +
+      "conditions) points to the English note above it (cattle contact, the AHD's village " +
+      "list, a lab result); check 'షరతుతో' reads naturally to the crew.",
+  },
+  {
+    key: "health.schedule.tierTriggered",
+    watch: "కోరినప్పుడే",
+    note:
+      `${NEW_HEALTH_07} Under tetanus, deworming and the coccidiosis drench: given after an ` +
+      "eyelid or dung check, a wound or a sign, never because a date came round. It must not " +
+      "read as 'never give it'.",
+  },
+  {
+    key: "health.schedule.tierAdvisory",
+    note: `${NEW_HEALTH_07} Under black quarter and Johne's disease.`,
+  },
+  {
+    key: "health.schedule.belowMinAgeDose",
+    watch: "లెక్కలోకి రాదు",
+    note:
+      `${NEW_HEALTH_07} Under a vaccine whose recorded dose was given before the kid was old ` +
+      "enough (more than 14 days before the first-dose age, 7 for PPR and goat pox): the dose " +
+      "does not count and the first dose is still asked for. It must not read as 'the record " +
+      "is wrong, delete it'.",
+  },
+  {
+    key: "health.round.youngStockNoteTooYoung",
+    watch: "ఇంకా చిన్నవి",
+    note:
+      `${NEW_HEALTH_07} The herd-round panel's note on a round with no kids' vaccine, gated ` +
+      "by its own age: a worm check lists goats from 2 months. {age} is that age. " +
+      "It follows 'health.round.youngStockNoteGap''s wording ('{age} నెలల లోపు ఉన్న').",
+  },
+  {
+    key: "health.round.youngStockNoteTooYoungOne",
+    watch: "ఇంకా చిన్నది",
+    note: `${NEW_HEALTH_07} The one-kid form of the note above.`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarning",
+    watch: "వారం లోపే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A soft warning on a vaccine review: some listed goats were ` +
+      "drenched less than a week from the date. It must not read as 'do not vaccinate' (since " +
+      "herd-round-deferrals-and-spacing its camp sentence names who still waits: flagged below).",
+  },
+  {
+    key: "health.form.drenchGapDrenchWarning",
+    watch: "వెంటనే మందు ఇవ్వండి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The drench review's form: a goat with eyelid score 4-5 or ` +
+      "bottle jaw is drenched at once whatever the warning.",
+  },
+  {
+    key: "health.review.drenchGapDrench",
+    watch: "వారం కూడా దూరం లేదు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} The mark on one listed goat; {product} as recorded.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrench",
+    watch: "ఈ మేకకు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} A one-goat record's note, shown before it is saved.`,
+  },
+  {
+    key: "health.wormCheck.limits",
+    watch: "పరిమితి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} {pens200}, {pens400}, {pens500} and {sparedPens} are the ` +
+      "pens' Telugu labels, joined by commas. 'ఆరోగ్యంగా ఉన్న పెద్ద ఆడ మేకలు' (healthy adult " +
+      "does) are the ones a pen drench spares. 'ఈ రౌండ్ లిస్టులోని మేకలన్నిటికీ' (every goat " +
+      "of that pen on this round's list) keeps a pen drench to the listed goats, 2 months and " +
+      "older: confirm the crew reads it so in the nursing pen, where young kids stand with " +
+      "their dams.",
+  },
+  {
+    key: "health.wormCheck.sample",
+    watch: "ఫ్లూక్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'ఫ్లూక్ (కాలేయపు జలగ)' for liver fluke and 'కాక్సిడియా' ` +
+      "for coccidia: give the crew's words if they differ.",
+  },
+  {
+    key: "health.wormCheck.close",
+    watch: "పరీక్షించాం — మందు అవసరం లేదు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The exclusion reason the crew types for a goat checked and ` +
+      "not drenched.",
+  },
+  // health-08-worm-checks round-1 repair: the PPR nose rule, the young kid's
+  // own rule and the June-October scoring from 1 month.
+  ...(["taskGen.famacha_round", "taskGen.famacha_wet_season_round", "taskGen.famacha_doe_pens_round"] as const).map(
+    (key) => ({
+      key,
+      watch: "ముక్కు కారుతూ జ్వరం ఉంటే: ఆ మేకను వెంటనే విడదీసి, యజమానికి చెప్పండి",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} The nose rule (suspected PPR, a scheduled disease): the English ` +
+        "'isolate, report' is 'isolate it at once and tell the owner' for the crew; the owner reports it " +
+        "to the vet the same day.",
+    }),
+  ),
+  {
+    key: "taskGen.deworming_round",
+    watch: "1 నెల నిండిన ప్రతి మేకకు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} June to October the check scores every goat from 1 month; the ` +
+      "list (and a pen drench) is goats 2 months and older: '(లిస్టులో 2 నెలలు నిండినవే)'.",
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "చలి ఎక్కువ లేని",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'mild' is neither hot nor cold: it replaced 'పొడిగా చల్లగా', ` +
+      "which could read as a cold morning, a day the register forbids.",
+  },
+  {
+    key: "health.wormCheck.drugs",
+    watch: "2 నెలలు నిండిన మేకలు:",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The drug pairs are for goats 2 months and older only; a younger ` +
+      "kid has its own line. 'మగ పిల్లలు': the owner still decides whether female kids get the " +
+      "levamisole pair too.",
+  },
+  {
+    key: "health.wormCheck.scores",
+    watch: "2 నెలలు నిండిన మేకలకే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The eyelid rules below the pen limit are for goats 2 months and ` +
+      "older only ('దొడ్డి పరిమితి' is the pen's egg limit); a kid under 2 months has its own line, " +
+      "never dewormed for thinness or a score of 3.",
+  },
+  {
+    key: "health.wormCheck.youngKid",
+    watch: "ఒక్కదానికే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A kid under 2 months: alone, never with its pen, fenbendazole ` +
+      "then levamisole by its own weighed weight, recorded on the kid.",
+  },
+  {
+    key: "health.wormCheck.wetSeason",
+    watch: "రెండు వారాల ఫామాచా",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} June to October only: the check is that fortnight's scoring.`,
+  },
+  {
+    key: "health.wormCheck.nose",
+    watch: "PPR కావచ్చు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} Suspected PPR: isolate and tell the owner at once.`,
+  },
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "మామూలు స్కోరింగ్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'మామూలు స్కోరింగ్' (routine scoring) for the Bakrid males' stop ` +
+      "from 4 weeks before Bakrid to a week after it; an ill male is still treated.",
+  },
+  // health-08-worm-checks round-1 repair, continued: the Bakrid hold's end,
+  // the pair an ill lot male gets, the doe pens' levamisole ban, the label
+  // caution on the external-parasite check, the scouring kid, and the round
+  // panel's worm-check notes (young kids and batch-quarantine goats scored
+  // June to October).
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "తర్వాత ఒక వారం వరకు",
+    note: `${NEW_HEALTH_08_WORM_CHECKS} The hold ends a week after Bakrid, as the Bakrid guard's does.`,
+  },
+  {
+    key: "health.wormCheck.bakridLot",
+    watch: "యజమాని చెబితేనే క్లోసాంటెల్",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} An ill lot male gets fenbendazole then levamisole (the short ` +
+      "withdrawal pair); closantel only on the owner's word, and then he misses Bakrid.",
+  },
+  {
+    key: "taskGen.famacha_doe_pens_round",
+    watch: "ఈతకు దగ్గరలో ఉన్న తల్లులకు లెవామిసోల్ వద్దు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} 'near kidding' is the late-pregnant and kidding does (day 100 ` +
+      "on): no levamisole for them; a nursing doe may have it.",
+  },
+  {
+    key: "taskGen.ectoparasite_check_round",
+    watch: "దాహంతో ఉన్న",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The pyrethroid label's caution: never on a sick, weak or thirsty ` +
+      "goat; between 9 and 11 in the morning.",
+  },
+  {
+    key: "health.wormCheck.wetSeason",
+    watch: "క్వారంటైన్‌లో ఉన్న మేకకు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Goats in purchase-batch quarantine are scored too, June to ` +
+      "October; one at eyelid score 4-5 or with bottle jaw is reported to the owner at once.",
+  },
+  {
+    key: "health.wormCheck.scours",
+    watch: "కాక్సిడియోసిస్ మందు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} A scouring kid from 3 weeks: the coccidiosis medicine and oral ` +
+      "fluids (ORS) the same day, a dung sample, and the owner told.",
+  },
+  ...(["health.round.youngStockNoteWetCheck", "health.round.youngStockNoteWetCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: key.endsWith("One") ? "ఈ పరీక్షే దానికీ" : "ఈ పరీక్షే వాటికీ",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} June to October a worm check is also the young kids' eyelid ` +
+        "scoring from 1 month; they are still never dewormed from the round or with their pen.",
+    }),
+  ),
+  ...(["health.round.quarantineNoteWormCheck", "health.round.quarantineNoteWormCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: "లెక్కలోకి రాదు",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} A worm check credits no earlier deworming: a released goat ` +
+        "joins it and is checked like the rest.",
+    }),
+  ),
+  ...(["health.round.quarantineNoteWetCheck", "health.round.quarantineNoteWetCheckOne"] as const).map(
+    (key) => ({
+      key,
+      watch: "వెంటనే యజమానికి చెప్పండి",
+      note:
+        `${NEW_HEALTH_08_WORM_CHECKS} June to October the batch's goats are scored at the check too; ` +
+        "one at eyelid score 4-5 or with bottle jaw is reported to the owner, never dewormed from the round.",
+    }),
+  ),
+  // health-08-worm-checks round-2 repair: wherever a June-October worm check
+  // sends the crew to the quarantine pen (the batch's goats, a kid born
+  // there), it keeps the batch's arrival-duty rule: that pen last, with its
+  // own boots and tools, never with the herd.
+  ...([
+    "health.wormCheck.wetSeason",
+    "health.round.quarantineNoteWetCheck",
+    "health.round.quarantineNoteWetCheckOne",
+    "health.round.youngStockNoteWetCheck",
+    "health.round.youngStockNoteWetCheckOne",
+  ] as const).map((key) => ({
+    key,
+    watch: QUARANTINE_PEN_LAST,
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} The quarantine pen is scored last, after all the other pens, ` +
+      "with its own boots and tools, then hands washed with soap: the arrival duty's rule ('మిగతా " +
+      "అన్ని మేకల తర్వాత చివర్లో … వేరు బూట్లు/పనిముట్లు'). Check that it never reads as scoring " +
+      "them together with the herd.",
+  })),
+  // health-08-worm-checks round-3 repair: the order of the work. A pen's
+  // record through a worm check writes a deworming for every goat its review
+  // lists, so the goats checked and not dewormed come off the list first.
+  {
+    key: "health.wormCheck.close",
+    watch: "ఆ తర్వాతే ఒక్కో దొడ్డి లిస్టును సమీక్షించి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: the order of the work once a pen's count is back. ` +
+      "First every goat checked and not dewormed is taken off the list ('ముందుగా … " +
+      "తీసివేయండి'), and only then is each pen recorded: a pen's record marks every goat it still " +
+      "lists as dewormed. Check that it never reads as 'record the pen, then take the others " +
+      "off'. 'ఒకే మేక' and 'సంబంధిత పని' are the form's own labels.",
+  },
+  {
+    key: "health.round.explainerWormCheck",
+    watch: "దొడ్డి నమోదు చేసే ముందు",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: the round panel's first line on a worm check, in place ` +
+      "of the general 'record every listed goat': deworm only the goats the rules pick, and take " +
+      "the others off the list before the pen is recorded.",
+  },
+  {
+    key: "health.form.wormCheckReviewNote",
+    watch: "ఇంకా నమోదు చేయకండి",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: on a worm check's pen review, above the Record ` +
+      "button: recording now marks every listed goat as dewormed, so a goat checked and not " +
+      "dewormed is taken off the list first. It must read as 'wait', not 'never record'.",
+  },
+  {
+    key: "health.form.herdRoundScopeHintWormCheck",
+    watch: "దొడ్డి వారీగా",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 3: under 'Apply to' when a worm check is linked, in place ` +
+      "of the general herd-round hint: the check is recorded pen by pen, after the goats checked " +
+      "and not dewormed are taken off the list.",
+  },
+  // health-08-worm-checks round 4: a pen's goats are taken off the list only
+  // once its egg count is back from the lab (the count decides the pen's
+  // drench; a goat taken off cannot be put back, and the check closes once
+  // nothing is left), and a goat dewormed on the check day is recorded on the
+  // goat itself.
+  ...([
+    ["health.wormCheck.close", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చే వరకు"],
+    ["health.round.explainerWormCheck", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే"],
+    ["health.form.wormCheckReviewNote", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చే వరకు"],
+    ["health.form.herdRoundScopeHintWormCheck", "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే"],
+  ] as const).map(([key, watch]) => ({
+    key,
+    watch,
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 4: wait for the pen's egg count from the lab ` +
+      "('పేడ నమూనాలో గుడ్ల లెక్క'), and only then take its goats off the list: a goat taken off " +
+      "cannot be put back. A goat dewormed on the check day is recorded on the goat itself " +
+      "('ఆ మేక మీదే నమోదు'), with Linked duty set to none ('— ఏదీ లేదు —'గా మార్చి). Check " +
+      "that it never reads as 'take them off on the check day'.",
+  })),
+  {
+    key: "health.round.excludeWormCheck",
+    watch: "గుడ్ల లెక్క ల్యాబ్ నుంచి వచ్చిన తర్వాతే",
+    note:
+      `${NEW_HEALTH_08_WORM_CHECKS} Round 4: beside the Exclude button on a worm check: take a goat ` +
+      "checked and not dewormed off the list only once its pen's egg count is back from the lab; " +
+      "a goat taken off cannot be put back, and the check is complete once nothing is left. It " +
+      "must read as 'wait', not 'never take a goat off'.",
+  },
+  // kidding-litter-and-colostrum.
+  {
+    key: "taskGen.kid_coccidiosis_check",
+    watch: "నీళ్ల విరేచనాలు లేదా రక్త విరేచనాలు ఉన్న పిల్లకు ఈ రోజే కాక్సిడియోసిస్ మందు",
+    note:
+      `${CHANGED_KIDDING_LITTER} The drug goes the same day only to a kid with watery or bloody ` +
+      "scours, with ORS; 'గ్రాముకు 5,000 లేదా ఎక్కువ' oocysts without scours means new bedding and " +
+      "a recount in 7 days, no drug. It must never read as 'dose the whole litter'.",
+  },
+  {
+    key: "taskGen.kid_coccidiosis_check_problem_window",
+    watch: "కాక్సిడియోసిస్ సమస్య ఉన్న ప్రసవాల కాలం",
+    note:
+      `${NEW_KIDDING_LITTER} Shown in place of the 4-week check's usual text in a kidding season ` +
+      "with a coccidiosis case in another litter, this year or last year ('కాక్సిడియోసిస్ సమస్య ఉన్న " +
+      "ప్రసవాల కాలం', never 'confirmed this season'): toltrazuril (టోల్ట్రాజురిల్) 20 mg per kg once " +
+      "('ఒక్కసారి'), only to each kid up to 6 weeks and 20 kg not yet given a coccidiosis drug " +
+      "('ఇంకా కాక్సిడియోసిస్ మందు ఇవ్వని'); a scouring kid given no toltrazuril gets amprolium " +
+      "(ఆంప్రోలియం, a new transliteration). It must never read as 'dose every kid today'.",
+  },
+  {
+    key: "taskGen.kid_weaning_parasite_check",
+    watch: "ఫామాచా స్కోరు 3 లేదా ఎక్కువ ఉన్న పిల్లలకే",
+    note:
+      `${CHANGED_KIDDING_LITTER} 400 eggs per gram or more in the pooled sample: deworm every kid; ` +
+      "below it, only the kids at FAMACHA 3 or more.",
+  },
+  {
+    key: "taskGen.kid_early_et",
+    watch: "జున్ను పాలతో ET రక్షణ రాని పిల్లకు ముందస్తు ET టీకా",
+    note:
+      `${NEW_KIDDING_LITTER} A kid whose dam was not boosted before kidding, or that had no ` +
+      "colostrum within 2 hours, gets ET at 7 days old; 'ముందస్తు' is 'early'. The record dates its " +
+      "booster 28 days later ('బూస్టర్ తేదీ నమోదవుతుంది').",
+  },
+  { key: "taskGen.kid_early_et_booster", watch: "క్వారంటైన్‌లో ఉన్న పిల్లకు", note: NEW_KIDDING_LITTER },
+  {
+    key: "taskGen.post_kidding_et_tt",
+    watch: "దీని ET టీకాల కోర్సు పూర్తి కాలేదు",
+    note:
+      `${NEW_KIDDING_LITTER} A dam whose ET course was not complete at kidding: one ET + TT dose at ` +
+      "the first vaccination day (the 1st or the 15th) from 14 days after kidding.",
+  },
+  {
+    key: "taskGen.post_kidding_tt",
+    watch: "ET మాత్రమే పడింది",
+    note:
+      `${NEW_KIDDING_LITTER} She had ET without tetanus ('ET మాత్రమే పడింది'): her dose before ` +
+      "kidding, or her answer to her ET + TT after kidding, was an ET-only vial. Tetanus toxoid " +
+      "if the farm has it ('ధనుర్వాతం టాక్సాయిడ్ ఉంటే అది వేయండి'), otherwise she waits for her next " +
+      "ET + TT.",
+  },
+  {
+    key: "taskGen.dry_off_udder_check",
+    watch: "పాలు ఆగే వరకు పొదుగు పరీక్ష",
+    note:
+      `${NEW_KIDDING_LITTER} A dam with no live kid, one duty a day for 14 days ('{days} రోజుల్లో ` +
+      "{day}వ రోజు'): feel the udder for warmth, hardness or swelling and look for clots. 'పాలు ఆగే " +
+      "వరకు' is meant as 'while she dries off'.",
+  },
+  { key: "kidding.history.damEtBoosted", watch: "ET బూస్టర్ పడింది", note: NEW_KIDDING_LITTER },
+  { key: "kidding.history.damEtNotBoosted", watch: "ET బూస్టర్ పడలేదు", note: NEW_KIDDING_LITTER },
+  { key: "kidding.history.etUnprotected", watch: "7 రోజులకు ET టీకా", note: NEW_KIDDING_LITTER },
+  {
+    key: "kidding.coccidiosis.description",
+    watch: "మిగతా ఈతల పిల్లలకు",
+    note:
+      `${NEW_KIDDING_LITTER} Recorded only on a lab-confirmed case or a post-mortem. Every kid of ` +
+      "3 weeks to 6 months in the litter's pen is treated now by the scours rule; the window's " +
+      "other litters ('మిగతా ఈతల పిల్లలకు') and the same window next year get toltrazuril once at " +
+      "their 4-week check, only for kids up to 6 weeks and 20 kg not yet given a coccidiosis " +
+      "drug ('మందు ఇవ్వని'). The litter's own check keeps the sample rule unless its kids were " +
+      "under 3 weeks old on the day it was confirmed ('3 వారాల కంటే చిన్నవైతే').",
+  },
+  { key: "kidding.dialog.colostrumHint", watch: "7 రోజుల వయసులో ET టీకా", note: NEW_KIDDING_LITTER },
+  {
+    key: "health.form.kidEarlyEtNextDueHint",
+    watch: "28 రోజుల తర్వాత",
+    note: `${NEW_KIDDING_LITTER} Leave the next-due date empty on a kid's early ET dose.`,
+  },
+  {
+    key: "health.form.useRecentDateHint",
+    watch: "మోతాదులు ఎప్పుడు ఇచ్చారో",
+    note: CHANGED_MEDICINE_REGISTER,
+  },
+  { key: "serverErrors.prohibitedMedicine", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.withdrawalBelowRule", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.medicineCaution", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.medicineContentsMismatch", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.medicineAlternatives", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.medicineDuplicate", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.dosedOnRange", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.omission", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.prohibitedFlag", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.omissionVaccine", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.omissionProgramme", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.programmeDewormer", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.programmeSellerDose", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.programmeCoccidiostat", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.noMedicineProgramme", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.noMedicine", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.vaccineTreatmentProgramme", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.vaccineProgrammeMismatch", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.strengthMismatch", note: NEW_MEDICINE_REGISTER },
+  { key: "serverErrors.solidStrength", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.fenbendazole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.albendazole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.triclabendazole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.levamisole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.tetramisole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.ivermectin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.moxidectin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.doramectin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.eprinomectin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.abamectin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.closantel", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.rafoxanide", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.oxyclozanide", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.niclosamide", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.toltrazuril", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.amprolium", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.cypermethrin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.deltamethrin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.flumethrin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.amitraz", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.chlorpyrifos", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.coumaphos", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.diazinon", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.dichlorvos", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.malathion", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.phoxim", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.trichlorfon", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.fenthion", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.propetamphos", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.ethion", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.oxytetracycline", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.tylosin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.enrofloxacin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.ceftiofur", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.penicillin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.meloxicam", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.flunixin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.nitrofuran", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.nitroimidazole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.glycopeptide", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.chloramphenicol", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.colistin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.streptomycin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.dihydrostreptomycin", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.sulphamethoxazole", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.substance.carbadox", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.BENZIMIDAZOLE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.IMIDAZOTHIAZOLE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.MACROCYCLIC_LACTONE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.SALICYLANILIDE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.COCCIDIOSTAT", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.PYRETHROID", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.ORGANOPHOSPHATE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.FORMAMIDINE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.ANTIBIOTIC", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.NSAID", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.class.PROHIBITED", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.LABEL", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.TABLE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.OFF_LABEL", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.DEFAULT", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.UNREGISTERED", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.UNNAMED", note: NEW_MEDICINE_REGISTER },
+  { key: "medicine.rule.PROHIBITED_GIVEN", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.title", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.loading", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.failed", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.failedReason", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.holdUntil", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.holdBasis", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.noHold", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.unregistered", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.unnamed", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.unnamedNoTick", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.archivedMatch", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.archivedMatchNoHold", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.antiCoccidialUnknown", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.noMedicine", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.noMedicineHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.courseDays", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.courseDaysHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.amproliumHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.authority", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.authorityHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.doseDayTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.doseDayOn", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.doseDayToday", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.doseDayHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.doseDayTooLate", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibitedTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibitedGiven", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibitedMisread", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibitedOwnRecord", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.alternativesTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionsTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.everyGoat", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.salicylanilideRepeat", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.salicylanilideTwice", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.salicylanilideCourse", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.closantelYearlyLimit", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.albendazoleFemale", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.levamisoleLatePregnancy", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.levamisoleLateCourse", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.levamisoleLateBucket", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.levamisoleWithOrganophosphate", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.organophosphate", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.nonPyrethroid", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.bakridWithdrawal", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.bakridTypedHold", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.doubleDose", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.caution.doubleDoseDay", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.omit", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.keepOnly", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.leaveOut", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.ownFirst", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.givenAnyway", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.keepDate", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.choice.tickAll", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.note.saleStockPair", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.note.singleDrenchGroup", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.band", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.own", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.mgOnly", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.weighFirst", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.byLabel", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.fromList", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.noAlbendazole", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.doubleDose", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.givenEarlier", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.dilute", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.dose.strength", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pairsTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pair.saleStock", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pair.other", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.scoursNote", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.manure", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.testDip", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.fmd", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.rowsTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.row", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.rowNoHold", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.leftOutNote", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.leftOutPlainNote", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.leftOutList", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.putBack", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.givenEditor", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.givenEditorLeaveOut", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.givenEditorLastProduct", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.vaccineEveryGoat", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedureTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionProcedureTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibitedProcedureTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricideTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.manureTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pickerLabel", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pickerHint", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pickerEmpty", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.pickerAdd", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.suggest", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.headerLink", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step5", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step6", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step7", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step8", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step9", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.procedure.step10", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionProcedure.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionProcedure.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionProcedure.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.cautionProcedure.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibited.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibited.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibited.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.prohibited.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step5", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step6", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step7", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.acaricide.step8", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.manure.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.manure.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "health.medicine.manure.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step5", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedure.step6", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleHolds.step1", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleHolds.step2", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleHolds.step3", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleHolds.step4", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.title", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.description", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.add", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.showArchived", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.archivedBadge", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.archive", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.archived", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.saved", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.empty", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.emptyHint", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.loadFailed", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.readOnly", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.column.name", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.column.kind", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.column.ingredients", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.column.hold", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.kind.MEDICINE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.kind.VACCINE", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.holdDays", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.noHold", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.longNudge", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.strengthPercent", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.title", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.name", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.kind", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.route", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.composition", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.ingredients", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.strength", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.strengthHint", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.banned", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.goatDays", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.nil", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.nilRequired", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.longestDays", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.programmes", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.notes", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.dialog.save", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.title", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.refused", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.withdrawal", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.dose", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.rules", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.pairs", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.reference.youngKid", note: NEW_MEDICINE_REGISTER },
+  { key: "medicines.procedureTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.withdrawalHold", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.fmdBlemish", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleHoldsTitle", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleCheckLoading", note: NEW_MEDICINE_REGISTER },
+  { key: "animalDetail.statusDialog.saleCheckFailed", note: NEW_MEDICINE_REGISTER },
+  { key: "tasks.recordTreatment", note: NEW_MEDICINE_REGISTER },
+  { key: "tasks.recordTreatmentHint", note: NEW_MEDICINE_REGISTER },
+  { key: "worker.recordTreatment", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.authority", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.course", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.dosedOn", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.manure", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.productsGiven", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.productsLeftOut", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.noMedicine", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.marks", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.SALICYLANILIDE_REPEAT", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.CLOSANTEL_YEARLY_LIMIT", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.ALBENDAZOLE_FEMALE", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.LEVAMISOLE_LATE_PREGNANCY", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.LEVAMISOLE_WITH_ORGANOPHOSPHATE", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.ORGANOPHOSPHATE", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.NON_PYRETHROID_ACARICIDE", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.BAKRID_WITHDRAWAL", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.DOUBLE_DOSE", note: NEW_MEDICINE_REGISTER },
+  { key: "health.log.markKind.PROHIBITED_GIVEN", note: NEW_MEDICINE_REGISTER },
+  { key: "doc.title.medicines", note: NEW_MEDICINE_REGISTER },
+  // medicine-fu-01: every key it added, and every one whose text it changed.
+  ...MEDICINE_FU_01_NEW_KEYS.map((key) => ({ key, note: NEW_MEDICINE_FU_01 })),
+  ...MEDICINE_FU_01_CHANGED_KEYS.map((key) => ({ key, note: CHANGED_MEDICINE_FU_01 })),
+  // herd-round-deferrals-and-spacing: every key it added, and the four drench-gap
+  // warnings whose camp sentence it rewrote.
+  {
+    key: "health.vaxGuide.title",
+    watch: "టీకా వేసే ముందు",
+    note:
+      `${NEW_HRDS} The title of the health page's 'Before you vaccinate' steps, shown above a vaccine record (docs/field-workflows.md, P1).`,
+  },
+  {
+    key: "health.vaxGuide.step1",
+    watch: "లిస్టును దాని పని నుంచే తెరవండి",
+    note:
+      `${NEW_HRDS} Step 1: open the list from its duty; the goats the app leaves out today are shown under it, each with the reason and the day her dose is owed. The reason bullets follow it. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.vaxGuide.reason.diseaseHold",
+    watch: "నిషేధం తీసేవరకు ఏ టీకా వద్దు",
+    note: `${NEW_HRDS} A reason bullet of step 1. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.vaxGuide.reason.mayBeInKid",
+    watch: "చూడి అయ్యుండొచ్చనే",
+    note:
+      `${NEW_HRDS} A reason bullet: a doe that may be in kid gets no goat pox, and PPR only when the list shows her. Check that 'చూడి అయ్యుండొచ్చు' reads 'may be in kid', never 'is in kid'.`,
+  },
+  {
+    key: "health.vaxGuide.reason.nearKidding",
+    watch: "ఈతకు 2 వారాల ముందు నుంచి",
+    note: `${NEW_HRDS} A reason bullet: no vaccine from 2 weeks before kidding to 2 weeks after.`,
+  },
+  {
+    key: "health.vaxGuide.reason.earlyPregnancy",
+    watch: "42 రోజులు నిండని",
+    note: `${NEW_HRDS} A reason bullet: a doe served less than 42 days ago. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.vaxGuide.reason.bakridLot",
+    watch: "బక్రీద్ అమ్మకానికి ఉంచిన మగ మేకలు",
+    note:
+      `${NEW_HRDS} A reason bullet: the males kept for the Bakrid sale get no FMD in the 60 days before Bakrid and no vaccine in the last 28.`,
+  },
+  {
+    key: "health.vaxGuide.reason.spacing",
+    watch: "వారం లోపు గాలికుంటు",
+    note: `${NEW_HRDS} A reason bullet: FMD waits a week after an ET or tetanus dose. ${HRDS_NAMES}`,
+  },
+  {
+    key: "health.vaxGuide.reason.marketReady",
+    watch: "అమ్మకానికి సిద్ధంగా ఉన్న మగ మేకలు",
+    note: `${NEW_HRDS} A reason bullet: males ready for sale get no FMD.`,
+  },
+  {
+    key: "health.vaxGuide.reason.notFit",
+    watch: "గత 2 వారాల్లో",
+    note:
+      `${NEW_HRDS} A reason bullet: a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose). ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.vaxGuide.step2",
+    watch: "40.0 °C లేదా ఎక్కువ అంటే జ్వరం",
+    note:
+      `${NEW_HRDS} Step 2: pen the listed goats in the shade in the cool of the morning, vials on ice; look at each goat, and take the temperature of a dull, coughing or scouring one after she rests: 40.0 °C or more is a fever. 'ఫామాచా', 'దవడ కింద వాపు', 'శరీర స్థితి స్కోరు' and 'విరేచనాలు' follow the worm-check and FAMACHA strings.`,
+  },
+  {
+    key: "health.vaxGuide.step3",
+    watch: "లైవ్ టీకాలు",
+    note:
+      `${NEW_HRDS} Step 3: any of the signs stops the live vaccines; only a fever or a sick goat stops the killed ones. ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.vaxGuide.step4",
+    watch: "రెండోసారి కూడా తగకపోతే",
+    note:
+      `${NEW_HRDS} Step 4: mark each such goat 'Not fit today' before recording; she waits 2 weeks, is asked for again at the next 1st or 15th, and the vet is asked to examine her at a second failure. The three sub-steps follow it. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.vaxGuide.step4Drench",
+    watch: "ఐదు అంశాల పరీక్ష ప్రకారం",
+    note:
+      `${NEW_HRDS} Step 4's first sub-step: a goat with eyelid 4-5, bottle jaw or very thin is drenched now on her own record; a goat in the quarantine pen is never drenched from the list (the owner is told).`,
+  },
+  {
+    key: "health.vaxGuide.step4Fever",
+    watch: "ఆమెను వేరుగా ఉంచండి",
+    note:
+      `${NEW_HRDS} Step 4's second sub-step: a fever with these signs may be PPR or goat pox: keep her apart, tell the owner at once, and her pen gets no vaccine today. It must read as urgent.`,
+  },
+  {
+    key: "health.vaxGuide.step4Other",
+    watch: "అదే రోజు యజమానికి",
+    note: `${NEW_HRDS} Step 4's last sub-step.`,
+  },
+  {
+    key: "health.vaxGuide.step5",
+    watch: "కారణంతో వదిలేయండి",
+    note:
+      `${NEW_HRDS} Step 5: before recording, leave out with the reason a listed goat that was not vaccinated; never vaccinate a sick goat; while a disease hold is open her pen gets no vaccine, and other pens only if the government (AHD) vet agrees. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.vaxGuide.step6",
+    watch: "'బాకీ టీకాలు' లిస్టులో",
+    note:
+      `${NEW_HRDS} Step 6: the owed list, the government camp, and the 'Vaccinated anyway' tick, whose words must match health.form.vaccinatedAnyway's 'అయినా టీకా వేశారు'. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.deferral.diseaseHold",
+    watch: "{disease} అనుమానం",
+    note:
+      `${NEW_HRDS} The reason beside a left-out goat: a disease hold since {since}, with the suspected disease's name. ${HRDS_HOLD_WORD} ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.diseaseHoldNoDetail",
+    watch: "కదలిక నిషేధం: నిషేధం తీసేవరకు",
+    note: `${NEW_HRDS} The same reason with no disease named.`,
+  },
+  {
+    key: "health.deferral.inContact",
+    watch: "మేకతో కలిసి ఉంది",
+    note: `${NEW_HRDS} The reason for a goat penned with a goat under a disease hold.`,
+  },
+  {
+    key: "health.deferral.nearTerm",
+    watch: "సుమారు {ekd} న ఈనాలి",
+    note:
+      `${NEW_HRDS} The reason for a doe due to kid about {ekd} (her expected kidding date). ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.kidded",
+    watch: "{on} న ఈనింది",
+    note: `${NEW_HRDS} The reason for a doe that kidded on {on}.`,
+  },
+  {
+    key: "health.deferral.aborted",
+    watch: "(గర్భస్రావం)",
+    note:
+      `${NEW_HRDS} The reason for a doe that lost her pregnancy on {on}: check that 'చూడి పోయింది (గర్భస్రావం)' is plain and gentle.`,
+  },
+  {
+    key: "health.deferral.kiddingPen",
+    watch: "ఈత దొడ్డిలో ఉంది",
+    note:
+      `${NEW_HRDS} The reason for a doe in the kidding pen who has not kidded yet: 'ఈత దొడ్డి' must be the name the crew uses for that pen.`,
+  },
+  {
+    key: "health.deferral.bakridFmd",
+    watch: "60 రోజుల్లో గాలికుంటు",
+    note:
+      `${NEW_HRDS} The reason for a male of the Bakrid lot: no FMD in the 60 days before Bakrid ({festival}). ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.bakridVaccine",
+    watch: "28 రోజుల్లో ఏ టీకా వద్దు",
+    note: `${NEW_HRDS} The same lot: no vaccine at all in the 28 days before Bakrid.`,
+  },
+  {
+    key: "health.deferral.marketReady",
+    watch: "60 రోజుల్లో అమ్మే అవకాశం",
+    note:
+      `${NEW_HRDS} The reason for a male ready for sale: no FMD while his sale is expected within 60 days.`,
+  },
+  {
+    key: "health.deferral.pprLate",
+    watch: "90వ రోజు నుంచి PPR వద్దు",
+    note: `${NEW_HRDS} The reason for a doe on day {day} of her pregnancy: no PPR from day 90.`,
+  },
+  {
+    key: "health.deferral.pprPossible",
+    watch: "ఈనిన తర్వాతే PPR",
+    note:
+      `${NEW_HRDS} The reason for a doe that may be in kid and already had an adult PPR dose: check that 'పెద్దయ్యాక ఇప్పటికే PPR పడింది' reads 'already had a PPR dose as an adult'.`,
+  },
+  {
+    key: "health.deferral.livePossible",
+    watch: "చూడి అనుమానం ఉన్నంత వరకు",
+    note: `${NEW_HRDS} The reason for a doe that may be in kid: no live vaccine, {programme} names it (goat pox or anthrax; changed by repair 1). ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.deferral.livePossibleUnnamed",
+    watch: "పేరు లేని టీకా వద్దు",
+    note:
+      `${NEW_HRDS} The same for a vaccine recorded with no programme name (it may be a live one).`,
+  },
+  {
+    key: "health.deferral.pprDayUnknown",
+    watch: "చూడి రోజు తెలియదు",
+    note:
+      `${NEW_HRDS} The reason for a doe that may be in kid with no service on record, so her day is unknown. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.deferral.early",
+    watch: "చూడి 42వ రోజు వరకు",
+    note:
+      `${NEW_HRDS} The reason for a doe served {day} days ago: no vaccine before day 42 of her pregnancy. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.deferral.spacingDose",
+    watch: "7 రోజులు గాలికుంటు టీకా ఆగాలి",
+    note:
+      `${NEW_HRDS} The reason for FMD within 7 days of an ET or tetanus dose given on {on}. ${HRDS_NAMES}`,
+  },
+  {
+    key: "health.deferral.spacingListed",
+    watch: "అది పడిన 7 రోజుల తర్వాతే",
+    note:
+      `${NEW_HRDS} The same while the ET or tetanus dose is still due ({due}, the day its list is due).`,
+  },
+  {
+    key: "health.deferral.fitness",
+    watch: "మళ్లీ చూసే వరకు ఆగాలి",
+    note:
+      `${NEW_HRDS} The reason for a goat marked not fit on {marked_on}; {signs} lists the signs in Telugu. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.deferral.unknown",
+    watch: "ఈరోజు ఈ టీకా నుంచి వదిలేశారు",
+    note:
+      `${NEW_HRDS} The fallback for a reason this screen does not know yet ({reason} is its code).`,
+  },
+  {
+    key: "health.deferral.owedFrom",
+    watch: "నుంచి బాకీ",
+    note: `${NEW_HRDS} After a reason: the day her dose is owed from. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.deferral.owedFromEstimated",
+    watch: "సుమారు {date} నుంచి బాకీ",
+    note: `${NEW_HRDS} The same from an estimated day (an expected kidding date).`,
+  },
+  {
+    key: "health.deferral.owedWhenEnds",
+    watch: "కారణం తీరాక బాకీ",
+    note: `${NEW_HRDS} The same when the end of the reason is not known yet (a hold still open).`,
+  },
+  {
+    key: "health.deferral.line",
+    note:
+      `${NEW_HRDS} One left-out goat in a list or a refusal: tag, vaccine, reason, then the owed day. It is only punctuation around the placeholders: check the order reads naturally in Telugu.`,
+  },
+  {
+    key: "health.deferral.anyVaccine",
+    watch: "ఏ టీకా అయినా",
+    note: `${NEW_HRDS} Stands in for the vaccine's name when the reason stops every vaccine.`,
+  },
+  {
+    key: "health.fitness.legend",
+    watch: "ఈరోజు టీకాకు తగదు",
+    note: `${NEW_HRDS} The 'Not fit today' panel's title on a vaccine list. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.fitness.sign.FAMACHA_4_5",
+    watch: "కనురెప్ప రంగు 4 లేదా 5",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.sign.BOTTLE_JAW",
+    watch: "దవడ కింద వాపు",
+    note: `${NEW_HRDS} A sign on the panel; the worm-check word for bottle jaw.`,
+  },
+  {
+    key: "health.fitness.sign.BCS_UNDER_2",
+    watch: "శరీర స్థితి స్కోరు 2",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.sign.FEVER",
+    watch: "జ్వరం (40.0 °C",
+    note: `${NEW_HRDS} A sign on the panel: a fever is recorded only with the temperature taken.`,
+  },
+  {
+    key: "health.fitness.sign.ILL",
+    watch: "నీరసంగా లేదా జబ్బుగా",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.temperature",
+    watch: "మలద్వారం వద్ద",
+    note:
+      `${NEW_HRDS} The temperature box: rectal, in °C. Give the crew's words for taking it if they differ.`,
+  },
+  {
+    key: "health.fitness.mark",
+    watch: "ఈరోజు టీకాకు తగదు",
+    note: `${NEW_HRDS} The panel's button. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.fitness.markCount",
+    watch: "మేకలకు 'ఈరోజు టీకాకు తగదు' అని గుర్తు పెట్టండి",
+    note: `${NEW_HRDS} The button with the number of goats ticked.`,
+  },
+  {
+    key: "health.fitness.markCountOne",
+    watch: "మేకకు 'ఈరోజు టీకాకు తగదు' అని గుర్తు పెట్టండి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.fitness.done",
+    watch: "ఆపే టీకాలు ఆమెకు ఆగుతాయి",
+    note: `${NEW_HRDS} The toast after a mark whose signs stop a vaccine.`,
+  },
+  {
+    key: "health.fitness.doneKilledOnly",
+    watch: "ఈరోజూ వేయొచ్చు",
+    note:
+      `${NEW_HRDS} The toast after a mark whose signs stop only the live vaccines: the killed ones can still be given today. ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.fitness.vetReview",
+    watch: "పశువైద్యుడిని ఆమెను చూడమని",
+    note: `${NEW_HRDS} The toast when a second failure asks the vet to examine her.`,
+  },
+  {
+    key: "health.fitness.feverWithSigns",
+    watch: "రోగ అనుమానంతో కదలిక నిషేధం యజమాని పెడతారు",
+    note:
+      `${NEW_HRDS} The warning beside a fever: keep her apart and tell the owner now; only the owner places the hold. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.fitness.pickGoats",
+    watch: "తగని మేకలకు టిక్ పెట్టి",
+    note: `${NEW_HRDS} The panel's hint.`,
+  },
+  {
+    key: "health.fitness.goat",
+    watch: "{tag} టీకాకు తగదు",
+    note: `${NEW_HRDS} One goat's tick on the panel.`,
+  },
+  {
+    key: "health.fitness.void",
+    watch: "ఈ గుర్తు రద్దు చేయండి",
+    note: `${NEW_HRDS} The button that voids a wrong mark; 'రద్దు' follows health.void.*.`,
+  },
+  {
+    key: "health.fitness.voidReason",
+    watch: "ఈ గుర్తు ఎందుకు తప్పు",
+    note: `${NEW_HRDS} The void's reason box.`,
+  },
+  {
+    key: "health.fitness.voided",
+    watch: "గుర్తు రద్దయింది",
+    note: `${NEW_HRDS} The toast after a void. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.fitness.openMarks",
+    watch: "గత 2 వారాల్లో",
+    note: `${NEW_HRDS} Repair 1: the heading of the Not-fit panel's open marks of the last 2 weeks (each can be voided by whoever may).`,
+  },
+  {
+    key: "health.fitness.openMark",
+    watch: "{date}న {signs}",
+    note: `${NEW_HRDS} Repair 1: one open mark: the goat's tag, the day and the signs marked.`,
+  },
+  {
+    key: "health.fitness.temperatureRange",
+    watch: "ఒక దశాంశ అంకె వరకు",
+    note: `${NEW_HRDS} Repair 1: a temperature typed outside 30.0-45.0 °C or with more than one decimal.`,
+  },
+  {
+    key: "health.round.progressDeferred",
+    watch: "ప్రస్తుతానికి ఒక టీకా నుంచి వదిలేశారు",
+    note:
+      `${NEW_HRDS} The herd-round panel's count of goats left out of a vaccine for now. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.round.progressDeferredOne",
+    watch: "మేకను ప్రస్తుతానికి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.round.exclusionKind",
+    watch: "ఎందుకు వదిలేశారు",
+    note: `${NEW_HRDS} The label of the leave-out reason's choice.`,
+  },
+  {
+    key: "health.round.exclusionKind.OTHER",
+    watch: "తర్వాతి 1వ లేదా 15వ తేదీన మళ్లీ అడుగుతుంది",
+    note: `${NEW_HRDS} The first choice: her dose stays owed. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.round.exclusionKind.NOT_ELIGIBLE",
+    watch: "అర్హత లేదు",
+    note: `${NEW_HRDS} The choice that ends the dose here (the vet's decision, or too young).`,
+  },
+  {
+    key: "health.round.exclusionKind.NO_DOSE_OWED",
+    watch: "టీకా బాకీ లేదు",
+    note: `${NEW_HRDS} The owner's choice: no dose is owed.`,
+  },
+  {
+    key: "health.round.exclusionKind.LEFT_THE_HERD",
+    watch: "మంద నుంచి వెళ్లిపోయింది",
+    note:
+      `${NEW_HRDS} The reason the app writes when a listed goat dies or is sold: it follows serverErrors.sireLeftHerd's 'మంద నుండి వెళ్లిపోయింది' (నుంచి here): keep one spelling.`,
+  },
+  {
+    key: "health.round.exclusionKindSickHint",
+    watch: "దాని బదులు",
+    note:
+      `${NEW_HRDS} The hint under the choice: a sick goat is marked 'Not fit today' instead. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.round.owedExcludeHint",
+    watch: "బాకీగానే ఉంటుంది",
+    note: `${NEW_HRDS} The hint on an owed list.`,
+  },
+  {
+    key: "health.round.owedNoAdd",
+    watch: "ఎవరినీ కలపలేరు",
+    note: `${NEW_HRDS} Shown in place of 'Add' on an owed list.`,
+  },
+  {
+    key: "health.round.endedElsewhere",
+    watch: "వేయవద్దు",
+    note:
+      `${NEW_HRDS} Verification round 3: a goat left out of a vaccine on another list as 'Not eligible' or 'No dose owed' gets no dose of it on this list either. {round} is that list's title, {kind} the kind's label (health.round.exclusionKind.*), {reason} the typed reason. 'వేయవద్దు' is the crew's instruction (do not give): check it reads as one, and that 'వదిలేశారు' matches the left-out word of the deferral lines.`,
+  },
+  {
+    key: "health.round.openHolds",
+    watch: "వాటి దొడ్డికి",
+    note:
+      `${NEW_HRDS} The banner on a vaccine round while goats are under a disease hold; {tags} are their tags. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.round.openHoldsOne",
+    watch: "ఆమె దొడ్డికి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.form.deferredHeading",
+    watch: "ఈరోజు వదిలేసినవి",
+    note: `${NEW_HRDS} The heading over the left-out goats in a vaccine review.`,
+  },
+  {
+    key: "health.form.vaccinatedAnyway",
+    watch: "అయినా టీకా వేశారు",
+    note:
+      `${NEW_HRDS} The tick beside a left-out goat already given the dose. It must be the same words as the refusals' and the guide's, and must never read as leave to vaccinate her.`,
+  },
+  {
+    key: "health.form.vaccinatedAnywayHint",
+    watch: "ఏ కారణాలు దాటి వేశారో",
+    note: `${NEW_HRDS} The hint beside the tick.`,
+  },
+  {
+    key: "health.form.vaccineDeferralWarning",
+    watch: "యాప్ ఈ మేకను వదిలేసింది",
+    note: `${NEW_HRDS} The warning on a one-goat vaccine record; {text} is the reason.`,
+  },
+  {
+    key: "health.form.alreadyDosedOrDeferredAll",
+    watch: "కొత్త టీకా లేకుండానే పని పూర్తవుతుంది",
+    note: `${NEW_HRDS} A batch duty whose every goat is already dosed or left out today.`,
+  },
+  {
+    key: "taskGen.owed_vaccine_dose_session",
+    watch: "బాకీ {components} టీకాలు",
+    note:
+      `${NEW_HRDS} The owed-doses duty, issued on the 1st or 15th: {components} are the vaccines' names, {session} the session's date. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "taskGen.owed_vaccine_dose_session_part",
+    watch: "భాగం {part}",
+    note:
+      `${NEW_HRDS} The same duty when a session has more than one list ({part} is 2, 3 and so on).`,
+  },
+  {
+    key: "taskGen.vaccine_fitness_vet_review",
+    watch: "టీకా ముందు పరీక్షలో {count} సార్లు తగలేదు",
+    note:
+      `${NEW_HRDS} The vet's duty after a second failed fitness check; {programmes} are the vaccines' names.`,
+  },
+  {
+    key: "serverErrors.vaccineDeferred",
+    watch: "'అయినా టీకా వేశారు' టిక్ పెట్టండి",
+    note:
+      `${NEW_HRDS} The refusal when a record doses a left-out goat; {reason} is the reason bullet. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "serverErrors.vaccineDeferredMany",
+    watch: "మళ్లీ సమీక్షించండి",
+    note: `${NEW_HRDS} The same refusal for several goats.`,
+  },
+  {
+    key: "serverErrors.vaccineDeferralGivenNotTarget",
+    watch: "ఈ నమోదులో లేని మేకకు",
+    note: `${NEW_HRDS} The tick names a goat the record does not dose.`,
+  },
+  {
+    key: "serverErrors.fitnessFeverTemperature",
+    watch: "ఉష్ణోగ్రత రాయండి",
+    note: `${NEW_HRDS} A fever ticked without a temperature of 40.0 °C or more.`,
+  },
+  {
+    key: "serverErrors.fitnessTemperatureIsFever",
+    watch: "జ్వరానికి టిక్ పెట్టండి",
+    note: `${NEW_HRDS} A temperature of 40.0 °C or more without the fever tick.`,
+  },
+  {
+    key: "serverErrors.exclusionNoDoseOwedOwner",
+    watch: "ఫారం యజమాని మాత్రమే",
+    note: `${NEW_HRDS} Only the owner leaves a goat out as 'No dose owed'.`,
+  },
+  {
+    key: "serverErrors.exclusionKindVaccineOnly",
+    watch: "పురుగుల పరీక్ష నుంచి",
+    note: `${NEW_HRDS} 'పురుగుల పరీక్ష' (worm check) follows taskGen.deworming_round.`,
+  },
+  {
+    key: "serverErrors.owedRoundAddition",
+    watch: "బాకీ టీకాల లిస్టులో",
+    note: `${NEW_HRDS} Nobody can be added to an owed list.`,
+  },
+  {
+    key: "tasks.skip.vaccineRoundHint",
+    watch: "తెరిచే ఉంచండి",
+    note:
+      `${NEW_HRDS} Verification round 2: the skip dialog of a herd vaccine round. Skipping it means the herd does not get that dose and the goats it left out are not asked again; to put it off, leave it open. 'వదిలివేయి' is the Skip button's word and 'వదిలేసిన' the left-out goats': check the two do not read as one. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "tasks.skip.owedRoundHint",
+    watch: "బాకీగానే ఉంటాయి",
+    note:
+      `${NEW_HRDS} Verification round 2: the skip dialog of an owed-doses list. Skipping it keeps its goats owed: they are listed again at the next 1st or 15th. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "serverErrors.fitnessMarkVoidForbidden",
+    watch: "అదే రోజు ఈ గుర్తు పెట్టినవారు",
+    note: `${NEW_HRDS} Who may void a mark.`,
+  },
+  {
+    key: "serverErrors.fitnessMarkAlreadyVoided",
+    watch: "ఇప్పటికే రద్దయింది",
+    note: `${NEW_HRDS} A second void of the same mark.`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarning",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note:
+      `${CHANGED_HRDS} The camp sentence now reads: at a government camp the goats the app lists are vaccinated without waiting; never a sick goat, nor her pen while a disease hold is open; other pens only if the AHD vet agrees. It used to say 'always vaccinate at a government camp or in an outbreak'. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarningOne",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} The one-goat form, with the same camp sentence.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrench",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} A one-goat record's note, with the same camp sentence.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrenchNoProduct",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} The same note with no product named.`,
+  },
 ];
 
 /** One row of the packet. */
@@ -3929,8 +6744,10 @@ function examples(): string[] {
         male_bucket: penLabel("MALE_KIDS"),
       }),
     }),
+    // health-07 (register H07-VALUES): the kids' first FMD, PPR and Goat Pox
+    // doses are one round at 4 months.
     rendered("taskGen.young_stock_first_dose_round", {
-      age_months: 3,
+      age_months: 4,
       month: TE["taskGen.month.12"] ?? EN["taskGen.month.12"],
       year: 2026,
       components: [

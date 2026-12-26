@@ -4,8 +4,10 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { EndedElsewhereOut } from './endedElsewhereOut';
 import type { PregnancyNoteOut } from './pregnancyNoteOut';
 import type { RoundAskOut } from './roundAskOut';
+import type { VaccineDeferralOut } from './vaccineDeferralOut';
 
 export interface HealthRoundTargetOut {
   animal_id: number;
@@ -21,4 +23,7 @@ export interface HealthRoundTargetOut {
   added_at: string;
   also_asked_by?: RoundAskOut[];
   pregnancy_notes?: PregnancyNoteOut[];
+  deferrals?: VaccineDeferralOut[];
+  exclusion_kind?: string | null;
+  ended_elsewhere?: EndedElsewhereOut[];
 }

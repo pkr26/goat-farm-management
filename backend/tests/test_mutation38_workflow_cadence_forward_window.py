@@ -24,7 +24,9 @@ async def test_interval_forward_window_ends_on_the_thirtieth_day(
     await make_animal(client, owner, "CADENCE-FORWARD")
     reference = date(2026, 9, 14)
     freeze_business_date(monkeypatch, reference)
-    categories = ["DISINFECTION", "FAMACHA", "HOOF_TRIMMING", "SPRAYING", "WEIGHING"]
+    # health-08-worm-checks: FAMACHA and the spray round left the interval
+    # rounds (their own rules: tests/test_health_08_worm_checks.py).
+    categories = ["DISINFECTION", "HOOF_TRIMMING", "WEIGHING"]
     for category in categories:
         await seed_history_task(
             farm_id,
@@ -42,7 +44,7 @@ async def test_interval_forward_window_ends_on_the_thirtieth_day(
     expected = [] if days_ahead == 30 else categories
     assert sorted(task.category for task in generated) == expected
     assert all(task.status == "PENDING" for task in generated)
-    assert len(tasks) == (5 if days_ahead == 30 else 10)
+    assert len(tasks) == (3 if days_ahead == 30 else 6)
     assert sorted(task.title for task in tasks if task.due_date != reference) == [
         f"Operator scheduled {category}" for category in categories
     ]

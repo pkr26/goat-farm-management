@@ -31,6 +31,7 @@ import type {
   AnimalOut,
   AnimalProfileApiAnimalsAnimalIdGetParams,
   AnimalProfileOut,
+  AnimalSaleCheckOut,
   AnimalUpdateIn,
   BackwardPlanIn,
   BackwardPlanReport,
@@ -45,6 +46,7 @@ import type {
   BreedsOut,
   BucketBoardRow,
   ChangePasswordIn,
+  CoccidiosisConfirmationIn,
   CompareScenariosApiSimulationScenariosCompareGetParams,
   DailyOpsRunIn,
   DailyOpsRunOut,
@@ -52,6 +54,8 @@ import type {
   DeletePlanApiPlannerPlansPlanIdDeleteParams,
   DeleteScenarioApiSimulationScenariosScenarioIdDeleteParams,
   DispenseIn,
+  DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,
+  DrenchGapCheckOut,
   ErrorOut,
   EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   EtRepeatCheckOut,
@@ -74,6 +78,11 @@ import type {
   FinanceOut,
   FindingReviewHistoryApiScreeningFindingsFindingIdReviewsGetParams,
   FinishedFeedStockOut,
+  FitnessMarkIn,
+  FitnessMarkListOut,
+  FitnessMarkOut,
+  FitnessMarkSummaryOut,
+  FitnessMarkVoidIn,
   HealthAnimalOptionListOut,
   HealthAnimalOptionsApiHealthAnimalsGetParams,
   HealthBulkTargetIn,
@@ -111,14 +120,22 @@ import type {
   ListBatchesApiPurchasesGetParams,
   ListBatchesApiScreeningBatchesGetParams,
   ListEventsApiHealthEventsGetParams,
+  ListFitnessMarksApiHealthFitnessMarksGetParams,
   ListImagesApiScreeningImagesGetParams,
   ListInsurancePoliciesApiFinanceInsuranceGetParams,
   ListPlansApiPlannerPlansGetParams,
   ListScenariosApiSimulationScenariosGetParams,
   ListTasksApiTasksGetParams,
+  ListTickChecksApiHealthTickChecksGetParams,
   ListTransactionsApiFinanceGetParams,
   LoginIn,
   LoginOut,
+  MedicineCheckIn,
+  MedicineCheckOut,
+  MedicineProductIn,
+  MedicineProductOut,
+  MedicineRegisterApiHealthMedicinesGetParams,
+  MedicineRegisterOut,
   MembershipOut,
   MixIn,
   MoveIn,
@@ -155,6 +172,7 @@ import type {
   RoleUpdateIn,
   RunIn,
   RunScenarioApiSimulationScenariosScenarioIdRunPostParams,
+  SaleCheckApiAnimalsAnimalIdSaleCheckGetParams,
   ScenarioCompareOut,
   ScenarioCreateIn,
   ScenarioListOut,
@@ -182,12 +200,17 @@ import type {
   TabletDeviceOut,
   TabletRevokeAllOut,
   TaskAssigneesOut,
+  TaskCompletionIn,
   TaskCreateIn,
   TaskOut,
   TaskRejectIn,
   TaskSkipIn,
   TaskTabsOut,
   TeamOut,
+  TickCheckListOut,
+  TickCheckOut,
+  TickRecheckIn,
+  TickRecheckVoidIn,
   TokenOut,
   TotpChallengeIn,
   TotpCodeIn,
@@ -202,6 +225,8 @@ import type {
   UltrasoundIn,
   UnrecordedServicePregnancyIn,
   UserOut,
+  VaccineDeferralCheckIn,
+  VaccineDeferralCheckOut,
   WeightIn,
   WeightRecordOut,
   WorkerCreateIn,
@@ -4454,6 +4479,198 @@ export const useRecordWeightApiAnimalsAnimalIdWeightPost = <TError = ErrorType<E
       return useMutation(getRecordWeightApiAnimalsAnimalIdWeightPostMutationOptions(options), queryClient);
     }
 
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse200 = {
+  data: AnimalSaleCheckOut
+  status: 200
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponseSuccess = (saleCheckApiAnimalsAnimalIdSaleCheckGetResponse200) & {
+  headers: Headers;
+};
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponseError = (saleCheckApiAnimalsAnimalIdSaleCheckGetResponse400 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse401 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse403 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse404 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse409 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse413 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse414 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse422 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse429 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse500 | saleCheckApiAnimalsAnimalIdSaleCheckGetResponse503) & {
+  headers: Headers;
+};
+
+export type saleCheckApiAnimalsAnimalIdSaleCheckGetResponse = (saleCheckApiAnimalsAnimalIdSaleCheckGetResponseSuccess | saleCheckApiAnimalsAnimalIdSaleCheckGetResponseError)
+
+export const getSaleCheckApiAnimalsAnimalIdSaleCheckGetUrl = (animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/animals/${animalId}/sale-check?${stringifiedParams}` : `/api/animals/${animalId}/sale-check`
+}
+
+/**
+ * medicine-register: the sale facts for a sale or cull on ``on`` (the
+ * farm's today when omitted), for the Change status dialog. The medicine
+ * withdrawal the fence refuses a sale through, and the latest live FMD
+ * vaccine dose in the 60 days before with the day its carcass-blemish
+ * caution ends (a warning only). These are sale-decision facts, as the
+ * sale's own refusal states them: an animals.status holder reads them
+ * without health.view, and no health record is listed.
+ * @summary Sale Check
+ */
+export const saleCheckApiAnimalsAnimalIdSaleCheckGet = async (animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<saleCheckApiAnimalsAnimalIdSaleCheckGetResponse> => {
+
+  return customInstance<saleCheckApiAnimalsAnimalIdSaleCheckGetResponse>(getSaleCheckApiAnimalsAnimalIdSaleCheckGetUrl(animalId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSaleCheckApiAnimalsAnimalIdSaleCheckGetQueryKey = (animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams,) => {
+    return [
+    `/api/animals/${animalId}/sale-check`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSaleCheckApiAnimalsAnimalIdSaleCheckGetQueryOptions = <TData = Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSaleCheckApiAnimalsAnimalIdSaleCheckGetQueryKey(animalId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>> = ({ signal }) => saleCheckApiAnimalsAnimalIdSaleCheckGet(animalId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: animalId !== null && animalId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SaleCheckApiAnimalsAnimalIdSaleCheckGetQueryResult = NonNullable<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>>
+export type SaleCheckApiAnimalsAnimalIdSaleCheckGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useSaleCheckApiAnimalsAnimalIdSaleCheckGet<TData = Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ animalId: number,
+    params: undefined |  SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSaleCheckApiAnimalsAnimalIdSaleCheckGet<TData = Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSaleCheckApiAnimalsAnimalIdSaleCheckGet<TData = Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Sale Check
+ */
+
+export function useSaleCheckApiAnimalsAnimalIdSaleCheckGet<TData = Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ animalId: number,
+    params?: SaleCheckApiAnimalsAnimalIdSaleCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof saleCheckApiAnimalsAnimalIdSaleCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSaleCheckApiAnimalsAnimalIdSaleCheckGetQueryOptions(animalId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type changeStatusApiAnimalsAnimalIdStatusPostResponse200 = {
   data: AnimalOut
   status: 200
@@ -6728,6 +6945,159 @@ export function useKiddingPregnancyApiKiddingPregnanciesBreedingRecordIdGet<TDat
 
 
 
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse200 = {
+  data: KiddingRecordOut
+  status: 200
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseSuccess = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse200) & {
+  headers: Headers;
+};
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseError = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse400 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse401 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse403 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse404 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse409 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse413 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse414 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse422 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse429 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse500 | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse503) & {
+  headers: Headers;
+};
+
+export type confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse = (confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseSuccess | confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponseError)
+
+export const getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostUrl = (kiddingId: number,) => {
+
+
+
+
+  return `/api/kidding/${kiddingId}/coccidiosis`
+}
+
+/**
+ * Record that coccidiosis was confirmed in this litter (LITTER-CHECKS:
+ * scours with oocysts in a lab sample, or a post-mortem), or withdraw it
+ * with ``confirmed_on`` null. Every kid of 3 weeks to 6 months in the
+ * litter's pen is treated now by the scours rule. The window's other
+ * litters still to have their day-28 check, this year and the same window
+ * next year, then get toltrazuril 20 mg/kg once at that check for each kid
+ * up to 6 weeks and 20 kg not yet given a coccidiosis drug; a litter past 6
+ * weeks old keeps the sample rule. The litter's own check keeps the sample
+ * rule, unless its kids were under 3 weeks old on ``confirmed_on``: then it
+ * gets the toltrazuril too
+ * (services.kidding.refresh_coccidiosis_problem_window). A clinical fact:
+ * health.manage (the vet and the owner).
+ * @summary Confirm Litter Coccidiosis
+ */
+export const confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost = async (kiddingId: number,
+    coccidiosisConfirmationIn: CoccidiosisConfirmationIn, options?: Parameters<typeof customInstance>[1]): Promise<confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse> => {
+
+  return customInstance<confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostResponse>(getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostUrl(kiddingId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(coccidiosisConfirmationIn)
+  }
+);}
+
+
+
+
+
+export const getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext> => {
+
+const mutationKey = ['confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, {kiddingId: number;data: CoccidiosisConfirmationIn}> = (props) => {
+          const {kiddingId,data} = props ?? {};
+
+          return  confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost(kiddingId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationResult = NonNullable<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>>
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationBody = CoccidiosisConfirmationIn
+    export type ConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Confirm Litter Coccidiosis
+ */
+export const useConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>, TError,{kiddingId: number;data: CoccidiosisConfirmationIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPost>>,
+        TError,
+        {kiddingId: number;data: CoccidiosisConfirmationIn},
+        TContext
+      > => {
+      return useMutation(getConfirmLitterCoccidiosisApiKiddingKiddingIdCoccidiosisPostMutationOptions(options), queryClient);
+    }
+
 export type healthRoundProgressApiHealthRoundsTaskIdGetResponse200 = {
   data: HealthRoundOut
   status: 200
@@ -7334,6 +7704,504 @@ export const useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost = <
         TContext
       > => {
       return useMutation(getExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPostMutationOptions(options), queryClient);
+    }
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse200 = {
+  data: FitnessMarkOut
+  status: 200
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponseSuccess = (recordFitnessMarksApiHealthFitnessMarksPostResponse200) & {
+  headers: Headers;
+};
+export type recordFitnessMarksApiHealthFitnessMarksPostResponseError = (recordFitnessMarksApiHealthFitnessMarksPostResponse400 | recordFitnessMarksApiHealthFitnessMarksPostResponse401 | recordFitnessMarksApiHealthFitnessMarksPostResponse403 | recordFitnessMarksApiHealthFitnessMarksPostResponse404 | recordFitnessMarksApiHealthFitnessMarksPostResponse409 | recordFitnessMarksApiHealthFitnessMarksPostResponse413 | recordFitnessMarksApiHealthFitnessMarksPostResponse414 | recordFitnessMarksApiHealthFitnessMarksPostResponse422 | recordFitnessMarksApiHealthFitnessMarksPostResponse429 | recordFitnessMarksApiHealthFitnessMarksPostResponse500 | recordFitnessMarksApiHealthFitnessMarksPostResponse503) & {
+  headers: Headers;
+};
+
+export type recordFitnessMarksApiHealthFitnessMarksPostResponse = (recordFitnessMarksApiHealthFitnessMarksPostResponseSuccess | recordFitnessMarksApiHealthFitnessMarksPostResponseError)
+
+export const getRecordFitnessMarksApiHealthFitnessMarksPostUrl = () => {
+
+
+
+
+  return `/api/health/fitness-marks`
+}
+
+/**
+ * 'Not fit today' for these goats (herd-round-deferrals-and-spacing,
+ * register Q17 decision 6, OD-18), from any vaccine surface: a started herd
+ * round's targets (not excluded), a purchase batch's protocol duty's
+ * quarantine goats, the goat of her own vaccine duty, or (no task_id) any
+ * active goat (a one-animal form, an unlinked review).
+ *
+ * Every mark is stored (signs, the temperature taken, a note, the
+ * recorder, today), an identical mark the same day a replay. FEVER needs a
+ * temperature of 40.0 °C or more, and 40.0 or more needs FEVER (422). On a
+ * round or batch duty the rule's rows are written for the vaccines the
+ * signs stop (a live vaccine waits for any sign, a killed one for a fever
+ * or illness only), which may close the round; every other list reads the
+ * mark for 14 days (7 for a fever or illness on a batch dose). A goat's
+ * second failure since her last dose of a vaccine she owes adds one
+ * vaccine_fitness_vet_review duty for the vet (vet_review_task_ids). No
+ * dose or health record is written.
+ *
+ * 404 for an unknown or another farm's goat or duty (byte-equal); 422 for
+ * a duty that gives no vaccine; 409 for a duty not pending or not due, a
+ * round not started, or a goat not on the duty's list.
+ * @summary Record Fitness Marks
+ */
+export const recordFitnessMarksApiHealthFitnessMarksPost = async (fitnessMarkIn: FitnessMarkIn, options?: Parameters<typeof customInstance>[1]): Promise<recordFitnessMarksApiHealthFitnessMarksPostResponse> => {
+
+  return customInstance<recordFitnessMarksApiHealthFitnessMarksPostResponse>(getRecordFitnessMarksApiHealthFitnessMarksPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(fitnessMarkIn)
+  }
+);}
+
+
+
+
+
+export const getRecordFitnessMarksApiHealthFitnessMarksPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>, TError,{data: FitnessMarkIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>, TError,{data: FitnessMarkIn}, TContext> => {
+
+const mutationKey = ['recordFitnessMarksApiHealthFitnessMarksPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>, {data: FitnessMarkIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordFitnessMarksApiHealthFitnessMarksPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordFitnessMarksApiHealthFitnessMarksPostMutationResult = NonNullable<Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>>
+    export type RecordFitnessMarksApiHealthFitnessMarksPostMutationBody = FitnessMarkIn
+    export type RecordFitnessMarksApiHealthFitnessMarksPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Record Fitness Marks
+ */
+export const useRecordFitnessMarksApiHealthFitnessMarksPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>, TError,{data: FitnessMarkIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordFitnessMarksApiHealthFitnessMarksPost>>,
+        TError,
+        {data: FitnessMarkIn},
+        TContext
+      > => {
+      return useMutation(getRecordFitnessMarksApiHealthFitnessMarksPostMutationOptions(options), queryClient);
+    }
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse200 = {
+  data: FitnessMarkListOut
+  status: 200
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponseSuccess = (listFitnessMarksApiHealthFitnessMarksGetResponse200) & {
+  headers: Headers;
+};
+export type listFitnessMarksApiHealthFitnessMarksGetResponseError = (listFitnessMarksApiHealthFitnessMarksGetResponse400 | listFitnessMarksApiHealthFitnessMarksGetResponse401 | listFitnessMarksApiHealthFitnessMarksGetResponse403 | listFitnessMarksApiHealthFitnessMarksGetResponse404 | listFitnessMarksApiHealthFitnessMarksGetResponse409 | listFitnessMarksApiHealthFitnessMarksGetResponse413 | listFitnessMarksApiHealthFitnessMarksGetResponse414 | listFitnessMarksApiHealthFitnessMarksGetResponse422 | listFitnessMarksApiHealthFitnessMarksGetResponse429 | listFitnessMarksApiHealthFitnessMarksGetResponse500 | listFitnessMarksApiHealthFitnessMarksGetResponse503) & {
+  headers: Headers;
+};
+
+export type listFitnessMarksApiHealthFitnessMarksGetResponse = (listFitnessMarksApiHealthFitnessMarksGetResponseSuccess | listFitnessMarksApiHealthFitnessMarksGetResponseError)
+
+export const getListFitnessMarksApiHealthFitnessMarksGetUrl = (params: ListFitnessMarksApiHealthFitnessMarksGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["animal_id"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/fitness-marks?${stringifiedParams}` : `/api/health/fitness-marks`
+}
+
+/**
+ * The open 'Not fit today' marks of these goats (R29's reach): the
+ * farm's non-voided marks of the last 14 days (the longest any mark
+ * defers), newest first, each with ``can_void``: the viewer holds
+ * health.manage and is the farm owner, or the mark's recorder on the farm
+ * day it was recorded (the void route's rule). Every Not-fit panel lists
+ * them, so a mark that wrote no line (a FAMACHA mark on an FMD-only round,
+ * a task-less mark) can still be voided. 1 to 250 unique ids; another
+ * farm's or an unknown id lists nothing (byte-equal).
+ * @summary List Fitness Marks
+ */
+export const listFitnessMarksApiHealthFitnessMarksGet = async (params: ListFitnessMarksApiHealthFitnessMarksGetParams, options?: Parameters<typeof customInstance>[1]): Promise<listFitnessMarksApiHealthFitnessMarksGetResponse> => {
+
+  return customInstance<listFitnessMarksApiHealthFitnessMarksGetResponse>(getListFitnessMarksApiHealthFitnessMarksGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFitnessMarksApiHealthFitnessMarksGetQueryKey = (params?: ListFitnessMarksApiHealthFitnessMarksGetParams,) => {
+    return [
+    `/api/health/fitness-marks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFitnessMarksApiHealthFitnessMarksGetQueryOptions = <TData = Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params: ListFitnessMarksApiHealthFitnessMarksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFitnessMarksApiHealthFitnessMarksGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>> = ({ signal }) => listFitnessMarksApiHealthFitnessMarksGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFitnessMarksApiHealthFitnessMarksGetQueryResult = NonNullable<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>>
+export type ListFitnessMarksApiHealthFitnessMarksGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useListFitnessMarksApiHealthFitnessMarksGet<TData = Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: ListFitnessMarksApiHealthFitnessMarksGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>,
+          TError,
+          Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFitnessMarksApiHealthFitnessMarksGet<TData = Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: ListFitnessMarksApiHealthFitnessMarksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>,
+          TError,
+          Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFitnessMarksApiHealthFitnessMarksGet<TData = Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: ListFitnessMarksApiHealthFitnessMarksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Fitness Marks
+ */
+
+export function useListFitnessMarksApiHealthFitnessMarksGet<TData = Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: ListFitnessMarksApiHealthFitnessMarksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFitnessMarksApiHealthFitnessMarksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFitnessMarksApiHealthFitnessMarksGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse200 = {
+  data: FitnessMarkSummaryOut
+  status: 200
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponseSuccess = (voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponseError = (voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse400 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse401 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse403 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse404 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse409 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse413 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse414 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse422 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse429 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse500 | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse = (voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponseSuccess | voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponseError)
+
+export const getVoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostUrl = (markId: number,) => {
+
+
+
+
+  return `/api/health/fitness-marks/${markId}/void`
+}
+
+/**
+ * Void a 'Not fit today' mark made on the wrong goat (R29): once, with
+ * a reason; the farm owner on any day, its recorder on the farm day it was
+ * recorded (403 otherwise). A voided mark defers nothing more and does not
+ * count toward the vet's review; rows already written from it stay, and
+ * those doses are judged again at the next session. 404 for an unknown or
+ * another farm's mark (byte-equal); 409 when it is already voided.
+ * @summary Void Fitness Mark Route
+ */
+export const voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost = async (markId: number,
+    fitnessMarkVoidIn: FitnessMarkVoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse> => {
+
+  return customInstance<voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostResponse>(getVoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostUrl(markId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(fitnessMarkVoidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>, TError,{markId: number;data: FitnessMarkVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>, TError,{markId: number;data: FitnessMarkVoidIn}, TContext> => {
+
+const mutationKey = ['voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>, {markId: number;data: FitnessMarkVoidIn}> = (props) => {
+          const {markId,data} = props ?? {};
+
+          return  voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost(markId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>>
+    export type VoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostMutationBody = FitnessMarkVoidIn
+    export type VoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Fitness Mark Route
+ */
+export const useVoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>, TError,{markId: number;data: FitnessMarkVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPost>>,
+        TError,
+        {markId: number;data: FitnessMarkVoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidFitnessMarkRouteApiHealthFitnessMarksMarkIdVoidPostMutationOptions(options), queryClient);
     }
 
 export type scheduleTemplatesApiHealthScheduleTemplatesGetResponse200 = {
@@ -8474,6 +9342,18 @@ export const getRecordEventApiHealthEventsPostUrl = () => {
  *
  * A durable idempotency key makes retries return the first committed event
  * set without re-evaluating mutable bucket/batch membership.
+ *
+ * A kid whose kidding found no colostral ET protection has its first ET
+ * dose below ET's valid window, or a copy of it less than 14 days later,
+ * stored with its booster dated 28 days later ("Farm protocol: dam not
+ * protected"), on any scope and whatever duty the record is linked to,
+ * unless a single-animal record gives its own next-due date or the
+ * record's next-due date is 14 to 42 days after the dose. That is the
+ * kid's early ET course (register Q6): it skips the 2-month ET round, and
+ * a kid still in its dam's purchase quarantine on the booster date gets a
+ * booster duty of its own. An ET dose without tetanus that answers a dam's
+ * "ET + TT after kidding" leaves her a "Tetanus (TT) after kidding"
+ * (register H06-PARTIAL) unless her tetanus was boosted at kidding.
  * @summary Record Event
  */
 export const recordEventApiHealthEventsPost = async (healthEventIn: HealthEventIn, options?: Parameters<typeof customInstance>[1]): Promise<recordEventApiHealthEventsPostResponse> => {
@@ -8535,6 +9415,198 @@ export const useRecordEventApiHealthEventsPost = <TError = ErrorType<ErrorOut | 
       > => {
       return useMutation(getRecordEventApiHealthEventsPostMutationOptions(options), queryClient);
     }
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse200 = {
+  data: DrenchGapCheckOut
+  status: 200
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseSuccess = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse200) & {
+  headers: Headers;
+};
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseError = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse400 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse401 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse403 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse404 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse409 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse413 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse414 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse422 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse429 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse500 | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse503) & {
+  headers: Headers;
+};
+
+export type drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse = (drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseSuccess | drenchGapCheckApiHealthEventsDrenchGapCheckGetResponseError)
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetUrl = (params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/events/drench-gap-check?${stringifiedParams}` : `/api/health/events/drench-gap-check`
+}
+
+/**
+ * health-08-worm-checks (register H08-GAP): before a one-animal record
+ * is saved, whether it is half of a drench-vaccine pair and the animal's
+ * records of the other half less than 7 days from its date, either side.
+ *
+ * The record is a drench when it is a DEWORMING record or its product
+ * names a macrocyclic lactone (an ivermectin injection for mange counts,
+ * whatever its type); a PPR, Goat Pox, FMD, HS or CCPP dose when the VACCINE
+ * record gives one, read as every dose reader reads a record
+ * (record_programme_names): by its schedule template, else by its linked
+ * duty's programmes (``task_id``: a pending vaccination or deworming duty
+ * of this animal, or a herd round), else by its product and target text.
+ * ET, TT and the pre-kidding ET + TT are not spaced. ``applies`` false, or
+ * an empty list: nothing to warn. A soft warning only; the record route
+ * never refuses for it. An animal not on this farm or a date in the future
+ * reads as nothing to warn.
+ * @summary Drench Gap Check
+ */
+export const drenchGapCheckApiHealthEventsDrenchGapCheckGet = async (params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse> => {
+
+  return customInstance<drenchGapCheckApiHealthEventsDrenchGapCheckGetResponse>(getDrenchGapCheckApiHealthEventsDrenchGapCheckGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryKey = (params?: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,) => {
+    return [
+    `/api/health/events/drench-gap-check`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryOptions = <TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>> = ({ signal }) => drenchGapCheckApiHealthEventsDrenchGapCheckGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryResult = NonNullable<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>>
+export type DrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>,
+          TError,
+          Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Drench Gap Check
+ */
+
+export function useDrenchGapCheckApiHealthEventsDrenchGapCheckGet<TData = Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof drenchGapCheckApiHealthEventsDrenchGapCheckGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDrenchGapCheckApiHealthEventsDrenchGapCheckGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse200 = {
   data: EtRepeatCheckOut
@@ -8632,7 +9704,11 @@ export const getEtRepeatCheckApiHealthEventsEtRepeatCheckGetUrl = (params: EtRep
  * duty's course rule (services/breeding.et_doses_near). ``gives_et`` false,
  * or an empty list: nothing to ask. An animal not on this farm, a date in
  * the future, or a template the record would refuse reads as nothing to
- * ask; the record route still decides.
+ * ask; the record route still decides. medicine-register: the vaccines
+ * picked from the farm's list (``product_ids``, comma-separated) stand for
+ * the typed name, read through the resolver (their canonical name, and
+ * their programmes filling a blank target, as the write fills it); an id
+ * not on this farm's active vaccine list answers its 422.
  * @summary Et Repeat Check
  */
 export const etRepeatCheckApiHealthEventsEtRepeatCheckGet = async (params: EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams, options?: Parameters<typeof customInstance>[1]): Promise<etRepeatCheckApiHealthEventsEtRepeatCheckGetResponse> => {
@@ -8724,6 +9800,310 @@ export function useEtRepeatCheckApiHealthEventsEtRepeatCheckGet<TData = Awaited<
 
 
 
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse200 = {
+  data: VaccineDeferralCheckOut
+  status: 200
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponseSuccess = (vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse200) & {
+  headers: Headers;
+};
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponseError = (vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse400 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse401 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse403 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse404 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse409 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse413 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse414 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse422 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse429 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse500 | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse503) & {
+  headers: Headers;
+};
+
+export type vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse = (vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponseSuccess | vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponseError)
+
+export const getVaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostUrl = () => {
+
+
+
+
+  return `/api/health/events/vaccine-deferral-check`
+}
+
+/**
+ * Before a one-animal VACCINE record is saved (herd-round-deferrals-and-
+ * spacing, D6 (d)): why the one deferral rule leaves this goat out on its
+ * dose day (its dosed_on when later than its date), judged as the record
+ * route will judge it: her own pending vaccine duty (task_id) by that
+ * duty's list (never early pregnancy or FMD spacing), else as an unlinked
+ * record. The vaccines are the record's schedule template, typed product
+ * or registered products and target; none named is an unnamed vaccine,
+ * judged as any vaccine could be.
+ *
+ * ``applies`` is false for any other type, a date after the farm's today,
+ * and an unknown or another farm's goat (the same answer); ``deferrals``
+ * empty means she may be dosed. The form shows each reason with a
+ * 'Vaccinated anyway' tick, which sends her id in
+ * vaccine_deferral_given_ids.
+ * @summary Vaccine Deferral Check
+ */
+export const vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost = async (vaccineDeferralCheckIn: VaccineDeferralCheckIn, options?: Parameters<typeof customInstance>[1]): Promise<vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse> => {
+
+  return customInstance<vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostResponse>(getVaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(vaccineDeferralCheckIn)
+  }
+);}
+
+
+
+
+
+export const getVaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>, TError,{data: VaccineDeferralCheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>, TError,{data: VaccineDeferralCheckIn}, TContext> => {
+
+const mutationKey = ['vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>, {data: VaccineDeferralCheckIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostMutationResult = NonNullable<Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>>
+    export type VaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostMutationBody = VaccineDeferralCheckIn
+    export type VaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Vaccine Deferral Check
+ */
+export const useVaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>, TError,{data: VaccineDeferralCheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost>>,
+        TError,
+        {data: VaccineDeferralCheckIn},
+        TContext
+      > => {
+      return useMutation(getVaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPostMutationOptions(options), queryClient);
+    }
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse200 = {
+  data: MedicineCheckOut
+  status: 200
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponseSuccess = (medicineCheckApiHealthEventsMedicineCheckPostResponse200) & {
+  headers: Headers;
+};
+export type medicineCheckApiHealthEventsMedicineCheckPostResponseError = (medicineCheckApiHealthEventsMedicineCheckPostResponse400 | medicineCheckApiHealthEventsMedicineCheckPostResponse401 | medicineCheckApiHealthEventsMedicineCheckPostResponse403 | medicineCheckApiHealthEventsMedicineCheckPostResponse404 | medicineCheckApiHealthEventsMedicineCheckPostResponse409 | medicineCheckApiHealthEventsMedicineCheckPostResponse413 | medicineCheckApiHealthEventsMedicineCheckPostResponse414 | medicineCheckApiHealthEventsMedicineCheckPostResponse422 | medicineCheckApiHealthEventsMedicineCheckPostResponse429 | medicineCheckApiHealthEventsMedicineCheckPostResponse500 | medicineCheckApiHealthEventsMedicineCheckPostResponse503) & {
+  headers: Headers;
+};
+
+export type medicineCheckApiHealthEventsMedicineCheckPostResponse = (medicineCheckApiHealthEventsMedicineCheckPostResponseSuccess | medicineCheckApiHealthEventsMedicineCheckPostResponseError)
+
+export const getMedicineCheckApiHealthEventsMedicineCheckPostUrl = () => {
+
+
+
+
+  return `/api/health/events/medicine-check`
+}
+
+/**
+ * medicine-register (R22): what the record route would apply to these
+ * animals, before anyone doses: the products and substances, a banned drug
+ * or unanswered alternatives (returned, not refused), the hold (days,
+ * basis, until) and the goats whose hold differs, the cautions the write
+ * would refuse unless answered, the information notes, each goat's dose
+ * with its weighing and dilution notes, the routine pairs by goat (a pen's
+ * drench), the toltrazuril manure heap, the acaricide procedure and test
+ * dip, and an FMD vaccine's carcass-blemish caution. The same inputs as the
+ * write; ``animal_ids`` are filtered to this farm's ACTIVE animals. A
+ * future date answers applies=false; product errors answer their 422s.
+ * @summary Medicine Check
+ */
+export const medicineCheckApiHealthEventsMedicineCheckPost = async (medicineCheckIn: MedicineCheckIn, options?: Parameters<typeof customInstance>[1]): Promise<medicineCheckApiHealthEventsMedicineCheckPostResponse> => {
+
+  return customInstance<medicineCheckApiHealthEventsMedicineCheckPostResponse>(getMedicineCheckApiHealthEventsMedicineCheckPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(medicineCheckIn)
+  }
+);}
+
+
+
+
+
+export const getMedicineCheckApiHealthEventsMedicineCheckPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>, TError,{data: MedicineCheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>, TError,{data: MedicineCheckIn}, TContext> => {
+
+const mutationKey = ['medicineCheckApiHealthEventsMedicineCheckPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>, {data: MedicineCheckIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  medicineCheckApiHealthEventsMedicineCheckPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MedicineCheckApiHealthEventsMedicineCheckPostMutationResult = NonNullable<Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>>
+    export type MedicineCheckApiHealthEventsMedicineCheckPostMutationBody = MedicineCheckIn
+    export type MedicineCheckApiHealthEventsMedicineCheckPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Medicine Check
+ */
+export const useMedicineCheckApiHealthEventsMedicineCheckPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>, TError,{data: MedicineCheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof medicineCheckApiHealthEventsMedicineCheckPost>>,
+        TError,
+        {data: MedicineCheckIn},
+        TContext
+      > => {
+      return useMutation(getMedicineCheckApiHealthEventsMedicineCheckPostMutationOptions(options), queryClient);
+    }
 
 export type previewBulkEventTargetsApiHealthEventsPreviewPostResponse200 = {
   data: HealthBulkTargetPreviewOut
@@ -9005,6 +10385,13 @@ export const getVoidEventApiHealthEventsEventIdVoidPostUrl = (eventId: number,) 
  * stays (``restriction_kept_animal_ids``). The entry's expense is voided
  * and re-booked for its live records (``ledger_adjusted``) when they still
  * add up to it. POST /void-preview shows all of this first.
+ *
+ * A kid's early-ET booster duty whose first dose was voided is skipped and
+ * follows a surviving copy of that dose (one under 14 days from it, with
+ * its dated booster). With ``ask_again``, an unprotected kid below ET's
+ * valid window left with no ET dose gets its early-ET duty again; unticked,
+ * its ET is listed in ``unasked`` as ASK_AGAIN_OFF. Neither duty is listed
+ * in the response.
  * @summary Void Event
  */
 export const voidEventApiHealthEventsEventIdVoidPost = async (eventId: number,
@@ -9388,6 +10775,1134 @@ export function useVaccinationScheduleApiHealthScheduleAnimalIdGet<TData = Await
 
 
 
+
+export type listTickChecksApiHealthTickChecksGetResponse200 = {
+  data: TickCheckListOut
+  status: 200
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type listTickChecksApiHealthTickChecksGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type listTickChecksApiHealthTickChecksGetResponseSuccess = (listTickChecksApiHealthTickChecksGetResponse200) & {
+  headers: Headers;
+};
+export type listTickChecksApiHealthTickChecksGetResponseError = (listTickChecksApiHealthTickChecksGetResponse400 | listTickChecksApiHealthTickChecksGetResponse401 | listTickChecksApiHealthTickChecksGetResponse403 | listTickChecksApiHealthTickChecksGetResponse404 | listTickChecksApiHealthTickChecksGetResponse409 | listTickChecksApiHealthTickChecksGetResponse413 | listTickChecksApiHealthTickChecksGetResponse414 | listTickChecksApiHealthTickChecksGetResponse422 | listTickChecksApiHealthTickChecksGetResponse429 | listTickChecksApiHealthTickChecksGetResponse500 | listTickChecksApiHealthTickChecksGetResponse503) & {
+  headers: Headers;
+};
+
+export type listTickChecksApiHealthTickChecksGetResponse = (listTickChecksApiHealthTickChecksGetResponseSuccess | listTickChecksApiHealthTickChecksGetResponseError)
+
+export const getListTickChecksApiHealthTickChecksGetUrl = (params?: ListTickChecksApiHealthTickChecksGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/tick-checks?${stringifiedParams}` : `/api/health/tick-checks`
+}
+
+/**
+ * The farm's tick checks (medicine-fu-01), newest treatment first: the
+ * pen or batch, treatment day, drugs and classes, the answer, the recheck's
+ * result and efficacy, and the recheck duty's status. Voided checks stay,
+ * marked.
+ * @summary List Tick Checks
+ */
+export const listTickChecksApiHealthTickChecksGet = async (params?: ListTickChecksApiHealthTickChecksGetParams, options?: Parameters<typeof customInstance>[1]): Promise<listTickChecksApiHealthTickChecksGetResponse> => {
+
+  return customInstance<listTickChecksApiHealthTickChecksGetResponse>(getListTickChecksApiHealthTickChecksGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTickChecksApiHealthTickChecksGetQueryKey = (params?: ListTickChecksApiHealthTickChecksGetParams,) => {
+    return [
+    `/api/health/tick-checks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListTickChecksApiHealthTickChecksGetQueryOptions = <TData = Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params?: ListTickChecksApiHealthTickChecksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTickChecksApiHealthTickChecksGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>> = ({ signal }) => listTickChecksApiHealthTickChecksGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListTickChecksApiHealthTickChecksGetQueryResult = NonNullable<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>>
+export type ListTickChecksApiHealthTickChecksGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useListTickChecksApiHealthTickChecksGet<TData = Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: undefined |  ListTickChecksApiHealthTickChecksGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTickChecksApiHealthTickChecksGet<TData = Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: ListTickChecksApiHealthTickChecksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>,
+          TError,
+          Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListTickChecksApiHealthTickChecksGet<TData = Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: ListTickChecksApiHealthTickChecksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Tick Checks
+ */
+
+export function useListTickChecksApiHealthTickChecksGet<TData = Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: ListTickChecksApiHealthTickChecksGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTickChecksApiHealthTickChecksGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListTickChecksApiHealthTickChecksGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse200 = {
+  data: TickCheckOut
+  status: 200
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponseSuccess = (getTickCheckApiHealthTickChecksCheckIdGetResponse200) & {
+  headers: Headers;
+};
+export type getTickCheckApiHealthTickChecksCheckIdGetResponseError = (getTickCheckApiHealthTickChecksCheckIdGetResponse400 | getTickCheckApiHealthTickChecksCheckIdGetResponse401 | getTickCheckApiHealthTickChecksCheckIdGetResponse403 | getTickCheckApiHealthTickChecksCheckIdGetResponse404 | getTickCheckApiHealthTickChecksCheckIdGetResponse409 | getTickCheckApiHealthTickChecksCheckIdGetResponse413 | getTickCheckApiHealthTickChecksCheckIdGetResponse414 | getTickCheckApiHealthTickChecksCheckIdGetResponse422 | getTickCheckApiHealthTickChecksCheckIdGetResponse429 | getTickCheckApiHealthTickChecksCheckIdGetResponse500 | getTickCheckApiHealthTickChecksCheckIdGetResponse503) & {
+  headers: Headers;
+};
+
+export type getTickCheckApiHealthTickChecksCheckIdGetResponse = (getTickCheckApiHealthTickChecksCheckIdGetResponseSuccess | getTickCheckApiHealthTickChecksCheckIdGetResponseError)
+
+export const getGetTickCheckApiHealthTickChecksCheckIdGetUrl = (checkId: number,) => {
+
+
+
+
+  return `/api/health/tick-checks/${checkId}`
+}
+
+/**
+ * One tick check (medicine-fu-01). 404 for another farm's.
+ * @summary Get Tick Check
+ */
+export const getTickCheckApiHealthTickChecksCheckIdGet = async (checkId: number, options?: Parameters<typeof customInstance>[1]): Promise<getTickCheckApiHealthTickChecksCheckIdGetResponse> => {
+
+  return customInstance<getTickCheckApiHealthTickChecksCheckIdGetResponse>(getGetTickCheckApiHealthTickChecksCheckIdGetUrl(checkId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTickCheckApiHealthTickChecksCheckIdGetQueryKey = (checkId: number,) => {
+    return [
+    `/api/health/tick-checks/${checkId}`
+    ] as const;
+    }
+
+
+export const getGetTickCheckApiHealthTickChecksCheckIdGetQueryOptions = <TData = Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(checkId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTickCheckApiHealthTickChecksCheckIdGetQueryKey(checkId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>> = ({ signal }) => getTickCheckApiHealthTickChecksCheckIdGet(checkId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: checkId !== null && checkId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTickCheckApiHealthTickChecksCheckIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>>
+export type GetTickCheckApiHealthTickChecksCheckIdGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useGetTickCheckApiHealthTickChecksCheckIdGet<TData = Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ checkId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTickCheckApiHealthTickChecksCheckIdGet<TData = Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ checkId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTickCheckApiHealthTickChecksCheckIdGet<TData = Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ checkId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Tick Check
+ */
+
+export function useGetTickCheckApiHealthTickChecksCheckIdGet<TData = Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ checkId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTickCheckApiHealthTickChecksCheckIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTickCheckApiHealthTickChecksCheckIdGetQueryOptions(checkId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse200 = {
+  data: TickCheckOut
+  status: 200
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponseSuccess = (recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse200) & {
+  headers: Headers;
+};
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponseError = (recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse400 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse401 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse403 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse404 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse409 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse413 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse414 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse422 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse429 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse500 | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse503) & {
+  headers: Headers;
+};
+
+export type recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse = (recheckTicksApiHealthTickChecksCheckIdRecheckPostResponseSuccess | recheckTicksApiHealthTickChecksCheckIdRecheckPostResponseError)
+
+export const getRecheckTicksApiHealthTickChecksCheckIdRecheckPostUrl = (checkId: number,) => {
+
+
+
+
+  return `/api/health/tick-checks/${checkId}/recheck`
+}
+
+/**
+ * The tick recheck (medicine-fu-01, R17): each marked goat's live adult
+ * ticks (or, for a check counted only after the treatment, 1-5 goats
+ * picked now), counted between day 5 and day 7 and not after today. The
+ * verdict: WORKED (down by at least 9 in 10), FAILED (only on a counted
+ * check, from at least 20 ticks before, once the counts and the label
+ * application are confirmed: 409 TICK_FAILURE_CONFIRM first), else UNCLEAR
+ * with its reason. A goat that left the herd is decided from its status and
+ * takes no count. The save closes the recheck duty (its assignment rule
+ * applies: 403); a FAILED one re-treats the pen now with the next drug and,
+ * when that is amitraz and the farm's list has none, the owner buys it. 404
+ * for another farm's check; 409 for a voided, judged or uncounted-answer
+ * check or a duty no longer pending; 422 TICK_RECHECK_WINDOW outside the
+ * window.
+ * @summary Recheck Ticks
+ */
+export const recheckTicksApiHealthTickChecksCheckIdRecheckPost = async (checkId: number,
+    tickRecheckIn: TickRecheckIn, options?: Parameters<typeof customInstance>[1]): Promise<recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse> => {
+
+  return customInstance<recheckTicksApiHealthTickChecksCheckIdRecheckPostResponse>(getRecheckTicksApiHealthTickChecksCheckIdRecheckPostUrl(checkId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(tickRecheckIn)
+  }
+);}
+
+
+
+
+
+export const getRecheckTicksApiHealthTickChecksCheckIdRecheckPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>, TError,{checkId: number;data: TickRecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>, TError,{checkId: number;data: TickRecheckIn}, TContext> => {
+
+const mutationKey = ['recheckTicksApiHealthTickChecksCheckIdRecheckPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>, {checkId: number;data: TickRecheckIn}> = (props) => {
+          const {checkId,data} = props ?? {};
+
+          return  recheckTicksApiHealthTickChecksCheckIdRecheckPost(checkId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecheckTicksApiHealthTickChecksCheckIdRecheckPostMutationResult = NonNullable<Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>>
+    export type RecheckTicksApiHealthTickChecksCheckIdRecheckPostMutationBody = TickRecheckIn
+    export type RecheckTicksApiHealthTickChecksCheckIdRecheckPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Recheck Ticks
+ */
+export const useRecheckTicksApiHealthTickChecksCheckIdRecheckPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>, TError,{checkId: number;data: TickRecheckIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recheckTicksApiHealthTickChecksCheckIdRecheckPost>>,
+        TError,
+        {checkId: number;data: TickRecheckIn},
+        TContext
+      > => {
+      return useMutation(getRecheckTicksApiHealthTickChecksCheckIdRecheckPostMutationOptions(options), queryClient);
+    }
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse200 = {
+  data: TickCheckOut
+  status: 200
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponseSuccess = (voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponseError = (voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse400 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse401 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse403 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse404 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse409 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse413 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse414 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse422 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse429 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse500 | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse = (voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponseSuccess | voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponseError)
+
+export const getVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostUrl = (checkId: number,) => {
+
+
+
+
+  return `/api/health/tick-checks/${checkId}/recheck/void`
+}
+
+/**
+ * Void a wrong recheck result (medicine-fu-01, R20): the farm owner, or
+ * whoever saved the recheck on the same farm day (403 otherwise), with a
+ * reason kept in the check's append-only audit; a counted check only (409).
+ * The result is cleared, the re-treat and buy duties it created are
+ * skipped, the farm's tick drug is read again, and an optional replacement
+ * recount is judged at once by the same rules. The treatment record and its
+ * hold are never touched.
+ * @summary Void Tick Recheck Route
+ */
+export const voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost = async (checkId: number,
+    tickRecheckVoidIn: TickRecheckVoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse> => {
+
+  return customInstance<voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostResponse>(getVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostUrl(checkId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(tickRecheckVoidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>, TError,{checkId: number;data: TickRecheckVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>, TError,{checkId: number;data: TickRecheckVoidIn}, TContext> => {
+
+const mutationKey = ['voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>, {checkId: number;data: TickRecheckVoidIn}> = (props) => {
+          const {checkId,data} = props ?? {};
+
+          return  voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost(checkId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>>
+    export type VoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationBody = TickRecheckVoidIn
+    export type VoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Tick Recheck Route
+ */
+export const useVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>, TError,{checkId: number;data: TickRecheckVoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost>>,
+        TError,
+        {checkId: number;data: TickRecheckVoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationOptions(options), queryClient);
+    }
+
+export type medicineRegisterApiHealthMedicinesGetResponse200 = {
+  data: MedicineRegisterOut
+  status: 200
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type medicineRegisterApiHealthMedicinesGetResponseSuccess = (medicineRegisterApiHealthMedicinesGetResponse200) & {
+  headers: Headers;
+};
+export type medicineRegisterApiHealthMedicinesGetResponseError = (medicineRegisterApiHealthMedicinesGetResponse400 | medicineRegisterApiHealthMedicinesGetResponse401 | medicineRegisterApiHealthMedicinesGetResponse403 | medicineRegisterApiHealthMedicinesGetResponse404 | medicineRegisterApiHealthMedicinesGetResponse409 | medicineRegisterApiHealthMedicinesGetResponse413 | medicineRegisterApiHealthMedicinesGetResponse414 | medicineRegisterApiHealthMedicinesGetResponse422 | medicineRegisterApiHealthMedicinesGetResponse429 | medicineRegisterApiHealthMedicinesGetResponse500 | medicineRegisterApiHealthMedicinesGetResponse503) & {
+  headers: Headers;
+};
+
+export type medicineRegisterApiHealthMedicinesGetResponse = (medicineRegisterApiHealthMedicinesGetResponseSuccess | medicineRegisterApiHealthMedicinesGetResponseError)
+
+export const getMedicineRegisterApiHealthMedicinesGetUrl = (params?: MedicineRegisterApiHealthMedicinesGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/medicines?${stringifiedParams}` : `/api/health/medicines`
+}
+
+/**
+ * The farm's products (active first, then archived when asked) with the
+ * hold each gives, and the register's reference: substances with their
+ * classes, goat-table withdrawals and doses, the rule constants and the
+ * routine drench pairs; medicine-fu-01: each antibiotic's AMEG category,
+ * the substances a record gives only on the vet's prescription, the goat
+ * withdrawal floors, and the farm's tick drug with its failures.
+ * @summary Medicine Register
+ */
+export const medicineRegisterApiHealthMedicinesGet = async (params?: MedicineRegisterApiHealthMedicinesGetParams, options?: Parameters<typeof customInstance>[1]): Promise<medicineRegisterApiHealthMedicinesGetResponse> => {
+
+  return customInstance<medicineRegisterApiHealthMedicinesGetResponse>(getMedicineRegisterApiHealthMedicinesGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getMedicineRegisterApiHealthMedicinesGetQueryKey = (params?: MedicineRegisterApiHealthMedicinesGetParams,) => {
+    return [
+    `/api/health/medicines`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getMedicineRegisterApiHealthMedicinesGetQueryOptions = <TData = Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params?: MedicineRegisterApiHealthMedicinesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getMedicineRegisterApiHealthMedicinesGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>> = ({ signal }) => medicineRegisterApiHealthMedicinesGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MedicineRegisterApiHealthMedicinesGetQueryResult = NonNullable<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>>
+export type MedicineRegisterApiHealthMedicinesGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useMedicineRegisterApiHealthMedicinesGet<TData = Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: undefined |  MedicineRegisterApiHealthMedicinesGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>,
+          TError,
+          Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMedicineRegisterApiHealthMedicinesGet<TData = Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: MedicineRegisterApiHealthMedicinesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>,
+          TError,
+          Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMedicineRegisterApiHealthMedicinesGet<TData = Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: MedicineRegisterApiHealthMedicinesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Medicine Register
+ */
+
+export function useMedicineRegisterApiHealthMedicinesGet<TData = Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: MedicineRegisterApiHealthMedicinesGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof medicineRegisterApiHealthMedicinesGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getMedicineRegisterApiHealthMedicinesGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type registerMedicineApiHealthMedicinesPostResponse201 = {
+  data: MedicineProductOut
+  status: 201
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type registerMedicineApiHealthMedicinesPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type registerMedicineApiHealthMedicinesPostResponseSuccess = (registerMedicineApiHealthMedicinesPostResponse201) & {
+  headers: Headers;
+};
+export type registerMedicineApiHealthMedicinesPostResponseError = (registerMedicineApiHealthMedicinesPostResponse400 | registerMedicineApiHealthMedicinesPostResponse401 | registerMedicineApiHealthMedicinesPostResponse403 | registerMedicineApiHealthMedicinesPostResponse404 | registerMedicineApiHealthMedicinesPostResponse409 | registerMedicineApiHealthMedicinesPostResponse413 | registerMedicineApiHealthMedicinesPostResponse414 | registerMedicineApiHealthMedicinesPostResponse422 | registerMedicineApiHealthMedicinesPostResponse429 | registerMedicineApiHealthMedicinesPostResponse500 | registerMedicineApiHealthMedicinesPostResponse503) & {
+  headers: Headers;
+};
+
+export type registerMedicineApiHealthMedicinesPostResponse = (registerMedicineApiHealthMedicinesPostResponseSuccess | registerMedicineApiHealthMedicinesPostResponseError)
+
+export const getRegisterMedicineApiHealthMedicinesPostUrl = () => {
+
+
+
+
+  return `/api/health/medicines`
+}
+
+/**
+ * Register one product from its label. Refused: a banned ingredient in
+ * the ticked ingredients, the name or the composition (422
+ * PROHIBITED_MEDICINE), a recognised ingredient of a medicine left unticked
+ * (422 MEDICINE_CONTENTS_MISMATCH), a strength (mg per ml) that agrees with
+ * none of the figures the composition (or, stating none, the name) states
+ * for its ingredient (422 STRENGTH_MISMATCH: 3% w/v is 30 mg per ml), a
+ * goat label of 0 without label_goat_nil_confirmed, a vaccine programme
+ * that is not one of the farm's vaccine programmes, an active product of
+ * the same name (409) and a full list (409).
+ * @summary Register Medicine
+ */
+export const registerMedicineApiHealthMedicinesPost = async (medicineProductIn: MedicineProductIn, options?: Parameters<typeof customInstance>[1]): Promise<registerMedicineApiHealthMedicinesPostResponse> => {
+
+  return customInstance<registerMedicineApiHealthMedicinesPostResponse>(getRegisterMedicineApiHealthMedicinesPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(medicineProductIn)
+  }
+);}
+
+
+
+
+
+export const getRegisterMedicineApiHealthMedicinesPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>, TError,{data: MedicineProductIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>, TError,{data: MedicineProductIn}, TContext> => {
+
+const mutationKey = ['registerMedicineApiHealthMedicinesPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>, {data: MedicineProductIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  registerMedicineApiHealthMedicinesPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegisterMedicineApiHealthMedicinesPostMutationResult = NonNullable<Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>>
+    export type RegisterMedicineApiHealthMedicinesPostMutationBody = MedicineProductIn
+    export type RegisterMedicineApiHealthMedicinesPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Register Medicine
+ */
+export const useRegisterMedicineApiHealthMedicinesPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>, TError,{data: MedicineProductIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof registerMedicineApiHealthMedicinesPost>>,
+        TError,
+        {data: MedicineProductIn},
+        TContext
+      > => {
+      return useMutation(getRegisterMedicineApiHealthMedicinesPostMutationOptions(options), queryClient);
+    }
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse200 = {
+  data: MedicineProductOut
+  status: 200
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponseSuccess = (archiveMedicineApiHealthMedicinesProductIdArchivePostResponse200) & {
+  headers: Headers;
+};
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponseError = (archiveMedicineApiHealthMedicinesProductIdArchivePostResponse400 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse401 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse403 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse404 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse409 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse413 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse414 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse422 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse429 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse500 | archiveMedicineApiHealthMedicinesProductIdArchivePostResponse503) & {
+  headers: Headers;
+};
+
+export type archiveMedicineApiHealthMedicinesProductIdArchivePostResponse = (archiveMedicineApiHealthMedicinesProductIdArchivePostResponseSuccess | archiveMedicineApiHealthMedicinesProductIdArchivePostResponseError)
+
+export const getArchiveMedicineApiHealthMedicinesProductIdArchivePostUrl = (productId: number,) => {
+
+
+
+
+  return `/api/health/medicines/${productId}/archive`
+}
+
+/**
+ * Archive one active product (409 when already archived; 404 when it is
+ * not this farm's). It can no longer be picked; records keep their links.
+ * @summary Archive Medicine
+ */
+export const archiveMedicineApiHealthMedicinesProductIdArchivePost = async (productId: number, options?: Parameters<typeof customInstance>[1]): Promise<archiveMedicineApiHealthMedicinesProductIdArchivePostResponse> => {
+
+  return customInstance<archiveMedicineApiHealthMedicinesProductIdArchivePostResponse>(getArchiveMedicineApiHealthMedicinesProductIdArchivePostUrl(productId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getArchiveMedicineApiHealthMedicinesProductIdArchivePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>, TError,{productId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>, TError,{productId: number}, TContext> => {
+
+const mutationKey = ['archiveMedicineApiHealthMedicinesProductIdArchivePost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>, {productId: number}> = (props) => {
+          const {productId} = props ?? {};
+
+          return  archiveMedicineApiHealthMedicinesProductIdArchivePost(productId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ArchiveMedicineApiHealthMedicinesProductIdArchivePostMutationResult = NonNullable<Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>>
+
+    export type ArchiveMedicineApiHealthMedicinesProductIdArchivePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Archive Medicine
+ */
+export const useArchiveMedicineApiHealthMedicinesProductIdArchivePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>, TError,{productId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof archiveMedicineApiHealthMedicinesProductIdArchivePost>>,
+        TError,
+        {productId: number},
+        TContext
+      > => {
+      return useMutation(getArchiveMedicineApiHealthMedicinesProductIdArchivePostMutationOptions(options), queryClient);
+    }
 
 export type listTasksApiTasksGetResponse200 = {
   data: TaskTabsOut
@@ -10156,14 +12671,15 @@ export const getCompleteApiTasksTaskIdCompletePostUrl = (taskId: number,) => {
 /**
  * @summary Complete
  */
-export const completeApiTasksTaskIdCompletePost = async (taskId: number, options?: Parameters<typeof customInstance>[1]): Promise<completeApiTasksTaskIdCompletePostResponse> => {
+export const completeApiTasksTaskIdCompletePost = async (taskId: number,
+    taskCompletionInNull?: TaskCompletionIn | null, options?: Parameters<typeof customInstance>[1]): Promise<completeApiTasksTaskIdCompletePostResponse> => {
 
   return customInstance<completeApiTasksTaskIdCompletePostResponse>(getCompleteApiTasksTaskIdCompletePostUrl(taskId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(taskCompletionInNull)
   }
 );}
 
@@ -10172,8 +12688,8 @@ export const completeApiTasksTaskIdCompletePost = async (taskId: number, options
 
 
 export const getCompleteApiTasksTaskIdCompletePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext> => {
 
 const mutationKey = ['completeApiTasksTaskIdCompletePost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -10185,10 +12701,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, {taskId: number}> = (props) => {
-          const {taskId} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, {taskId: number;data?: TaskCompletionIn | null}> = (props) => {
+          const {taskId,data} = props ?? {};
 
-          return  completeApiTasksTaskIdCompletePost(taskId,requestOptions)
+          return  completeApiTasksTaskIdCompletePost(taskId,data,requestOptions)
         }
 
 
@@ -10199,18 +12715,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CompleteApiTasksTaskIdCompletePostMutationResult = NonNullable<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>>
-
+    export type CompleteApiTasksTaskIdCompletePostMutationBody = TaskCompletionIn | null | undefined
     export type CompleteApiTasksTaskIdCompletePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
 
     /**
  * @summary Complete
  */
 export const useCompleteApiTasksTaskIdCompletePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number}, TContext>, request?: SecondParameter<typeof customInstance>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>, TError,{taskId: number;data?: TaskCompletionIn | null}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof completeApiTasksTaskIdCompletePost>>,
         TError,
-        {taskId: number},
+        {taskId: number;data?: TaskCompletionIn | null},
         TContext
       > => {
       return useMutation(getCompleteApiTasksTaskIdCompletePostMutationOptions(options), queryClient);

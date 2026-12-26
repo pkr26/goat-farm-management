@@ -175,6 +175,11 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       "/api/feeding/mix",
       "/api/feeding/inventory/3/add",
       "/api/feeding/records/12/void",
+      // herd-round-deferrals-and-spacing: a 'Not fit today' mark (the route
+      // accepts the key) and its void (the route requires it, verification
+      // round 5: a keyless void is a 422).
+      "/api/health/fitness-marks",
+      "/api/health/fitness-marks/41/void",
     ];
     for (const route of protectedRoutes) {
       expect(isIdempotencyProtectedMutation(route, "POST")).toBe(true);
@@ -197,6 +202,13 @@ describe("isIdempotencyProtectedMutation — contracts", () => {
       ["/api/breeding/unrecorded-service", "GET"],
       ["/api/breeding/unrecorded-service/", "POST"],
       ["/api/breeding/7/unrecorded-service", "POST"],
+      // The marks list is a read; only a numbered mark has a void.
+      ["/api/health/fitness-marks", "GET"],
+      ["/api/health/fitness-marks/41/void", "GET"],
+      ["/api/health/fitness-marks/void", "POST"],
+      ["/api/health/fitness-marks/abc/void", "POST"],
+      ["/api/health/fitness-marks/41", "POST"],
+      ["/api/health/fitness-marks/41/void/", "POST"],
     ] as const) {
       expect(isIdempotencyProtectedMutation(route, method)).toBe(false);
     }

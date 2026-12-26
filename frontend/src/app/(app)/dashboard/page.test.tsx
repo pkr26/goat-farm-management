@@ -418,9 +418,10 @@ describe("DashboardPage — populated aggregates", () => {
       "/animals/11?returnTo=%2Fdashboard",
     );
     expect(within(row).getByText("due 10 Aug 2026")).toBeInTheDocument();
+    // duties-06 (UI-030): the kidding form goes back to the dashboard.
     expect(within(row).getByRole("link", { name: "Record" })).toHaveAttribute(
       "href",
-      "/kidding/new?breeding_id=5",
+      "/kidding/new?breeding_id=5&returnTo=%2Fdashboard",
     );
   });
 

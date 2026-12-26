@@ -48,11 +48,17 @@ from app.models import (
     Transaction,
 )
 from app.services.cadence import CADENCE_HERD_ROUND_KEYS
-from app.services.health_rounds import _RELEASE_IGNORES_ROUND_KEYS, round_counts
+from app.services.health_rounds import (
+    _RELEASE_IGNORES_ROUND_KEYS,
+    earliest_reaching_dose_day,
+    reach_threshold,
+    round_counts,
+)
 from app.services.tasks import complete_task
-from app.utils import today
+from app.utils import add_months, today
 
 from .conftest import BACKEND_DIR, owner_with_farm
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_cadence import (
     age_farm_creation,
     farm_tasks,
@@ -74,9 +80,10 @@ from .test_hfu_02_release_rounds import (
 )
 from .test_young_stock_course import (
     BOOSTER,
-    FIRST_DOSE,
+    FOUR_MONTH,
     components_of,
     farm_with_kids,
+    first_dose_rounds,
     make_kid,
     seed_dose,
     young_stock_rounds,
@@ -118,6 +125,11 @@ def ago(days: int) -> date:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+# herd-round-deferrals-and-spacing re-baseline: a doe kept in another pen to
+# hold a round open stands in RESTING, not BREEDING. A female in the breeding
+# pen may be in kid, and the one deferral rule leaves her off PPR and goat pox
+# (register Q17, CAL-GOAT-POX), which would settle her unit and close the
+# round she is there to keep open.
 async def adult(
     client: httpx.AsyncClient,
     headers: Headers,
@@ -199,9 +211,17 @@ async def vaccine(
     target: str,
     template: str | None = None,
     product: str = "Field vial",
+    # Any: callers spread a **dict of record fields alongside it.
+    given_anyway: Any = None,
     **extra: Any,
 ) -> int:
-    """One goat's VACCINE record, linked to ``template`` or to none."""
+    """One goat's VACCINE record, linked to ``template`` or to none.
+
+    herd-round-deferrals-and-spacing repair 1 (RI9): a deferral refusal is
+    answered only at a call that documents the goat and its reason
+    (``given_anyway``: the camp's or the vet's dose, given anyway); any
+    other refusal fails the test. A seller's dose (given_before_purchase)
+    is never checked."""
     payload: dict[str, Any] = {
         "scope": "animal",
         "animal_id": animal_id,
@@ -213,7 +233,14 @@ async def vaccine(
     } | extra
     if template is not None:
         payload["schedule_template_name"] = template
-    (event,) = await record(client, headers, payload)
+    if payload.get("given_before_purchase") or "vaccine_deferral_given_ids" in payload:
+        (event,) = await record(client, headers, payload)
+        return json_int(event["id"])
+    response = await post_vaccine_answering(
+        client, headers, payload, given_anyway=given_anyway or {}
+    )
+    assert response.status_code == 201, response.text
+    (event,) = json_objects(response.json())
     return json_int(event["id"])
 
 
@@ -221,23 +248,26 @@ async def record_pen(
     client: httpx.AsyncClient,
     headers: Headers,
     bucket: str,
+    *,
+    # Any: callers spread a **dict of record fields alongside it.
+    given_anyway: Any = None,
     **fields: Any,
 ) -> list[JsonObject]:
-    """One reviewed pen submission (a bucket-scoped entry)."""
+    """One reviewed pen submission (a bucket-scoped entry). herd-round-
+    deferrals-and-spacing repair 1 (RI9): a vaccine pen entry answers a
+    deferral refusal only for the goats and reasons its call documents
+    (``given_anyway``); any other refusal fails the test."""
     previewed = await client.post(
         "/api/health/events/preview", json={"scope": "bucket", "bucket": bucket}, headers=headers
     )
     assert previewed.status_code == 200, previewed.text
-    return await record(
-        client,
-        headers,
-        {
-            "scope": "bucket",
-            "bucket": bucket,
-            "expected_animal_ids": previewed.json()["target_animal_ids"],
-        }
-        | fields,
-    )
+    reviewed = previewed.json()["target_animal_ids"]
+    body = {"scope": "bucket", "bucket": bucket, "expected_animal_ids": reviewed} | fields
+    if fields.get("type") != "VACCINE":
+        return await record(client, headers, body)
+    response = await post_vaccine_answering(client, headers, body, given_anyway=given_anyway or {})
+    assert response.status_code == 201, response.text
+    return json_objects(response.json())
 
 
 async def event_column(event_id: int, column: str) -> Any:
@@ -397,7 +427,7 @@ async def open_ppr_round(
     is dosed through the round (event E). Returns farm, task, a1, a2, E."""
     farm_id = int(headers["X-Farm-Id"])
     a1 = await adult(client, headers, "PPR-1")
-    a2 = await adult(client, headers, "PPR-2", bucket="BREEDING")
+    a2 = await adult(client, headers, "PPR-2", bucket="RESTING")
     day0 = ago(5)
     task_id = await herd_round(
         farm_id, title_key="ppr_vaccination_round", title=PPR_TITLE, snapshot_day=day0
@@ -480,7 +510,7 @@ async def test_v02b_an_unlinked_same_day_twin_recovers_an_open_round(
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "TWIN-U")
     # A second goat in another pen keeps the round open.
-    await adult(client, owner, "TWIN-U-2", bucket="BREEDING")
+    await adult(client, owner, "TWIN-U-2", bucket="RESTING")
     await dose(client, owner, goat, "FMD", ago(200))
     day0 = ago(5)
     task_id = await declared_round(
@@ -510,7 +540,7 @@ async def test_v02c_an_unlinked_et_tt_twin_recovers_an_open_et_round(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "TWIN-ET")
-    await adult(client, owner, "TWIN-ET-2", bucket="BREEDING")
+    await adult(client, owner, "TWIN-ET-2", bucket="RESTING")
     day0 = ago(4)
     task_id = await declared_round(
         farm_id, title=ET_HS_TITLE, title_key="et_hs_premonsoon_round", on=day0
@@ -555,7 +585,7 @@ async def test_v02d_a_precredit_is_kept_by_its_unlinked_same_day_twin(
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "TW-1")
     # A second goat in another pen keeps the round open.
-    await adult(client, owner, "TW-KEEP", bucket="BREEDING")
+    await adult(client, owner, "TW-KEEP", bucket="RESTING")
     wrong = await vaccine(client, owner, goat, ago(40), target="PPR", template="PPR")
     twin = await vaccine(
         client, owner, goat, ago(40), target="PPR + Goat Pox", product="Other vial"
@@ -583,21 +613,28 @@ async def test_v02d_an_unlinked_twin_left_as_a_lone_dose_past_its_booster_is_ask
     client: httpx.AsyncClient,
 ) -> None:
     """V02 (d) keeps H0: one FMD dose entered three times on one day, twice
-    linked to FMD and once typed 'FMD + HS' (unlinked). The FMD round
-    pre-credits the newer linked copy. Voiding it re-covers the goat from the
-    unlinked copy, which the older linked copy primes exactly as two linked
-    copies prime each other (V03). Voiding the older linked copy then leaves
-    the unlinked copy a lone dose past its booster date: the round's own rule
-    no longer admits it, so the round asks her again and her schedule shows
-    the booster overdue."""
+    linked to FMD and once typed 'FMD + HS' (unlinked). Her schedule counts
+    the three copies as one dose since health-07 (doses less than 14 days
+    apart count once): her booster is overdue.
+
+    hfu-08 re-baseline (register Q1 and Q2: hfu-08 brings the 14-day rule to
+    the herd credit, as this test foresaw): the round reads the copies as
+    one dose too, a lone FMD dose 40 days old whose booster date has
+    passed, so it asks her from the start, as her schedule does. Voiding
+    the newer linked copy, then the older one, leaves her asked by the open
+    round: no coverage changes and no catch-up is needed. Before, the round
+    pre-credited the newer linked copy (the older one priming it), the
+    first void re-covered her from the unlinked copy and asked the booster
+    on a catch-up, and the second left the unlinked copy a lone dose past
+    its booster date, which the round then asked."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PEN-3U")
-    await adult(client, owner, "PEN-3U-KEEP", bucket="BREEDING")
+    await adult(client, owner, "PEN-3U-KEEP", bucket="RESTING")
     given = ago(40)
     older = await dose(client, owner, goat, "FMD", given)
     newer = await dose(client, owner, goat, "FMD", given)
-    unlinked = await vaccine(client, owner, goat, given, target="FMD + HS", product="Other vial")
+    await vaccine(client, owner, goat, given, target="FMD + HS", product="Other vial")
     task_id = await declared_round(
         farm_id,
         title=FMD_ROUND_TITLE,
@@ -605,36 +642,33 @@ async def test_v02d_an_unlinked_twin_left_as_a_lone_dose_past_its_booster_is_ask
         on=farm_today(),
         title_args=FMD_TITLE_ARGS | {"due_date": farm_today().isoformat()},
     )
-    assert await coverage(task_id) == {(goat, "FMD"): newer}
-    assert await remaining_units(task_id) == 1
-
-    body = await voided_ok(client, owner, newer, reason="Pen entered three times")
-    assert await coverage(task_id) == {(goat, "FMD"): unlinked}
-    assert await remaining_units(task_id) == 1
-    assert body["catch_ups"] == [] and body["unasked"] == []
-
-    body = await voided_ok(client, owner, older, reason="Pen entered three times")
     assert await coverage(task_id) == {}
     assert await remaining_units(task_id) == 2
-    assert body["catch_ups"] == [] and body["unasked"] == []
     assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
+
+    for copy in (newer, older):
+        body = await voided_ok(client, owner, copy, reason="Pen entered three times")
+        assert await coverage(task_id) == {}
+        assert await remaining_units(task_id) == 2
+        assert body["catch_ups"] == [] and body["unasked"] == []
+        assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
 async def test_v02d_a_course_rounds_precredit_is_kept_by_its_unlinked_twin(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """V02 (d) on the kids' course: the 3-month first-dose round pre-credits
+    """V02 (d) on the kids' course: the 4-month first-dose round pre-credits
     a buckling's PPR from his linked camp record W; the same dose was also
     keyed in as 'PPR + Goat Pox' with no programme (U). Voiding W re-covers
     his PPR from U by the course's own valid-dose rule; Goat Pox, which the
     course reads from linked records only, is still asked as before."""
-    owner, farm_id, buckling, _doeling = await farm_with_kids(client, date(2025, 8, 26))
+    owner, farm_id, buckling, _doeling = await farm_with_kids(client, date(2025, 7, 26))
     kid = json_int(buckling["id"])
     wrong = await seed_dose(farm_id, kid, "PPR", date(2025, 11, 27))
     twin = await unlinked_record(farm_id, kid, "PPR + Goat Pox", date(2025, 11, 27))
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
-    (first,) = await young_stock_rounds(farm_id, FIRST_DOSE)
+    (first,) = await first_dose_rounds(farm_id, FOUR_MONTH)
     assert await coverage(first.id) == {(kid, "PPR"): wrong}
     remaining = await remaining_units(first.id)
 
@@ -654,7 +688,7 @@ async def test_v02e_a_same_day_unlinked_record_entered_after_the_void_does_not_c
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "REVERSE")
-    await adult(client, owner, "REVERSE-2", bucket="BREEDING")
+    await adult(client, owner, "REVERSE-2", bucket="RESTING")
     await dose(client, owner, goat, "FMD", ago(200))
     day0 = ago(5)
     task_id = await declared_round(
@@ -679,7 +713,13 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
     """V03, round 1's exact test: two adults, each with two FMD doses dated
     today-40, an FMD round snapshotted today. Voiding the newer copy of one
     and the older copy of the other leaves both asked, and both schedules
-    show the booster owed."""
+    show the booster owed.
+
+    hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit too): each goat's copies are one lone
+    dose whose booster date has passed, so the round asks both from the
+    start and neither void changes it. Before, the round credited the newer
+    copy of each (two copies primed each other) until the voids."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     given = ago(40)
@@ -701,10 +741,8 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
         on=farm_today(),
         title_args=FMD_TITLE_ARGS | {"due_date": farm_today().isoformat()},
     )
-    assert await coverage(task_id) == {
-        (goats[0], "FMD"): copies[0][1],
-        (goats[1], "FMD"): copies[1][1],
-    }
+    assert await coverage(task_id) == {}
+    assert await remaining_units(task_id) == 2
     body = await voided_ok(client, owner, copies[1][1], reason="Pen entered twice")
     assert body["catch_ups"] == [] and body["unasked"] == []
     body = await voided_ok(client, owner, copies[0][0], reason="Pen entered twice")
@@ -715,13 +753,21 @@ async def test_v03_a_pen_entered_twice_loses_the_open_rounds_primed_credit(
         assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
-async def test_v03_a_pen_entered_three_times_keeps_its_credit_until_one_copy_is_left(
+async def test_v03_a_pen_entered_three_times_keeps_its_credit_while_one_copy_is_left(
     client: httpx.AsyncClient,
 ) -> None:
+    """hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit). Three copies of one FMD booster 20
+    days ago, after a first dose 60 days ago: the round credits the newest
+    copy, keeps that credit while any copy is left, and asks her once the
+    last is voided (her first dose alone is a lone dose past its booster).
+    Before, three copies of a lone dose 40 days old were credited, two
+    copies priming each other, until only one was left."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PEN-3X")
-    given = ago(40)
+    await dose(client, owner, goat, "FMD", ago(60))
+    given = ago(20)
     first, second, third = [await dose(client, owner, goat, "FMD", given) for _ in range(3)]
     task_id = await declared_round(
         farm_id,
@@ -734,7 +780,12 @@ async def test_v03_a_pen_entered_three_times_keeps_its_credit_until_one_copy_is_
     await voided_ok(client, owner, first)
     assert await coverage(task_id) == {(goat, "FMD"): third}
     await voided_ok(client, owner, second)
+    assert await coverage(task_id) == {(goat, "FMD"): third}
+    body = await voided_ok(client, owner, third)
     assert await coverage(task_id) == {}
+    assert await remaining_units(task_id) == 1
+    assert body["catch_ups"] == [] and body["unasked"] == []
+    assert (await schedule_row(client, owner, goat, "FMD"))["status"] == "OVERDUE"
 
 
 async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
@@ -742,7 +793,13 @@ async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
 ) -> None:
     """V04: a DONE FMD round credited the newer copy; voiding the older copy
     leaves the closed round's coverage (it cites a live record), and the goat
-    gets a schedule-rule FMD catch-up (lone dose, booster date passed)."""
+    gets a schedule-rule FMD catch-up (lone dose, booster date passed).
+
+    hfu-08 re-baseline (register Q1 and Q2: copies less than 14 days apart
+    are one dose for the herd credit): the round is snapshotted 30 days
+    ago, while the lone dose's booster date was still ahead, so it credits
+    the newer copy. Before, it was snapshotted 2 days ago, and the two
+    copies primed each other."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "CLOSED-PEN")
@@ -752,9 +809,10 @@ async def test_v04_a_closed_round_keeps_its_coverage_and_the_lone_dose_is_asked(
         farm_id,
         title=FMD_ROUND_TITLE,
         title_key="fmd_vaccination_round",
-        on=ago(2),
-        title_args=FMD_TITLE_ARGS | {"due_date": ago(2).isoformat()},
+        on=ago(30),
+        title_args=FMD_TITLE_ARGS | {"due_date": ago(30).isoformat()},
     )
+    assert await coverage(task_id) == {(goat, "FMD"): newer}
     await close_round(task_id)
     body = await voided_ok(client, owner, older, reason="Pen entered twice")
     assert await coverage(task_id) == {(goat, "FMD"): newer}
@@ -830,15 +888,17 @@ async def test_v05_unticking_ask_again_issues_no_duty_and_lists_the_gap(
 @pytest.mark.parametrize(
     ("snapshot_ago", "earlier", "asked"),
     [
-        # A primed course inside the round's half window on its day: the
-        # round would have credited it, and her schedule is current.
+        # Goat Pox repeats every 36 months since health-07 (register
+        # H07-VALUES), so a herd round's half window is 18 months.
+        # Earlier doses inside it on the round's day: the round would have
+        # credited them, and her schedule is current.
         (30, (120, 95), False),
-        # A primed course outside the window on the round's day but current
-        # on her schedule: the herd cycle the round applied asks it (O2).
-        (30, (280, 255), True),
-        # Critique #1: the round snapshotted 200 days ago; the course is
+        # Earlier doses outside the window on the round's day but current on
+        # her schedule: the herd cycle the round applied asks it (O2).
+        (30, (760, 735), True),
+        # Critique #1: the round snapshotted 200 days ago; the doses are
         # inside its window then (and outside it today): nothing.
-        (200, (325, 300), False),
+        (200, (650, 625), False),
     ],
     ids=["inside-window", "outside-window-herd-cycle", "anchored-on-the-round-day"],
 )
@@ -887,14 +947,21 @@ async def test_v06_a_goat_an_open_round_excluded_is_reported_not_asked(
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "EXCL-1")
     # A second goat in another pen keeps the round open after the exclusion.
-    await adult(client, owner, "EXCL-1B", bucket="BREEDING")
+    await adult(client, owner, "EXCL-1B", bucket="RESTING")
     old = await dose(client, owner, goat, "PPR", ago(200))
     task_id = await herd_round(
         farm_id, title_key="ppr_vaccination_round", title=PPR_TITLE, snapshot_day=farm_today()
     )
+    # herd-round-deferrals-and-spacing re-baseline (pa-23 part 4): the vet's
+    # 'wait' is a NOT_ELIGIBLE exclusion, which ends the dose; an OTHER one
+    # would be owed at the next session, so asked.
     excluded = await client.post(
         f"/api/health/rounds/{task_id}/exclusions",
-        json={"animal_ids": [goat], "reason": "Late pregnancy, vet said wait"},
+        json={
+            "animal_ids": [goat],
+            "reason": "Late pregnancy, vet said wait",
+            "exclusion_kind": "NOT_ELIGIBLE",
+        },
         headers=owner,
     )
     assert excluded.status_code == 200, excluded.text
@@ -940,7 +1007,14 @@ async def record_batch_duty(
 ) -> list[JsonObject]:
     previewed = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": on.isoformat(),
+        },
         headers=owner,
     )
     assert previewed.status_code == 200, previewed.text
@@ -969,7 +1043,17 @@ async def test_v07_an_arrivals_voided_ppr_waits_for_her_pending_day_10_duty(
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(3), count=3)
     arrivals = await batch_animals(batch_id)
-    wrong = await vaccine(client, owner, arrivals[1], ago(1), target="PPR", template="PPR")
+    # The wrong entry was given anyway: a bought adult doe with no adult PPR
+    # dose and no service may be in kid (PPR_PREGNANCY_DAY_UNKNOWN).
+    wrong = await vaccine(
+        client,
+        owner,
+        arrivals[1],
+        ago(1),
+        target="PPR",
+        template="PPR",
+        given_anyway={arrivals[1]: {"PPR_PREGNANCY_DAY_UNKNOWN"}},
+    )
     body = await voided_ok(client, owner, wrong)
     assert body["catch_ups"] == [] and body["unasked"] == []
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
@@ -989,10 +1073,14 @@ async def test_v07_a_wrong_pen_ppr_entry_on_quarantine_asks_nothing_for_any_arri
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(3), count=3)
+    arrivals = await batch_animals(batch_id)
+    # The wrong pen entry was given anyway: each bought adult doe with no
+    # adult PPR dose and no service may be in kid (PPR_PREGNANCY_DAY_UNKNOWN).
     rows = await record_pen(
         client,
         owner,
         "QUARANTINE",
+        given_anyway={goat: {"PPR_PREGNANCY_DAY_UNKNOWN"} for goat in arrivals},
         type="VACCINE",
         disease_target="PPR",
         schedule_template_name="PPR",
@@ -1072,12 +1160,13 @@ async def test_v11_after_day_20_a_wrong_et_tt_asks_nothing_and_the_schedule_show
     assert body["catch_ups"] == [] and body["unasked"] == []
 
 
-async def test_v12_an_arrivals_non_protocol_half_is_reported_quarantine(
+async def test_v12_an_arrivals_conditional_half_is_owed_by_no_one(
     client: httpx.AsyncClient,
 ) -> None:
-    """V12 (N1, N7): HS from an arrival's voided 'ET + HS' and 'FMD + HS' is
-    reported QUARANTINE, never asked in the rest days; ET and FMD wait for
-    their duties."""
+    """V12 (N1, N7): an arrival's voided 'ET + HS' and 'FMD + HS': ET and FMD
+    wait for their duties, and HS, CONDITIONAL since health-07 (register
+    H07-TIERS), is owed by no one, so nothing is reported for it (before
+    health-07 it was reported QUARANTINE, never asked in the rest days)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(3), count=1)
@@ -1085,15 +1174,15 @@ async def test_v12_an_arrivals_non_protocol_half_is_reported_quarantine(
     et_hs = await vaccine(client, owner, arrival, ago(1), target="ET + HS")
     previewed = await preview(client, owner, et_hs)
     assert previewed.status_code == 200, previewed.text
-    assert unasked_lines(json_object(previewed.json())) == [(arrival, HS, "QUARANTINE")]
+    assert unasked_lines(json_object(previewed.json())) == []
     first = await voided_ok(client, owner, et_hs)
-    # Recorded after the first void (a live 'FMD + HS' would cover HS).
     fmd_hs = await vaccine(client, owner, arrival, ago(1), target="FMD + HS")
     second = await voided_ok(client, owner, fmd_hs)
     for body in (first, second):
-        assert body["catch_ups"] == []
-        assert unasked_lines(body) == [(arrival, HS, "QUARANTINE")]
+        assert body["catch_ups"] == [] and body["unasked"] == []
+        assert_never_silent(body, set(), quiet={(arrival, HS)})
     assert await catch_up_rounds(farm_id) == []
+    assert (await schedule_row(client, owner, arrival, HS))["status"] == "NOT_APPLICABLE"
 
 
 async def test_v24_an_early_release_is_refused_while_day_20_is_pending(
@@ -1133,13 +1222,20 @@ async def test_v28_an_arrival_left_out_of_her_fmd_duty_is_caught_up(
     body = await voided_ok(client, owner, wrong)
     assert catch_up_sets(body) == [(["FMD"], [], [arrivals[0]])]
     # The control arrival with no FMD since purchase: her duty asks her.
+    # herd-round-deferrals-and-spacing re-baseline: her day-20 ET + Tetanus
+    # duty is still pending, so the one deferral rule holds her FMD until 7
+    # days after it (register CAL-FMD): the review lists her as left out, for
+    # FMD_CLOSTRIDIAL_SPACING, not as one to dose.
     duty = await batch_duty(farm_id, batch_id, "quarantine_fmd_vaccine")
     review = await client.post(
         "/api/health/events/preview",
         json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
         headers=owner,
     )
-    assert review.json()["target_animal_ids"] == [arrivals[1]]
+    assert review.json()["target_animal_ids"] == []
+    assert [(item["animal_id"], item["reason"]) for item in review.json()["deferred"]] == [
+        (arrivals[1], "FMD_CLOSTRIDIAL_SPACING")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1150,7 +1246,8 @@ async def test_v28_an_arrival_left_out_of_her_fmd_duty_is_caught_up(
     [
         ([240], 30, "PPR", False),
         ([150, 125], 20, "FMD", False),
-        ([400], 30, "PPR", True),
+        # PPR repeats every 36 months since health-07 (register H07-VALUES).
+        ([1200], 30, "PPR", True),
     ],
     ids=["ppr-current", "fmd-boosted-current", "ppr-old-control"],
 )
@@ -1159,7 +1256,7 @@ async def test_v08_a_remaining_dose_current_on_her_schedule_asks_nothing(
 ) -> None:
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    goat = await adult(client, owner, f"SCHED-{programme}")
+    goat = await adult(client, owner, f"SCHED-{programme}", age_days=1500)
     for days in live:
         await seed_dose(farm_id, goat, programme, ago(days))
     mistyped = await seed_dose(farm_id, goat, programme, ago(wrong))
@@ -1201,8 +1298,17 @@ async def test_v09_a_voided_pre_kidding_dose_is_reported_never_asked(
 ) -> None:
     """V09 (H8-H10): the booster voided with the first dose live, this
     pregnancy's dose voided with an earlier pregnancy's live, a lone dose:
-    each reports 'ET + TT pre-kidding' NOT_ASKED_AGAIN, never ET or TT, and
-    the preview offers no catch-up."""
+    each reports 'ET + TT pre-kidding' NOT_ASKED_AGAIN, never TT.
+
+    hfu-08 re-baseline (register Q4: the pre-kidding dose counts as ET and
+    TT everywhere): each was also an ET dose, so, as for any ET dose, the
+    preview and the void ask ET again on a catch-up when her ET row then
+    owes it: not for the booster voided with the first dose live (that
+    dose's booster date, 28 days on, is still ahead), but for this
+    pregnancy's dose voided with only the earlier pregnancy's live (a lone
+    ET dose 330 days old, its booster overdue) and for the lone dose (no ET
+    dose left). Tetanus is TRIGGERED since health-07, owed by no schedule.
+    Before hfu-08 no preview or void here offered a catch-up."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     first = await adult(client, owner, "PK-1")
@@ -1213,13 +1319,18 @@ async def test_v09_a_voided_pre_kidding_dose_is_reported_never_asked(
     this_one = await pre_kidding(client, owner, earlier, ago(5))
     lone = await adult(client, owner, "PK-3")
     only = await pre_kidding(client, owner, lone, ago(5))
-    for doe, event_id in ((first, booster), (earlier, this_one), (lone, only)):
+    cases: list[tuple[int, int, list[tuple[list[str], list[str], list[int]]]]] = [
+        (first, booster, []),
+        (earlier, this_one, [([ET], [], [earlier])]),
+        (lone, only, [([ET], [], [lone])]),
+    ]
+    for doe, event_id, asked in cases:
         previewed = json_object((await preview(client, owner, event_id)).json())
-        assert previewed["catch_ups"] == []
+        assert catch_up_sets(previewed) == asked, doe
         body = await voided_ok(client, owner, event_id)
-        assert body["catch_ups"] == []
+        assert catch_up_sets(body) == asked, doe
         assert unasked_lines(body) == [(doe, PRE_KIDDING, "NOT_ASKED_AGAIN")]
-    assert await catch_up_rounds(farm_id) == []
+    assert len(await catch_up_rounds(farm_id)) == 2
 
 
 async def test_v09_a_pre_kidding_dose_entered_twice_keeps_its_twin(
@@ -1233,23 +1344,25 @@ async def test_v09_a_pre_kidding_dose_entered_twice_keeps_its_twin(
     assert body["catch_ups"] == [] and body["unasked"] == []
 
 
-async def test_v10_an_unlinked_combined_record_is_asked_for_both_programmes(
+async def test_v10_an_unlinked_combined_record_asks_again_only_what_her_schedule_owes(
     client: httpx.AsyncClient,
 ) -> None:
-    """V10 (H11, H12): an unlinked 'ET + TT' at today-10 on an adult."""
+    """V10 (H11, H12): an unlinked 'ET + TT' at today-10 on an adult. ET is
+    asked again; tetanus, TRIGGERED since health-07 (register H07-TIERS:
+    after a wound, surgery or a hard kidding), is owed by no schedule, so
+    nothing asks it."""
     owner = await owner_with_farm(client)
     goat = await adult(client, owner, "COMBO-1")
     wrong = await vaccine(client, owner, goat, ago(10), target="ET + TT")
     assert await event_column(wrong, "schedule_template_id") is None
     previewed = json_object((await preview(client, owner, wrong)).json())
-    assert [row["components"] for row in previewed["catch_ups"]] == [[ET, TT]]
+    assert [row["components"] for row in previewed["catch_ups"]] == [[ET]]
     assert unasked_lines(previewed, "unasked_without_ask_again") == [
         (goat, ET, "ASK_AGAIN_OFF"),
-        (goat, TT, "ASK_AGAIN_OFF"),
     ]
     body = await voided_ok(client, owner, wrong)
-    assert catch_up_sets(body) == [([ET, TT], [], [goat])]
-    assert_never_silent(body, {(goat, ET), (goat, TT)})
+    assert catch_up_sets(body) == [([ET], [], [goat])]
+    assert_never_silent(body, {(goat, ET), (goat, TT)}, quiet={(goat, TT)})
 
 
 async def test_v10_without_ask_again_both_halves_are_listed(client: httpx.AsyncClient) -> None:
@@ -1310,7 +1423,8 @@ async def test_v14_schedule_evidence_reads_combined_records_both_ways(
 ) -> None:
     """V14 (N2, N5): a TT-linked 'ET + TT' shows ET DONE; voiding a standalone
     TT while an ET-linked 'ET + TT' is live asks nothing; voiding an ET-linked
-    'ET + TT' the goat's only ET and TT rested on asks both by her schedule."""
+    'ET + TT' the goat's only ET and TT rested on asks ET by her schedule
+    (tetanus is TRIGGERED since health-07: no schedule asks it)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     tt_linked = await adult(client, owner, "TT-LINK")
@@ -1327,32 +1441,33 @@ async def test_v14_schedule_evidence_reads_combined_records_both_ways(
     only = await adult(client, owner, "ET-ONLY")
     sole = await vaccine(client, owner, only, ago(10), target="ET + TT", template=ET)
     body = await voided_ok(client, owner, sole)
-    assert catch_up_sets(body) == [([ET, TT], [], [only])]
+    assert catch_up_sets(body) == [([ET], [], [only])]
     del combined
 
 
 async def test_v15_one_catch_up_per_owed_set_and_age_per_pair(
     client: httpx.AsyncClient,
 ) -> None:
-    """V15 (N3): an entry voided whole with a 4-month kid (owes PPR, too young
-    for HS) and an adult (owes both): two catch-ups, {PPR}: [kid] and
-    {HS, PPR}: [adult]; the kid's HS is AGE."""
+    """V15 (N3): an entry voided whole with a 3-month kid (owes ET, first
+    given at 2 months, and is too young for PPR, at 4 months since health-07)
+    and an adult (owes both): two catch-ups, {ET}: [kid] and {ET, PPR}:
+    [adult]; the kid's PPR is AGE."""
     owner = await owner_with_farm(client)
-    kid = json_int((await make_kid(client, owner, "MIX-KID", sex="M", born=ago(122)))["id"])
+    kid = json_int((await make_kid(client, owner, "MIX-KID", sex="M", born=ago(100)))["id"])
     grown = await adult(client, owner, "MIX-ADULT", bucket="MALE_KIDS", sex="M", age_days=400)
     rows = await record_pen(
         client,
         owner,
         "MALE_KIDS",
         type="VACCINE",
-        disease_target="PPR + HS",
+        disease_target="ET + PPR",
         product_name="Wrong vial",
         date=ago(3).isoformat(),
     )
     body = await voided_ok(client, owner, json_int(rows[0]["id"]), scope="entry")
-    assert sorted(catch_up_sets(body)) == sorted([(["PPR"], [], [kid]), ([HS, "PPR"], [], [grown])])
-    assert unasked_lines(body) == [(kid, HS, "AGE")]
-    assert_never_silent(body, {(kid, "PPR"), (kid, HS), (grown, "PPR"), (grown, HS)})
+    assert sorted(catch_up_sets(body)) == sorted([([ET], [], [kid]), ([ET, "PPR"], [], [grown])])
+    assert unasked_lines(body) == [(kid, "PPR", "AGE")]
+    assert_never_silent(body, {(kid, "PPR"), (kid, ET), (grown, "PPR"), (grown, ET)})
 
 
 # ---------------------------------------------------------------------------
@@ -1364,12 +1479,17 @@ def test_v16_the_catch_up_is_a_retained_herd_round_no_release_joins() -> None:
 
 
 async def lost_ppr(
-    client: httpx.AsyncClient, owner: Headers, tag: str, *, bucket: str = "FOUNDATION"
+    client: httpx.AsyncClient,
+    owner: Headers,
+    tag: str,
+    *,
+    bucket: str = "FOUNDATION",
+    age_days: int = 900,
 ) -> tuple[int, JsonObject]:
     """An adult whose only PPR record (today-10, mistyped) is voided: a
     schedule-rule PPR catch-up lists her. Returns (goat, void body)."""
     farm_id = int(owner["X-Farm-Id"])
-    goat = await adult(client, owner, tag, bucket=bucket)
+    goat = await adult(client, owner, tag, bucket=bucket, age_days=age_days)
     wrong = await seed_dose(farm_id, goat, "PPR", ago(10))
     body = await voided_ok(client, owner, wrong)
     assert catch_up_sets(body) == [(["PPR"], [], [goat])]
@@ -1487,7 +1607,7 @@ async def test_v16_two_goats_with_different_anchors_get_two_catch_ups(
     farm_id = int(owner["X-Farm-Id"])
     first = await adult(client, owner, "AN-1")
     # Keeps the round open while the pen is recorded.
-    await adult(client, owner, "AN-OTHER-PEN", bucket="BREEDING")
+    await adult(client, owner, "AN-OTHER-PEN", bucket="RESTING")
     snapshot = ago(20)
     task_id = await declared_round(
         farm_id, title=GOAT_POX_TITLE, title_key="goat_pox_round", on=snapshot
@@ -1528,9 +1648,11 @@ async def test_v17_a_right_dose_recorded_through_the_catch_up_with_its_true_date
     """V17 (R-j): a dose linked to a void catch-up is never refused as 'not
     due yet'; it closes the catch-up exactly when its rule credits it."""
     owner = await owner_with_farm(client)
-    cases = [(-200, "DONE"), (-400, "PENDING"), (0, "DONE")]
+    # PPR repeats every 36 months since health-07: a dose 1,200 days old is
+    # past its repeat and does not close the catch-up.
+    cases = [(-200, "DONE"), (-1200, "PENDING"), (0, "DONE")]
     for index, (offset, status) in enumerate(cases):
-        goat, body = await lost_ppr(client, owner, f"CU-REC-{index}")
+        goat, body = await lost_ppr(client, owner, f"CU-REC-{index}", age_days=1500)
         catch_up_id = json_int(body["catch_up_task_id"])
         recorded = await dose_through_round(
             client, owner, catch_up_id, "PPR", farm_today() + timedelta(days=offset)
@@ -1547,26 +1669,45 @@ async def test_v17_a_right_dose_recorded_through_the_catch_up_with_its_true_date
 async def test_v17_the_herd_rule_credits_by_the_closed_rounds_day(
     client: httpx.AsyncClient,
 ) -> None:
+    """The herd rule credits a dose recorded through a closed round's
+    catch-up by that round's day. hfu-08 re-baseline (register Q1): by the
+    reach rule, a dose whose 36-month repeat date reaches the next 15
+    December round after that day less 28 days (earliest_reaching_dose_day:
+    that day credits, the day before does not). Before, by the
+    half-interval window: half PPR's 36-month repeat, 18 months, which
+    took a dose 220 days old and not one 650 days old. A dose the catch-up
+    takes must also leave her schedule owing nothing (her 36-month repeat
+    still ahead). The goats are 1500 days old, so no dose here is a
+    juvenile one."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     snapshot = ago(70)
-    goats = [await adult(client, owner, f"HERD-REC-{index}") for index in range(3)]
+    goats = [await adult(client, owner, f"HERD-REC-{index}", age_days=1500) for index in range(3)]
     wrongs = [await seed_dose(farm_id, goat, "PPR", ago(100)) for goat in goats]
     task_id = await declared_round(
         farm_id, title=PPR_TITLE, title_key="ppr_vaccination_round", on=snapshot
     )
     await close_round(task_id)
-    for goat, wrong, offset, status in zip(
-        goats, wrongs, (-220, -300, 0), ("DONE", "PENDING", "DONE"), strict=True
+    threshold = reach_threshold("PPR", snapshot, 36)
+    assert threshold is not None
+    earliest = earliest_reaching_dose_day(threshold, 36)
+    # The oldest dose both rules take: the closed round's reach on its day,
+    # and her schedule today (its 36-month repeat still ahead).
+    oldest = max(earliest, add_months(farm_today(), -36) + timedelta(days=2))
+    assert oldest < snapshot
+    for goat, wrong, day, status in zip(
+        goats,
+        wrongs,
+        (oldest, earliest - timedelta(days=1), farm_today()),
+        ("DONE", "PENDING", "DONE"),
+        strict=True,
     ):
         body = await voided_ok(client, owner, wrong)
         assert catch_up_sets(body) == [(["PPR"], ["PPR"], [goat])]
         catch_up_id = json_int(body["catch_up_task_id"])
-        recorded = await dose_through_round(
-            client, owner, catch_up_id, "PPR", farm_today() + timedelta(days=offset)
-        )
+        recorded = await dose_through_round(client, owner, catch_up_id, "PPR", day)
         assert recorded.status_code == 201, recorded.text
-        assert (await task_row(catch_up_id)).status == status, offset
+        assert (await task_row(catch_up_id)).status == status, day
 
 
 async def test_v18_deworming_is_never_asked_again(client: httpx.AsyncClient) -> None:
@@ -1580,12 +1721,16 @@ async def test_v18_deworming_is_never_asked_again(client: httpx.AsyncClient) -> 
             "scope": "animal",
             "animal_id": goat,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register: the farm's white drench (no albendazole for
+            # a female 6 months or older, H07-VALUES).
+            "product_name": "Fenbendazole",
             "schedule_template_name": "Deworming",
             "date": ago(10).isoformat(),
         },
     )
-    body = await voided_ok(client, owner, json_int(event["id"]))
+    # medicine-register: the drench holds the goat from sale (CAL-BAKRID B),
+    # so the owner's void lifts it on purpose.
+    body = await voided_ok(client, owner, json_int(event["id"]), lift=True)
     assert body["catch_ups"] == []
     assert unasked_lines(body) == [(goat, "Deworming", "NOT_ASKED_AGAIN")]
     assert await catch_up_rounds(farm_id) == []
@@ -1597,7 +1742,7 @@ async def test_v18_a_voided_deworming_dose_reopens_its_open_round(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "DEWORM-R")
-    await adult(client, owner, "DEWORM-R2", bucket="BREEDING")
+    await adult(client, owner, "DEWORM-R2", bucket="RESTING")
     async with get_sessionmaker()() as db:
         from app.services.health_rounds import ensure_round_snapshot
 
@@ -1632,25 +1777,32 @@ async def test_v18_a_voided_deworming_dose_reopens_its_open_round(
             "bucket": "FOUNDATION",
             "expected_animal_ids": previewed.json()["target_animal_ids"],
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register: the farm's white drench (no albendazole for
+            # a female 6 months or older, H07-VALUES).
+            "product_name": "Fenbendazole",
             "task_id": task_id,
             "date": ago(1).isoformat(),
         },
     )
-    body = await voided_ok(client, owner, json_int(event["id"]))
+    # medicine-register: the drench holds the goat from sale (CAL-BAKRID B),
+    # so the owner's void lifts it on purpose.
+    body = await voided_ok(client, owner, json_int(event["id"]), lift=True)
     assert body["catch_ups"] == [] and body["unasked"] == []
     assert await coverage(task_id) == {}
     assert goat in await round_targets(task_id)
 
 
 # ---------------------------------------------------------------------------
-# The expense booked with the entry (V20)
+# The expense booked with the entry (V20). medicine-register: a vitamin record
+# naming a product now holds the goats from sale (CAL-BAKRID B, 28 days for a
+# product not on the farm's list), so these ledger entries are exams, the same
+# VET spend with no hold, and the ledger stays the subject.
 # ---------------------------------------------------------------------------
 async def four_goat_entry(client: httpx.AsyncClient, headers: Headers) -> list[JsonObject]:
     for index in range(4):
         await adult(client, headers, f"LEDGER-{index}")
     return await record_pen(
-        client, headers, "FOUNDATION", type="VITAMIN", product_name="B-complex", cost=400
+        client, headers, "FOUNDATION", type="EXAM", product_name="B-complex", cost=400
     )
 
 
@@ -1693,7 +1845,7 @@ async def test_v20_uneven_paise_and_the_last_animal_carry_the_exact_rest(
     farm_id = int(owner["X-Farm-Id"])
     goats = [await adult(client, owner, f"PAISE-{index}") for index in range(3)]
     events = await record_pen(
-        client, owner, "FOUNDATION", type="VITAMIN", product_name="Liver tonic", cost=100
+        client, owner, "FOUNDATION", type="EXAM", product_name="Liver tonic", cost=100
     )
     costs = {json_int(event["animal_id"]): float(event["cost"]) for event in events}
     assert sorted(costs.values()) == [33.33, 33.33, 33.34]
@@ -1720,7 +1872,7 @@ async def legacy_entry(
                 farm_id=farm_id,
                 animal_id=animal_id,
                 date=ago(3),
-                type="VITAMIN",
+                type="EXAM",
                 product_name="Old tonic",
                 cost=cost,
             )
@@ -1832,6 +1984,13 @@ async def withdrawal_on(
             "product_name": "Oxytetracycline LA",
             "date": ago(on).isoformat(),
             "withdrawal_until": (farm_today() + timedelta(days=until)).isoformat(),
+            # medicine-register: the hold is typed shorter than the goat
+            # table's 28 days on purpose (these tests are about a hold that
+            # runs through today or ended), so it carries the vet's authority.
+            "withdrawal_authority": "Dr Rao, test prescription",
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "test prescription",
         },
     )
     return json_int(event["id"])
@@ -1905,7 +2064,7 @@ async def test_v21_the_creator_may_void_a_whole_same_day_pen_entry(
     vet = await worker_headers(client, owner, "VET", "void-vet@farm.in")
     for index in range(2):
         await adult(client, owner, f"PEN-VET-{index}")
-    rows = await record_pen(client, vet, "FOUNDATION", type="VITAMIN", product_name="Tonic")
+    rows = await record_pen(client, vet, "FOUNDATION", type="EXAM", product_name="Tonic")
     body = await voided_ok(client, vet, json_int(rows[1]["id"]), scope="entry")
     assert len(body["voided"]) == 2
 
@@ -2115,11 +2274,16 @@ async def test_v23_the_preview_refuses_as_the_void_does_and_reports_the_withdraw
 
 
 # ---------------------------------------------------------------------------
-# One combined vial for an {ET, TT} catch-up (V27, critique #3)
+# One combined vial for an ET catch-up (V27, critique #3; health-07)
 # ---------------------------------------------------------------------------
-async def test_v27_an_et_tt_catch_up_is_recorded_once_with_the_combined_target(
+async def test_v27_an_et_tt_entrys_catch_up_asks_et_and_takes_the_combined_vial(
     client: httpx.AsyncClient,
 ) -> None:
+    """Since health-07 tetanus is TRIGGERED (register H07-TIERS), so a voided
+    'ET + TT' entry's catch-up asks ET alone and offers no combined target
+    (before health-07 it asked both, with the combined vial as one target). A
+    combined vial given through it is the ET dose: it covers ET, and the
+    goat's schedule reads it as ET and TT."""
     owner = await owner_with_farm(client)
     goats = [await adult(client, owner, f"COMBINED-{index}") for index in range(2)]
     rows = await record_pen(
@@ -2133,15 +2297,16 @@ async def test_v27_an_et_tt_catch_up_is_recorded_once_with_the_combined_target(
         et_repeat_acknowledged=True,
     )
     body = await voided_ok(client, owner, json_int(rows[0]["id"]), scope="entry")
-    assert catch_up_sets(body) == [([ET, TT], [], goats)]
+    assert catch_up_sets(body) == [([ET], [], goats)]
+    assert body["unasked"] == []
     catch_up_id = json_int(body["catch_up_task_id"])
     read = await progress(client, owner, catch_up_id)
-    assert read["combined_targets"] == [{"target": ET_TT, "components": [ET, TT], "template": ET}]
+    assert read["combined_targets"] == []
     assert read["quarantine_animals"] == 0 and read["young_stock_animals"] == 0
     assert read["quarantine_joins_on_release"] is False
 
-    # The first goat is given ET alone through the round: she is no longer
-    # listed for the combined vial, and the writer refuses her for it.
+    # The first goat is given ET alone through the round, the second the
+    # combined vial.
     et_only = await client.post(
         "/api/health/events/preview",
         json={
@@ -2167,18 +2332,6 @@ async def test_v27_an_et_tt_catch_up_is_recorded_once_with_the_combined_target(
             "task_id": catch_up_id,
         },
     )
-    combined = await client.post(
-        "/api/health/events/preview",
-        json={
-            "scope": "bucket",
-            "bucket": "FOUNDATION",
-            "task_id": catch_up_id,
-            "round_component": ET_TT,
-        },
-        headers=owner,
-    )
-    assert combined.status_code == 200, combined.text
-    assert combined.json()["target_animal_ids"] == [goats[1]]
     partly = await client.post(
         "/api/health/events",
         json={
@@ -2208,13 +2361,13 @@ async def test_v27_an_et_tt_catch_up_is_recorded_once_with_the_combined_target(
             "task_id": catch_up_id,
         },
     )
-    assert set(await coverage(catch_up_id)) == {
-        (goats[0], ET),
-        (goats[1], ET),
-        (goats[1], TT),
-    }
+    assert set(await coverage(catch_up_id)) == {(goats[0], ET), (goats[1], ET)}
+    assert (await task_row(catch_up_id)).status == "DONE"
     assert (await schedule_row(client, owner, goats[1], TT))["status"] == "DONE"
     assert (await schedule_row(client, owner, goats[1], ET))["status"] == "DONE"
+    # The first goat's only tetanus record was voided: not needed until a
+    # wound, surgery or a hard kidding asks it.
+    assert (await schedule_row(client, owner, goats[0], TT))["status"] == "NOT_APPLICABLE"
 
 
 async def test_v27_a_combined_target_on_a_round_without_tt_is_refused(
@@ -2289,7 +2442,7 @@ async def test_r02_a_kid_left_with_one_fmd_dose_joins_the_next_booster_round(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
-    kid = json_int((await make_kid(client, owner, "KID-1", sex="F", born=date(2025, 8, 26)))["id"])
+    kid = json_int((await make_kid(client, owner, "KID-1", sex="F", born=date(2025, 7, 26)))["id"])
     for name in ("PPR", "Goat Pox"):
         await seed_dose(farm_id, kid, name, date(2025, 12, 1))
     first_fmd = await seed_dose(farm_id, kid, "FMD", date(2025, 12, 1))
@@ -2308,16 +2461,19 @@ async def test_r02_a_kid_left_with_one_fmd_dose_joins_the_next_booster_round(
 
 async def test_r02_lacks_valid_dose_ignores_a_voided_dose(client: httpx.AsyncClient) -> None:
     from app.models import Animal
-    from app.services.young_stock import lacks_valid_dose, load_course
+    from app.services.young_stock import lacks_valid_dose, load_course, with_early_courses
 
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    kid = json_int((await make_kid(client, owner, "LACKS-1", sex="F", born=ago(120)))["id"])
+    # FMD is first given at 4 months since health-07: the dose at about 4
+    # months 1 week is valid.
+    kid = json_int((await make_kid(client, owner, "LACKS-1", sex="F", born=ago(150)))["id"])
     fmd = await seed_dose(farm_id, kid, "FMD", ago(20))
 
     async def lacks() -> bool:
         async with get_sessionmaker()() as db:
-            programme = next(p for p in await load_course(db) if p.name == "FMD")
+            course = await with_early_courses(db, farm_id, await load_course(db))
+            programme = next(p for p in course if p.name == "FMD")
             return bool(
                 (
                     await db.execute(
@@ -2344,6 +2500,12 @@ async def test_r03_voiding_a_withdrawal_needs_the_acknowledgement_then_frees_the
         type="TREATMENT",
         product_name="Oxytetracycline LA",
         withdrawal_until=(farm_today() + timedelta(days=10)).isoformat(),
+        # medicine-register: shorter than the goat table's 28 days, on the
+        # vet's authority (the subject is the void's acknowledgement).
+        withdrawal_authority="Dr Rao, test prescription",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr Rao",
+        prescription_ref="test prescription",
     )
     event_id = next(json_int(row["id"]) for row in rows if json_int(row["animal_id"]) == goat)
     blocked = await client.post(
@@ -2492,12 +2654,22 @@ async def test_r05_r06_pen_set_reviews_and_writers_ignore_voided_doses(
     (other,) = await record(
         client,
         owner,
-        {"scope": "animal", "animal_id": goat, "type": "TREATMENT", "product_name": "Meloxicam"},
+        {
+            "scope": "animal",
+            "animal_id": goat,
+            "type": "TREATMENT",
+            "product_name": "Meloxicam",
+            # medicine-fu-01 (pa-22): a pain and fever medicine's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
+        },
     )
     listed = await client.post("/api/health/events/preview", json=review, headers=owner)
     assert listed.json()["target_animal_ids"] == []
     for row in (today_row, earlier, other):
-        await voided_ok(client, owner, json_int(row["id"]))
+        # medicine-register: each treatment names a medicine and holds the
+        # goat from sale, so the owner's void lifts it on purpose.
+        await voided_ok(client, owner, json_int(row["id"]), lift=True)
     listed = await client.post("/api/health/events/preview", json=review, headers=owner)
     assert listed.status_code == 200, listed.text
     assert listed.json()["target_animal_ids"] == [goat]
@@ -2680,10 +2852,15 @@ async def test_r10_the_gap_report_no_longer_lists_a_voided_lone_dose(
 
     script = _load()
     headers, farm_id = await _farm(client)
+    # hfu-08 re-baseline (register Q2: the 240-day catch-up): born
+    # 2025-09-01 and dosed 2025-12-10, so the booster date (2026-01-07) is
+    # before November's window (from 2026-03-06); before, born 2026-01-01
+    # and dosed 2026-04-10.
     kid = json_int(
-        (await make_kid(client, headers, "GAP-OLD", sex="M", born=date(2026, 1, 1)))["id"]
+        (await make_kid(client, headers, "GAP-OLD", sex="M", born=date(2025, 9, 1)))["id"]
     )
-    lone = await seed_dose(farm_id, kid, "Goat Pox", date(2026, 4, 10))
+    # A lone ET dose (Goat Pox has no booster since health-07).
+    lone = await seed_dose(farm_id, kid, ET, date(2025, 12, 10))
     gaps, _printed = await _report(script, farm_id, as_of=FARM_DAY)
     assert kid in {item.animal_id for item in gaps.past_boosters}
     await voided_ok(client, headers, lone, ask_again=False)
@@ -2929,7 +3106,7 @@ async def test_m01_the_migration_backfills_entries_it_can_prove_and_round_trips(
     farm_id = int(owner["X-Farm-Id"])
     for index in range(3):
         await adult(client, owner, f"MIG-{index}")
-    vitamin = {"type": "VITAMIN", "product_name": "B-complex", "cost": 300}
+    vitamin = {"type": "EXAM", "product_name": "B-complex", "cost": 300}
     grouped = [
         json_int(row["id"]) for row in await record_pen(client, owner, "FOUNDATION", **vitamin)
     ]
@@ -2942,10 +3119,10 @@ async def test_m01_the_migration_backfills_entries_it_can_prove_and_round_trips(
     mismatched = [
         json_int(row["id"])
         for row in await record_pen(
-            client, owner, "FOUNDATION", type="VITAMIN", product_name="Tonic", cost=90
+            client, owner, "FOUNDATION", type="EXAM", product_name="Tonic", cost=90
         )
     ]
-    lone = await adult(client, owner, "MIG-LONE", bucket="BREEDING")
+    lone = await adult(client, owner, "MIG-LONE", bucket="RESTING")
     no_cost = await dose(client, owner, lone, "PPR", farm_today())
     voided_dose = await seed_dose(farm_id, lone, "Goat Pox", ago(400))
     assert (await voided_ok(client, owner, voided_dose))["catch_up_task_id"] is not None

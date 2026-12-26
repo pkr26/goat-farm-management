@@ -17,6 +17,11 @@
 --     -f backend/scripts/diagnose_suppressed_herd_rounds.sql
 --
 -- The rules mirror backend/app/services/cadence.py after health-01:
+-- * the series are cadence's calendar (_CALENDAR_ROUNDS), which has no
+--   January round since cadence-jan27 (tests/test_cadence_jan27.py keeps the
+--   two lists equal); since health-08-worm-checks its worm checks
+--   (deworming_round on 1 June, 1 August and 1 October, prekidding_worm_check
+--   on 1 February) are issued in their own month only, never late;
 -- * only farms with at least one ACTIVE animal are swept;
 -- * each series' latest occurrence (this year's month once it has arrived,
 --   else last year's) is considered when it is the current month or its
@@ -54,9 +59,10 @@ series (round_month, category, title_key) AS (
         (9, 'VACCINE', 'fmd_vaccination_round'),
         (5, 'VACCINE', 'et_hs_premonsoon_round'),
         (11, 'VACCINE', 'goat_pox_round'),
-        (1, 'VACCINE', 'ccpp_round'),
-        (1, 'DEWORMING', 'deworming_round'),
-        (6, 'DEWORMING', 'deworming_round')
+        (2, 'DEWORMING', 'prekidding_worm_check'),
+        (6, 'DEWORMING', 'deworming_round'),
+        (8, 'DEWORMING', 'deworming_round'),
+        (10, 'DEWORMING', 'deworming_round')
 ),
 farm_calendar AS (
     SELECT
@@ -145,7 +151,13 @@ CROSS JOIN LATERAL (
         AND t.due_date BETWEEN c.month_start AND c.month_end
         AND strpos(t.title, c.occurrence_year::text) > 0
 ) AS masked
-WHERE (c.is_current_month OR c.month_end >= c.backfill_floor)
+WHERE (
+        c.is_current_month
+        OR (
+            c.month_end >= c.backfill_floor
+            AND c.title_key NOT IN ('deworming_round', 'prekidding_worm_check')
+        )
+    )
     AND masked.task_ids IS NOT NULL
     AND NOT EXISTS (
         SELECT 1

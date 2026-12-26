@@ -489,10 +489,15 @@ async def test_lifetime_pnl_math_includes_only_provenance_scoped_money(
         json={
             "scope": "animal",
             "animal_id": animal_id,
-            "date": iso(today() - timedelta(days=10)),
+            # medicine-register (CAL-BAKRID): oxytetracycline holds 28 days
+            # (the goat table), so a dose 29 days ago has cleared by the sale.
+            "date": iso(today() - timedelta(days=29)),
             "type": "TREATMENT",
             "product_name": "Oxytetracycline",
             "cost": 300.0,
+            # medicine-fu-01 (pa-22): an antibiotic needs the vet's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=owner,
     )

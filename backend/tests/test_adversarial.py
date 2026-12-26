@@ -482,8 +482,10 @@ async def test_manual_task_garbage_inputs(client: httpx.AsyncClient) -> None:
 # ---------------------------------------------------------------------------
 async def test_next_redirect_stays_local(client: httpx.AsyncClient) -> None:
     """v1: a forged `next=//evil.com` form field had to stay a local redirect.
-    The JSON API never redirects — a smuggled `next` is ignored and no
-    Location header is ever produced."""
+    The JSON API never redirects and no Location header is ever produced. A
+    smuggled `next` query parameter is ignored; since duties-02 the
+    completion takes a strict body (the device's time for the work), so a
+    `next` field in it is refused like any unknown field, never followed."""
     owner = await owner_with_farm(client)
     resp = await client.post(
         "/api/tasks",
@@ -493,6 +495,13 @@ async def test_next_redirect_stays_local(client: httpx.AsyncClient) -> None:
     task_id = resp.json()["id"]
     resp = await client.post(
         f"/api/tasks/{task_id}/complete", json={"next": "//evil.com/phish"}, headers=owner
+    )
+    assert resp.status_code == 422, resp.text
+    assert "location" not in resp.headers
+    resp = await client.post(
+        f"/api/tasks/{task_id}/complete",
+        params={"next": "//evil.com/phish"},
+        headers=owner,
     )
     assert resp.status_code == 200, resp.text
     assert "location" not in resp.headers
@@ -724,16 +733,24 @@ async def test_kidding_closes_leftover_pregnancy_tasks(client: httpx.AsyncClient
     # lifecycle work for the same breeding/litter: the next-day postpartum
     # care pair (dam check + stall cleanout), the weaning milestone and
     # (health-03) the live litter's coccidiosis and weaning parasite checks.
+    # kidding-litter-and-colostrum re-baseline (register Q4, Q6): the doe has
+    # no ET dose on record, so her kid gets ET at 7 days old and she owes one
+    # ET + TT dose after kidding.
     assert sorted(task["category"] for task in linked_pending) == [
         "CLEANING",
         "HEALTH_CHECK",
         "HEALTH_CHECK",
         "HEALTH_CHECK",
+        "VACCINE",
+        "VACCINE",
         "WEANING",
     ]
     assert sorted(
         task["title_key"] for task in linked_pending if task["category"] == "HEALTH_CHECK"
     ) == ["kid_coccidiosis_check", "kid_weaning_parasite_check", "post_kidding_dam_check"]
+    assert sorted(
+        task["title_key"] for task in linked_pending if task["category"] == "VACCINE"
+    ) == ["kid_early_et", "post_kidding_et_tt"]
 
 
 async def test_deworming_appears_in_vaccination_schedule(client: httpx.AsyncClient) -> None:

@@ -138,6 +138,16 @@ class KidStatus(str, enum.Enum):
     DIED = "DIED"
 
 
+class DamVaccineStatus(str, enum.Enum):
+    """A dam's ET or tetanus status at her kidding (kidding-litter-and-colostrum,
+    register Q4 and H06-PARTIAL): BOOSTED when a dose that boosted or completed
+    her course fell in her pre-kidding window (services/vaccine_course
+    dam_boosted), NOT_BOOSTED otherwise."""
+
+    BOOSTED = "BOOSTED"
+    NOT_BOOSTED = "NOT_BOOSTED"
+
+
 class HealthEventType(str, enum.Enum):
     VACCINE = "VACCINE"
     DEWORMING = "DEWORMING"
@@ -146,6 +156,51 @@ class HealthEventType(str, enum.Enum):
     VITAMIN = "VITAMIN"
     EXAM = "EXAM"
     FECAL_EXAM = "FECAL_EXAM"
+
+
+# health-07 (register H07-TIERS): how a seeded programme is run on this farm.
+# CORE programmes are due by age and interval and show OVERDUE; the cadence
+# runs them. CONDITIONAL ones (HS, CCPP, Anthrax) are off until the farm's
+# own conditions turn them on (herd-vaccines-02 adds the switch). TRIGGERED
+# ones (Tetanus, deworming, the coccidiostat) follow an event or a check,
+# never elapsed time. ADVISORY ones (Black Quarter, Johne's) are information
+# only. Only a CORE row is ever OVERDUE on the schedule page.
+class ProgrammeTier(str, enum.Enum):
+    CORE = "CORE"
+    CONDITIONAL = "CONDITIONAL"
+    TRIGGERED = "TRIGGERED"
+    ADVISORY = "ADVISORY"
+
+
+# health-07 (register Q1): how a whole-herd round credits a programme's
+# earlier dose. 'reach' (built by hfu-08, services/health_rounds): a dose
+# whose repeat date reaches the next whole-herd round less 28 days. 'none': no
+# earlier dose is credited, only the round's own (deworming: every worm check
+# lists its goats to be scored). NULL: a programme no herd round asks for.
+# health-08-worm-checks deleted 'fraction' (a dose within half the repeat
+# interval, every programme's rule before hfu-08; no seeded programme had it)
+# with PRECREDIT_REPEAT_FRACTION, as register Q1 decided: migration
+# c8e0a2b4d6f9 maps any such row to 'none'.
+class PrecreditRule(str, enum.Enum):
+    REACH = "reach"
+    NONE = "none"
+
+
+# medicine-register: what a farm-registered product is (medicine_products.kind).
+# A MEDICINE carries ticked active ingredients and holds by the goat table; a
+# VACCINE names the programmes it protects against and holds only by its
+# label (register CAL-BAKRID D: vaccines zero unless labelled).
+class MedicineKind(str, enum.Enum):
+    MEDICINE = "MEDICINE"
+    VACCINE = "VACCINE"
+
+
+# The event types a seeded programme is recorded as (vaccine_templates.event_type).
+SCHEDULE_EVENT_TYPES: tuple[str, ...] = (
+    HealthEventType.VACCINE.value,
+    HealthEventType.DEWORMING.value,
+    HealthEventType.TREATMENT.value,
+)
 
 
 # Bounded mortality vocabulary for death recording and reporting. Bound to
@@ -342,3 +397,48 @@ class ScreeningFindingStatus(str, enum.Enum):
     PENDING_REVIEW = "PENDING_REVIEW"
     CONFIRMED = "CONFIRMED"
     REJECTED = "REJECTED"
+
+
+# herd-round-deferrals-and-spacing (register Q17, CAL-GOAT-POX, CAL-FMD,
+# CAL-BAKRID, Q2, Q14, H06-PARTIAL; principles audit pa-01): why the one
+# deferral rule (services/vaccine_deferrals.deferral_for) leaves a goat off a
+# vaccine list on a day, in precedence order. Stored on a deferral row
+# (vaccine_deferrals.reason) and on a dose given anyway
+# (health_events.deferral_reasons).
+class DeferralReason(str, enum.Enum):
+    DISEASE_HOLD = "DISEASE_HOLD"
+    QUIET_PERIOD = "QUIET_PERIOD"
+    BAKRID_FMD = "BAKRID_FMD"
+    BAKRID_VACCINE = "BAKRID_VACCINE"
+    MARKET_READY_FMD = "MARKET_READY_FMD"
+    PPR_LATE_PREGNANCY = "PPR_LATE_PREGNANCY"
+    PPR_POSSIBLE_PREGNANCY = "PPR_POSSIBLE_PREGNANCY"
+    LIVE_VACCINE_POSSIBLE_PREGNANCY = "LIVE_VACCINE_POSSIBLE_PREGNANCY"
+    PPR_PREGNANCY_DAY_UNKNOWN = "PPR_PREGNANCY_DAY_UNKNOWN"
+    EARLY_PREGNANCY = "EARLY_PREGNANCY"
+    FMD_CLOSTRIDIAL_SPACING = "FMD_CLOSTRIDIAL_SPACING"
+    FITNESS = "FITNESS"
+
+
+# The signs a crew's 'Not fit today' mark records (register Q17 decision 6:
+# FAMACHA 4-5, bottle jaw, body condition under 2, a rectal temperature of
+# 40.0 °C or more, visibly ill); vaccine_fitness_marks.signs.
+class FitnessSign(str, enum.Enum):
+    FAMACHA_4_5 = "FAMACHA_4_5"
+    BOTTLE_JAW = "BOTTLE_JAW"
+    BCS_UNDER_2 = "BCS_UNDER_2"
+    FEVER = "FEVER"
+    ILL = "ILL"
+
+
+# Why a goat was left out of a herd round by hand (principles audit pa-23
+# part 4; health_round_exclusions.exclusion_kind). OTHER (the default: not
+# found, tag unreadable, any reason-only exclusion) on a vaccine round is
+# owed at the next 1st or 15th session; NOT_ELIGIBLE (the vet's decision, or
+# too young) and NO_DOSE_OWED (the farm owner only) end the dose;
+# LEFT_THE_HERD is written only by the departure writers.
+class ExclusionKind(str, enum.Enum):
+    OTHER = "OTHER"
+    NOT_ELIGIBLE = "NOT_ELIGIBLE"
+    NO_DOSE_OWED = "NO_DOSE_OWED"
+    LEFT_THE_HERD = "LEFT_THE_HERD"

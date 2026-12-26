@@ -3,24 +3,29 @@
  * and service-worker registration.
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
 import { currentRequestScope, setAccessToken, setCurrentFarmId } from "@/lib/api-client";
-import type { WorkerOperation } from "@/lib/worker-outbox";
+import { OutboxStorageError, type WorkerOperation } from "@/lib/worker-outbox";
 import { server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
+import {
+  createServiceWorkerHost,
+  deploymentServer,
+  ORIGIN as SW_ORIGIN,
+  pageBuild,
+  type ServiceWorkerHost,
+} from "@/test/service-worker-host";
 import { settle } from "@/test/settle";
 
-import WorkerLayout, {
-  readTabletFarmId,
-  TABLET_FARM_STORAGE_KEY,
-  WorkerShell,
-  writeTabletFarmId,
-} from "./layout";
+// duties-06: the tablet's farm pin moved from the layout to lib/tablet-farm.ts.
+import { readTabletFarmId, TABLET_FARM_STORAGE_KEY, writeTabletFarmId } from "@/lib/tablet-farm";
+
+import WorkerLayout, { WorkerShell } from "./layout";
 
 const {
   pushMock,
@@ -39,6 +44,7 @@ const {
   toastErrorMock,
   swRegistration,
   swRegisterMock,
+  catalogLoadMock,
 } = vi.hoisted(() => ({
   pushMock: vi.fn(),
   replaceMock: vi.fn(),
@@ -64,7 +70,15 @@ const {
   toastErrorMock: vi.fn(),
   swRegistration: { update: vi.fn<() => Promise<void>>(() => Promise.resolve()) },
   swRegisterMock: vi.fn(),
+  catalogLoadMock: vi.fn<(language: "en" | "te") => Promise<void>>(),
 }));
+
+// Observe the shell's Telugu catalog fetch; the provider keeps its own loader.
+vi.mock("@/lib/i18n", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/i18n")>();
+  catalogLoadMock.mockImplementation(original.loadLanguageCatalog);
+  return { ...original, loadLanguageCatalog: catalogLoadMock };
+});
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock, prefetch: vi.fn() }),
@@ -147,6 +161,7 @@ beforeEach(() => {
   toastSuccessMock.mockClear(); toastErrorMock.mockClear();
   swRegistration.update.mockClear();
   swRegisterMock.mockClear();
+  catalogLoadMock.mockClear();
   window.localStorage.clear();
 });
 
@@ -165,6 +180,14 @@ function showAcceptedReceipts(): WorkerOperation[] {
   });
   readOutboxMock.mockResolvedValue(records);
   return records;
+}
+
+/** duties-10: the saved-duties panel opens by itself while a saved duty
+ * needs review, so the worker finds it open; a tap on its title would close
+ * it. */
+async function expectReceiptsOpenedByThemselves() {
+  const title = await screen.findByText("Saved duties and delivery receipts");
+  expect(title.closest("details")).toHaveAttribute("open");
 }
 
 describe("WorkerShell accepted receipt cleanup", () => {
@@ -262,8 +285,9 @@ describe("WorkerShell offline draft confirmation", () => {
       onChange([draft]); return vi.fn();
     });
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     const confirm = screen.getByTestId("worker-confirm-offline-offline-draft-1");
+    expect(confirm).toBeVisible();
     expect(confirmDraftMock).not.toHaveBeenCalled();
     await user.click(confirm);
     await waitFor(() => expect(confirmDraftMock).toHaveBeenCalledWith(
@@ -285,7 +309,7 @@ describe("WorkerShell offline draft confirmation", () => {
       onChange([draft]); return vi.fn();
     });
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-discard-offline-offline-draft-2"));
     await waitFor(() => expect(discardDraftMock).toHaveBeenCalledWith(
       currentRequestScope(), "offline-draft-2",
@@ -315,7 +339,7 @@ describe("WorkerShell review receipt resolution", () => {
   it("lets the current worker retry a reviewed action without replacing its receipt", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     expect(screen.getByText(/Check what happened with your manager/)).toBeVisible();
     await user.click(screen.getByTestId("worker-retry-review-review-receipt-1"));
     await waitFor(() => expect(resolveReviewMock).toHaveBeenCalledWith(
@@ -339,9 +363,10 @@ describe("WorkerShell review receipt resolution", () => {
     startWorkersMock.mockImplementation((_getScope: unknown, onChange: (items: WorkerOperation[]) => void) => {
       onChange([record]); return vi.fn();
     });
-    const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    renderShell();
+    await expectReceiptsOpenedByThemselves();
     const detail = screen.getByTestId("worker-receipt-detail-review-receipt-2");
+    expect(detail).toBeVisible();
     expect(detail).toHaveTextContent(
       "E409 · Weaning is blocked by an active movement hold on this kid",
     );
@@ -354,10 +379,13 @@ describe("WorkerShell review receipt resolution", () => {
   it("requires confirmation before dismissing a review receipt", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-dismiss-review-review-receipt-1"));
     const dialog = screen.getByRole("alertdialog", { name: "Dismiss this review receipt?" });
-    expect(within(dialog).getByText(/Duty 1 will be removed/)).toBeVisible();
+    // duties-11: the question shows the duty as the panel does (a record
+    // saved with no label falls back to its number), then the sentence.
+    expect(within(dialog).getByTestId("worker-dismiss-review-duty")).toHaveTextContent("Completed: Duty 1");
+    expect(within(dialog).getByText(/This receipt will be removed/)).toBeVisible();
     expect(resolveReviewMock).not.toHaveBeenCalled();
     await user.click(within(dialog).getByTestId("worker-dismiss-review-cancel"));
     expect(resolveReviewMock).not.toHaveBeenCalled();
@@ -374,7 +402,7 @@ describe("WorkerShell review receipt resolution", () => {
   it("cannot dismiss through a confirmation opened by a stale session", async () => {
     showReviewReceipt();
     const user = userEvent.setup(); renderShell();
-    await user.click(await screen.findByText("Saved duties and delivery receipts"));
+    await expectReceiptsOpenedByThemselves();
     await user.click(screen.getByTestId("worker-dismiss-review-review-receipt-1"));
     setAccessToken("replacement-worker", 8);
     fireEvent.click(screen.getByTestId("worker-dismiss-review-confirm"));
@@ -675,6 +703,225 @@ describe("WorkerShell end shift", () => {
   });
 });
 
+// security-10 (fe-worker-offline-5): End shift reads the tablet's saved duties
+// only to say how many are unsent. A tablet whose outbox cannot be read
+// (blocked site data, a damaged store, an aborted legacy import) used to
+// answer with 'Too many saved duties' and leave the worker signed in for the
+// next person. Signing out deletes nothing, so it must never depend on that
+// read: a failed read, or one that has not answered in five seconds, asks with
+// the 'could not check' question instead.
+describe("WorkerShell end shift when the tablet cannot read its saved duties (security-10)", () => {
+  const UNKNOWN_TITLE = "End shift?";
+  const UNKNOWN =
+    "This tablet could not check its saved duties. Ending the shift will not delete any duties saved on this tablet.";
+  const UNREADABLE =
+    "This tablet could not read its saved duties, so it cannot send them right now. If this keeps happening, tell the manager.";
+  const QUEUE_FULL = "Too many saved duties — reconnect before saving more.";
+
+  beforeEach(() => {
+    readOutboxMock.mockReset().mockRejectedValue(new OutboxStorageError());
+  });
+
+  it("asks with the 'could not check' question instead of refusing, and waits for the worker", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    const dialog = await screen.findByRole("alertdialog", { name: UNKNOWN_TITLE });
+    expect(dialog).toHaveTextContent(UNKNOWN);
+    // No made-up count, and never the full-queue words.
+    expect(dialog).not.toHaveTextContent(/not been sent yet|Unsent duties/);
+    expect(within(dialog).getByTestId("end-shift-confirm")).toHaveTextContent("Keep duties and end shift");
+    expect(screen.queryByText(QUEUE_FULL)).not.toBeInTheDocument();
+    // The question says it; no toast on top of it.
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("confirming ends the shift: signs out and returns to the PIN pad, without reading the outbox again", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-confirm"));
+
+    await waitFor(() => expect(signOutMock).toHaveBeenCalledTimes(1));
+    expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    expect(readOutboxMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("cancelling keeps the worker signed in, and End shift asks again", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-cancel"));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("worker-identity")).toHaveTextContent("Pin Worker");
+
+    await user.click(screen.getByTestId("end-shift"));
+    expect(await screen.findByRole("alertdialog", { name: UNKNOWN_TITLE })).toHaveTextContent(UNKNOWN);
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+
+  it("says in the shell's alert that the saved duties could not be read, never that the queue is full", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    await user.click(await screen.findByTestId("end-shift-cancel"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(UNREADABLE);
+    expect(alert).not.toHaveTextContent(QUEUE_FULL);
+  });
+
+  it("says the same when the background read of the saved duties fails", async () => {
+    startWorkersMock.mockImplementation((_getScope: unknown, _onChange: unknown, onError: () => void) => {
+      onError();
+      return vi.fn();
+    });
+    renderShell();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREADABLE);
+    expect(screen.queryByText(QUEUE_FULL)).not.toBeInTheDocument();
+  });
+
+  it("keeps a readable queue's count question: an unknown count is only for a failed read", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => pendingRecords(2));
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Unsent duties" });
+    expect(dialog).toHaveTextContent("2 saved duties have not been sent yet.");
+    expect(dialog).not.toHaveTextContent(UNKNOWN);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("an old 'could not check' question cannot end a new worker's session", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    const confirm = await screen.findByTestId("end-shift-confirm");
+    setAccessToken("new-worker-token", 8);
+    fireEvent.click(confirm);
+
+    expect(signOutMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("an old 'could not check' question cannot end the shift after the farm changed under it", async () => {
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    const confirm = await screen.findByTestId("end-shift-confirm");
+    // Same worker, the farm left and came back: a new farm epoch.
+    setCurrentFarmId("4"); setCurrentFarmId("3");
+    fireEvent.click(confirm);
+
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+
+  it("a read that never answers still lets the worker end the shift, after five seconds", async () => {
+    readOutboxMock.mockReset().mockImplementation(() => new Promise<WorkerOperation[]>(() => {}));
+    renderShell();
+    const endShift = await screen.findByTestId("end-shift");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(endShift);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      const dialog = screen.getByRole("alertdialog", { name: UNKNOWN_TITLE });
+      expect(dialog).toHaveTextContent(UNKNOWN);
+      // A slow read is not a failed one: no alert says the store failed.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(signOutMock).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByTestId("end-shift-confirm"));
+      expect(signOutMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a read that answers in time keeps its count after the wait has passed", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => pendingRecords(1));
+    renderShell();
+    const endShift = await screen.findByTestId("end-shift");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(endShift);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole("alertdialog", { name: "Unsent duties" })).toHaveTextContent(
+        "1 saved duty has not been sent yet.",
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      const dialog = screen.getByRole("alertdialog", { name: "Unsent duties" });
+      expect(dialog).toHaveTextContent("1 saved duty has not been sent yet.");
+      expect(dialog).not.toHaveTextContent(UNKNOWN);
+      expect(signOutMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an empty queue read in time still ends the shift at once, with no question", async () => {
+    readOutboxMock.mockReset().mockImplementation(async () => []);
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+
+    await waitFor(() => expect(signOutMock).toHaveBeenCalledTimes(1));
+    expect(replaceMock).toHaveBeenCalledWith("/worker/login");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("a read that fails after handover asks nothing of the next worker and raises no alert", async () => {
+    let fail!: (error: Error) => void;
+    readOutboxMock.mockReset().mockImplementation(
+      () => new Promise<WorkerOperation[]>((_resolve, reject) => { fail = reject; }),
+    );
+    const user = userEvent.setup();
+    renderShell();
+
+    await user.click(await screen.findByTestId("end-shift"));
+    expect(readOutboxMock).toHaveBeenCalledTimes(1);
+    setAccessToken("replacement-worker", 8);
+    await act(async () => {
+      fail(new OutboxStorageError());
+      await settle();
+    });
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("WorkerShell language default", () => {
   function renderShellWithLanguage() {
     return renderWithProviders(
@@ -803,14 +1050,62 @@ describe("WorkerShell pending sign-out notice (security-07)", () => {
 });
 
 describe("WorkerShell service worker", () => {
-  it("registers /sw.js and forces an update check on every mount (H1)", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { register: swRegisterMock } });
+  });
+
+  it("registers this build's /sw.js?build=<id> and forces an update check on every mount (H1, duties-12)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_HERDLY_BUILD_ID", "4f0c2a7e-build-one");
     renderShell();
 
     await screen.findByTestId("end-shift");
-    expect(swRegisterMock).toHaveBeenCalledWith("/sw.js");
+    expect(swRegisterMock).toHaveBeenCalledWith("/sw.js?build=4f0c2a7e-build-one");
     // The browser otherwise throttles sw.js revalidation to ~once per 24h,
     // which pinned tablets to their install-time build (2026-09-28 audit, H1).
     await waitFor(() => expect(swRegistration.update).toHaveBeenCalled());
+  });
+
+  it("registers a new script URL for each deployment, so the browser installs a new worker (duties-12)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_HERDLY_BUILD_ID", "build-one");
+    const first = renderShell();
+    await screen.findByTestId("end-shift");
+    first.unmount();
+    vi.stubEnv("NEXT_PUBLIC_HERDLY_BUILD_ID", "build-two");
+    renderShell();
+    await screen.findByTestId("end-shift");
+    expect(swRegisterMock.mock.calls.map(([url]) => url)).toEqual([
+      "/sw.js?build=build-one",
+      "/sw.js?build=build-two",
+    ]);
+  });
+
+  it.each([
+    ["with URL-reserved characters", "a b&c/d?e", "/sw.js?build=a%20b%26c%2Fd%3Fe"],
+    ["missing (a build without the compiled id)", undefined, "/sw.js?build=development"],
+  ])("registers a well-formed URL when the build id is %s", async (_case, buildId, url) => {
+    vi.stubEnv("NEXT_PUBLIC_HERDLY_BUILD_ID", buildId);
+    renderShell();
+    await screen.findByTestId("end-shift");
+    expect(swRegisterMock).toHaveBeenCalledWith(url);
+  });
+
+  it("fetches this build's Telugu catalog through the tablet's worker even while the tablet shows English (duties-12)", async () => {
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {
+      register: swRegisterMock, controller: {},
+    } });
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    renderShell();
+    await screen.findByTestId("end-shift");
+    expect(catalogLoadMock).toHaveBeenCalledWith("te");
+  });
+
+  it("leaves the Telugu catalog alone on a page no service worker serves", async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
+    renderShell();
+    await screen.findByTestId("end-shift");
+    await settle();
+    expect(catalogLoadMock).not.toHaveBeenCalled();
   });
 
   it("warms only loaded same-origin static resources after the first worker is ready", async () => {
@@ -838,6 +1133,74 @@ describe("WorkerShell service worker", () => {
     await screen.findByTestId("end-shift");
     await waitFor(() => expect(swRegistration.update).toHaveBeenCalled());
     expect(screen.getByTestId("end-shift")).toBeInTheDocument();
+  });
+});
+
+/**
+ * duties-12, end to end: the shell's own registration runs against a model of the
+ * browser (src/test/service-worker-host.ts) that executes public/sw.js. A deployment
+ * reaches the tablet as it does in the field: a page of the new build opens and its
+ * shell registers, or a navigation is answered by the new build.
+ */
+describe("WorkerShell service worker across deployments (duties-12)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { register: swRegisterMock } });
+  });
+
+  function tablet(site: ReturnType<typeof deploymentServer>): ServiceWorkerHost {
+    const host = createServiceWorkerHost({ fetchImpl: site.fetch });
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: host.container });
+    return host;
+  }
+
+  /** A page of `build` opens and its shell registers the worker, as in the field. */
+  async function openShellPage(host: ServiceWorkerHost, build: string) {
+    vi.stubEnv("NEXT_PUBLIC_HERDLY_BUILD_ID", build);
+    const page = renderShell();
+    await screen.findByTestId("end-shift");
+    await host.idle();
+    page.unmount();
+  }
+
+  it("a page of the new build reinstalls the tablet's worker, replacing the offline sign-in and saved-shift pages", async () => {
+    const site = deploymentServer("one");
+    const host = tablet(site);
+    await openShellPage(host, "one");
+    site.deploy("two");
+    await openShellPage(host, "two");
+    expect(host.activeScriptUrl()).toBe(`${SW_ORIGIN}/sw.js?build=two`);
+    for (const path of ["/worker", "/worker/login", "/worker/offline"]) {
+      expect(pageBuild(await host.cachedText(path))).toBe("two");
+    }
+  });
+
+  it("keeps the offline pages' Telugu catalog through deployments that change it", async () => {
+    const site = deploymentServer("one");
+    const host = tablet(site);
+    await openShellPage(host, "one");
+    // The Telugu-first board loads its catalog lazily.
+    await host.request("/_next/static/te-one.js");
+    await host.idle();
+    for (const build of ["two", "three"]) {
+      site.deploy(build);
+      // The board opens with signal: the new build answers, its shell
+      // registers that build's worker, and the page loads its catalog.
+      await host.navigate("/worker");
+      await host.idle();
+      await openShellPage(host, build);
+      await host.request(`/_next/static/te-${build}.js`);
+      await host.idle();
+    }
+    site.setOnline(false);
+    // Before duties-12 these opened at build one with te-one pruned, on the
+    // 'Language could not load' screen.
+    for (const path of ["/worker/login", "/worker/offline"]) {
+      const build = pageBuild(await (await host.navigate(path)).text());
+      expect(build).toBe("three");
+      const catalog = await host.request(`/_next/static/te-${build}.js`).catch(() => Response.error());
+      expect(catalog.ok).toBe(true);
+    }
   });
 });
 

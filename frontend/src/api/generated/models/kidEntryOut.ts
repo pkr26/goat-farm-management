@@ -17,6 +17,7 @@ export interface KidEntryOut {
   colostrum_within_2h: boolean | null;
   navel_dipped: boolean | null;
   dam_rejected: boolean;
+  colostral_et_protected?: boolean | null;
   animal_id: number | null;
   created_at: string;
 }

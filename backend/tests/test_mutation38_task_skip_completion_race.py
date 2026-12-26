@@ -30,10 +30,16 @@ async def test_completion_queued_behind_a_real_public_skip_preserves_skipped_att
     reason = "Inspection cancelled by the actual owner"
 
     async def pause_factual_skip(
-        db: AsyncSession, task: Task, user: User, reason: str | None = None
+        db: AsyncSession,
+        task: Task,
+        user: User,
+        reason: str | None = None,
+        *,
+        performed_at: datetime | None = None,
     ) -> Task:
         nonlocal skip_pid
-        result = await original_skip(db, task, user, reason)
+        # The route passes the device's time for the skip (duties-02).
+        result = await original_skip(db, task, user, reason, performed_at=performed_at)
         if task.id == task_id:
             # Keep the genuine public SKIPPED mutation and Task mutex;
             # pause only before committing the actual audit facts.

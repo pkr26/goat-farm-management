@@ -145,7 +145,14 @@ async def work_protocol(
             given = duty.due_date + timedelta(days=(late_days or {}).get(duty.title_key, 0))
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": duty.id,
+                    # herd-round-deferrals-and-spacing: reviewed on the day it is
+                    # recorded, as the writer judges the deferrals.
+                    "event_date": given.isoformat(),
+                },
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text
@@ -356,11 +363,12 @@ async def counts(task_id: int) -> tuple[int, int, int, int]:
 @pytest.mark.parametrize(
     ("et_days_late", "et_credited"),
     [
-        # ET+TT given on its day-20 due date (8 Jan): its booster (+25 days)
-        # falls on 2 Feb, the release day itself, so the round's ET dose is
-        # that booster and the round asks for it.
+        # health-07: ET's booster is 28 days, so the batch is released 3 days
+        # after its day-45 due date, on 5 Feb. ET+TT given on its day-20 due
+        # date (8 Jan): its booster falls on 5 Feb, the release day itself,
+        # so the round's ET dose is that booster and the round asks for it.
         (0, False),
-        # ET+TT given 3 days late (11 Jan): the booster is 5 Feb, still ahead
+        # ET+TT given 3 days late (11 Jan): the booster is 8 Feb, still ahead
         # on release day, so the lone protocol dose covers ET for now.
         (3, True),
     ],
@@ -392,7 +400,7 @@ async def test_premonsoon_round_open_at_release_credits_et_by_its_booster_and_as
     )
     assert not set(arrivals) & set(await targets(et_hs))
 
-    await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
+    await release(client, headers, monkeypatch, release_id, RELEASE_DUE + timedelta(days=3))
 
     joined = await targets(et_hs)
     assert set(arrivals) <= set(joined)
@@ -501,7 +509,8 @@ async def test_ccpp_round_done_during_quarantine_issues_one_catch_up_round_for_t
     assert catch_up.title_args == {
         "batch_id": batch_id,
         "components": ["CCPP"],
-        "min_age_months": None,
+        # health-07: CCPP's own first-dose age (its placeholder 3 months).
+        "min_age_months": 3,
         "source_task_ids": [ccpp],
         "due_date": released_on.isoformat(),
     }
@@ -539,8 +548,9 @@ async def test_premonsoon_round_done_during_quarantine_catches_up_hs_only_past_i
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The ET + HS round's ET is given by the protocol (day-20 ET+TT); only HS
-    is owed. The round's 4-month gate (ET's first-dose age) still applies:
-    a 3-month-old in the batch waits, like the herd's own kids."""
+    is owed. The round's 4-month gate (HS's first-dose age since health-07;
+    ET's is 2) still applies: a 3-month-old in the batch waits, like the
+    herd's own kids."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers)
@@ -581,10 +591,16 @@ async def test_premonsoon_round_done_during_quarantine_catches_up_hs_only_past_i
 async def test_catch_up_round_already_covered_by_a_recorded_dose_closes_at_once(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The vet gave the batch CCPP on day 15 of quarantine, recorded on each
+    """The vet gave the batch CCPP on day 30 of quarantine, recorded on each
     animal. The catch-up round the release issues for the herd's January CCPP
     round is pre-credited from those doses and closes at once, unattributed,
-    so the crew is never asked for a second CCPP dose."""
+    so the crew is never asked for a second CCPP dose.
+
+    hfu-08 re-baseline (register Q1): the vet's dose was on day 15, 30 days
+    before the release. CCPP has no whole-herd series on a farm that has not
+    enabled it, so a round credits only its doses from the 28 days before it
+    (the reach rule's tolerance): the day-15 dose would be asked again, as a
+    booster, and the day-30 dose, 15 days before the release, is credited."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers)
@@ -592,7 +608,7 @@ async def test_catch_up_round_already_covered_by_a_recorded_dose_closes_at_once(
     arrivals = await batch_animals(batch_id)
     _protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
     vet_doses = {
-        animal_id: await dose(client, headers, animal_id, "CCPP", ARRIVAL + timedelta(days=14))
+        animal_id: await dose(client, headers, animal_id, "CCPP", ARRIVAL + timedelta(days=29))
         for animal_id in arrivals
     }
     ccpp = await herd_round(

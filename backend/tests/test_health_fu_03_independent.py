@@ -333,8 +333,14 @@ async def test_the_live_vaccine_mark_reads_late_gestation_and_nothing_else(
     ppr = await protocol_duty(owner, batch_id, "quarantine_ppr_vaccine")
     assert ppr.due_date == today()
     body = await batch_review(client, owner, batch_id, ppr)
-    assert body["target_animal_ids"] == [doe, mate]
-    assert marks(body) == [(doe, "LIVE_VACCINE", 139, None)]
+    # herd-round-deferrals-and-spacing re-baseline: at day 139 she is due to
+    # kid within 2 weeks, so the one deferral rule leaves her out of every
+    # vaccine (QUIET_PERIOD, before PPR_LATE_PREGNANCY in its order): the
+    # review lists her under its left-out goats, and the LIVE_VACCINE mark the
+    # rule replaced is gone; still no benzimidazole and no pre-kidding mark.
+    assert body["target_animal_ids"] == [mate]
+    assert [(d["animal_id"], d["reason"]) for d in body["deferred"]] == [(doe, "QUIET_PERIOD")]
+    assert marks(body) == []
     assert body["recent_et_doses"] == []
 
 
@@ -372,7 +378,16 @@ async def test_the_overlap_mark_and_clause_end_exactly_at_14_days(
     assert set(only_122[0].title_args) == {"tag", "due_date"}
 
     body = await batch_review(client, owner, batch_id, et_duty)
-    assert body["target_animal_ids"] == [g77, g76, g121, g122]
+    # herd-round-deferrals-and-spacing re-baseline: g121 and g122 are at
+    # gestation 140 and 141, due to kid within 2 weeks: the one deferral rule
+    # leaves them out of every vaccine (QUIET_PERIOD), so the review lists them
+    # under its left-out goats, still with their pre-kidding marks.
+    assert body["target_animal_ids"] == [g77, g76]
+    # (Each is left out of both of the duty's vaccines, ET and tetanus.)
+    assert sorted({(d["animal_id"], d["reason"]) for d in body["deferred"]}) == [
+        (g121, "QUIET_PERIOD"),
+        (g122, "QUIET_PERIOD"),
+    ]
     pre_kidding_marks = [m for m in marks(body) if m[1] == "PRE_KIDDING_ET"]
     # g121's first dose (on arrival) is still pending and overdue, and her
     # booster is due four days ago: both marked; g122's lone dose too.
@@ -1062,8 +1077,16 @@ async def test_only_the_live_vaccines_carry_the_live_vaccine_mark(
 
     pox = await protocol_duty(owner, batch_id, "quarantine_goat_pox_vaccine")
     on_its_day = await batch_review(client, owner, batch_id, pox, event_date=iso(pox.due_date))
-    assert marks(on_its_day) == [(doe, "LIVE_VACCINE", 59, None)]
-    assert on_its_day["target_animal_ids"] == [doe, mate]
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # replaced the LIVE_VACCINE mark: a doe that is, or may be, in kid is left
+    # out of goat pox (LIVE_VACCINE_POSSIBLE_PREGNANCY), she at gestation 59
+    # and her batch mate, bought as an adult with no open scan yet.
+    assert marks(on_its_day) == []
+    assert on_its_day["target_animal_ids"] == []
+    assert sorted((d["animal_id"], d["reason"]) for d in on_its_day["deferred"]) == [
+        (doe, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+        (mate, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+    ]
 
     deworm = await protocol_duty(owner, batch_id, "quarantine_deworm")
     assert marks(
@@ -1343,10 +1366,14 @@ async def test_a_herd_et_round_marks_her_first_dose_14_days_on_but_not_15(
 async def test_a_herd_pen_set_already_given_flags_only_the_doe_that_had_et_and_replays_once(
     client: httpx.AsyncClient,
 ) -> None:
-    """A doe had a pre-kidding ET + TT dose five days ago (it does not stand
-    in for the round's ET, so the round still asks her); her pen mate had
-    none. The herd ET + HS round's ET pen review lists her dose before anyone
-    doses. The
+    """A doe had an ET + TT dose five days ago, recorded without its
+    vaccine's template (it does not stand in for the round's ET, so the
+    round still asks her); her pen mate had none. The herd ET + HS round's
+    ET pen review lists her dose before anyone doses. (hfu-08 re-baseline,
+    register Q1 and Q4: the dose was her pre-kidding ET + TT before; a
+    linked pre-kidding or ET dose now credits the round, which then does
+    not ask her, so the dose here is the unlinked kind the sign-off page
+    names.) The
     set, recorded as already given (the crew dosed the pen before reading
     the review), is saved for both, covers both on the round, and gives the
     vet one check for her only, routed to the farm's VET role and closed
@@ -1359,7 +1386,7 @@ async def test_a_herd_pen_set_already_given_flags_only_the_doe_that_had_et_and_r
     assert await pen_of(doe) == await pen_of(mate)
     five_days_ago = today() - timedelta(days=5)
     assert (
-        await vaccine(client, owner, doe, five_days_ago, template=PRE_KIDDING_ET)
+        await vaccine(client, owner, doe, five_days_ago, template=None, disease_target="ET + TT")
     ).status_code == 201
 
     round_id = await herd_round(farm_id, ET_HS_ROUND, "VACCINE", today())

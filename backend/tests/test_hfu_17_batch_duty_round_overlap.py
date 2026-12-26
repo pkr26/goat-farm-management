@@ -103,7 +103,10 @@ async def scenario(
     await make_herd_animal(client, headers, tag="HERD-1")
     round_id = await _seed_herd_round_task(headers, round_title)
     arrived = today() - timedelta(days=ARRIVED_DAYS_AGO)
-    batch_id = await purchase_batch(client, headers, arrived, count=count)
+    # herd-round-deferrals-and-spacing re-baseline: bought males, whom no
+    # pregnancy rule leaves off the batch's or the round's vaccine (a bought
+    # doe may be in kid: no goat pox, register CAL-GOAT-POX).
+    batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
     animals, tags = await batch_animals(batch_id)
     duties = {
         task.title_key: task
@@ -470,7 +473,7 @@ async def test_the_batch_markers_cost_one_statement_for_the_whole_page(
     await make_herd_animal(client, headers, tag="HERD-1")
     round_id = await _seed_herd_round_task(headers, "Goat Pox round (2025)")
     batch_id = await purchase_batch(
-        client, headers, today() - timedelta(days=ARRIVED_DAYS_AGO), count=6
+        client, headers, today() - timedelta(days=ARRIVED_DAYS_AGO), count=6, sex="M"
     )
     animals, _tags = await batch_animals(batch_id)
     added = await client.post(

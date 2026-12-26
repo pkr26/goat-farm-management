@@ -1,0 +1,1053 @@
+"""One deferral rule for every vaccine list (herd-round-deferrals-and-spacing).
+
+The owner's research register of 18 December 2026 (Q17, CAL-GOAT-POX,
+CAL-FMD, CAL-BAKRID, Q2, Q14, H06-PARTIAL) and the principles audit of 22
+December 2026 (pa-01 parts 1-2, pa-23 part 4) decide which goats a vaccine
+list leaves out on a day, and when each one is owed her dose. This module
+holds that decision as one pure function, ``deferral_for``, over an ordered
+table, ``DEFERRAL_RULES``. It reads no database: the facts loader
+(services/health_rounds.load_deferral_facts) builds a ``DeferralFacts`` per
+goat, and every vaccine surface asks this rule, so the herd rounds, the
+kids' and booster rounds, the owed-dose rounds, the purchase-batch protocol
+duties, a goat's own vaccine duties and the unlinked records all agree.
+
+The rules, first match wins (``deferral_for``):
+
+1. DISEASE_HOLD (pa-01): a goat under an open disease hold gets no vaccine
+   on any list. Owed from the first session on or after the clearance.
+2. QUIET_PERIOD (Q2, Q14, H06-PARTIAL): no vaccine from EKD-13 through
+   kidding + 13 (EKD-14 and kidding + 14 are dosing days), nor from an
+   abortion through loss + 13, nor for a doe in the kidding pen who has not
+   kidded there. Every list but a triggered one (the tetanus after a hard
+   kidding, herd-vaccines-02's).
+3. BAKRID_FMD and 4. BAKRID_VACCINE (CAL-BAKRID): the Qurbani lot gets no
+   FMD (nor an unnamed vaccine) from Bakrid - 60, and no other vaccine from
+   Bakrid - 28, through Bakrid + 6; the held doses are owed on the catch-up
+   day, Bakrid + 7 (services/bakrid_guard).
+5. MARKET_READY_FMD (CAL-FMD, CAL-BAKRID E): a male in the sale stream (a
+   male, not kept as a sire, in MALE_KIDS, with no withdrawal that rules out
+   a sale within 60 days) gets no FMD on the herd, kids', booster and owed
+   lists for 60 days after the first list since his last FMD dose that left
+   him out (``market_holds``, one hold per FMD chain, read as of the day
+   judged): every market list doses him from that day. With no such list a
+   herd, kids' or booster list starts the hold on a day he meets the
+   register's four conditions (MALE_KIDS, 8 months or older, 24 kg or more,
+   not kept as a sire: dashboard.fmd_sale_stock_clause), and an owed list
+   holds him until 60 days after he first became market-ready in his current
+   MALE_KIDS stay. A weigh-in under 24 kg or a short withdrawal never ends a
+   hold.
+6. PPR_LATE_PREGNANCY (Q17, Q14): no PPR from gestation day 90.
+7. PPR_POSSIBLE_PREGNANCY (Q17): a doe with an adult PPR dose gets none
+   while she may be in kid.
+8. LIVE_VACCINE_POSSIBLE_PREGNANCY (CAL-GOAT-POX): no goat pox or anthrax
+   (nor an unnamed vaccine) while she may be in kid.
+9. PPR_PREGNANCY_DAY_UNKNOWN (Q17 decision 5): a doe with no adult PPR dose
+   who may be in kid with no recorded service gets none on the herd-type
+   lists (her gestation day is unknown); batch and outbreak lists dose her.
+10. EARLY_PREGNANCY (pregnancy programme 'Service to day 41'): no vaccine
+    from a herd-type list in the first 41 days after a service.
+11. FMD_CLOSTRIDIAL_SPACING (CAL-FMD (3)): FMD waits 7 days after an ET,
+    ET + TT, tetanus or Black Quarter dose, or one listed for her.
+12. FITNESS (Q17 decision 6, OD-18): a crew's 'Not fit today' mark: a live
+    vaccine waits for any sign, a killed one for fever or illness only.
+
+Every judgement is made on one day (a record's or review's dose day): facts
+dated after it are ignored, and the asks (pending duties and open rounds
+still asking a clostridial dose) count only when that day is the farm's
+today. give_from, the day the dose is owed from, is always after the day
+judged; deferral_for raises it to the next day, with a warning, if a rule
+ever returns less.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+from enum import StrEnum
+from types import MappingProxyType
+
+from ..models.enums import Bucket, DeferralReason, FitnessSign
+from ..models.species import GOAT_PROFILE
+from ..utils import add_months
+from .bakrid_guard import bakrid_catch_up_day, festival_hold_bakrid, vaccine_hold_bakrid
+from .vaccine_course import owing_round_horizon
+from .young_stock import NEAR_TERM_VACCINE_QUIET_DAYS, POSTPARTUM_VACCINE_DELAY_DAYS
+
+_logger = logging.getLogger("goatfarm.vaccine_deferrals")
+
+# The seeded programme names this rule reads (seed.VACCINE_TEMPLATES; the
+# rule's tests hold them to the seed).
+FMD = "FMD"
+PPR = "PPR"
+GOAT_POX = "Goat Pox"
+ANTHRAX = "Anthrax"
+ET = "Enterotoxaemia (ET)"
+PRE_KIDDING_ET = "ET + TT pre-kidding"
+TETANUS = "Tetanus (TT)"
+BLACK_QUARTER = "Black Quarter"
+HS = "Haemorrhagic Septicaemia (HS)"
+CCPP = "CCPP"
+JOHNES = "Johne's Disease"
+# Never a vaccine: the rule defers no drench and no treatment (I7).
+NEVER_DEFERRED_PROGRAMMES: frozenset[str] = frozenset({"Deworming", "Anti-coccidial drench"})
+
+
+class ListKind(StrEnum):
+    """The kind of vaccine list a goat is judged on.
+
+    HERD: the whole-herd calendar rounds, the PPR round, owner-declared herd
+    rounds and the quarantine and void catch-ups. KIDS: the young-stock
+    first-dose rounds. BOOSTER: the booster rounds. OWED: the owed-dose
+    rounds. BATCH: a purchase batch's protocol vaccine duties. DUTY: a goat's
+    own vaccine duties (the pre-kidding ET + TT, a kid's early ET). RECORD: an
+    unlinked vaccine record or review. OUTBREAK and TRIGGERED are reserved
+    for herd-vaccines-02 (outbreak rounds; tetanus after a wound, surgery or a
+    hard kidding): TRIGGERED is touched by DISEASE_HOLD alone.
+    """
+
+    HERD = "HERD"
+    KIDS = "KIDS"
+    BOOSTER = "BOOSTER"
+    OWED = "OWED"
+    BATCH = "BATCH"
+    DUTY = "DUTY"
+    RECORD = "RECORD"
+    OUTBREAK = "OUTBREAK"
+    TRIGGERED = "TRIGGERED"
+
+
+ALL_LISTS: frozenset[ListKind] = frozenset(ListKind)
+NOT_TRIGGERED_LISTS: frozenset[ListKind] = ALL_LISTS - {ListKind.TRIGGERED}
+# The lists a herd's routine work asks from: the rules that know only the
+# herd's pregnancy picture (EARLY_PREGNANCY, PPR_PREGNANCY_DAY_UNKNOWN) defer
+# on these, never on a batch's quarantine dose days or an outbreak round.
+HERD_TYPE_LISTS: frozenset[ListKind] = frozenset(
+    {ListKind.HERD, ListKind.KIDS, ListKind.BOOSTER, ListKind.OWED, ListKind.RECORD}
+)
+MARKET_READY_LISTS: frozenset[ListKind] = frozenset(
+    {ListKind.HERD, ListKind.KIDS, ListKind.BOOSTER, ListKind.OWED}
+)
+SPACING_LISTS: frozenset[ListKind] = ALL_LISTS - {ListKind.DUTY, ListKind.TRIGGERED}
+
+# R2 (register CAL-GOAT-POX decision 4): a female this old (or of unknown
+# age) may be in kid while in these pens, while a recorded service is open,
+# or for a while after her purchase.
+POSSIBLE_PREGNANCY_MIN_AGE_MONTHS = 6
+POSSIBLE_PREGNANCY_BUCKETS: frozenset[str] = frozenset(
+    {
+        Bucket.BREEDING.value,
+        Bucket.PREGNANCY_EARLY.value,
+        Bucket.PREGNANCY_LATE.value,
+        Bucket.DELIVERY.value,
+    }
+)
+# The live vaccines never given in a possible pregnancy (Goat Pox's label,
+# the seeded Anthrax note 'never to a pregnant doe'); PPR has its own rules.
+POSSIBLE_PREGNANCY_LIVE_PROGRAMMES: tuple[str, ...] = (GOAT_POX, ANTHRAX)
+# A purchase's open scan counts from quarantine day 30 (purchase + 29).
+PURCHASE_OPEN_SCAN_MIN_DAY = 30
+# A recorded service, or a purchase, stops counting once no pregnancy from it
+# can still run: max_gestation_days (200) plus the 13 quiet days after.
+POSSIBLE_PREGNANCY_BOUND_DAYS = GOAT_PROFILE.max_gestation_days + POSTPARTUM_VACCINE_DELAY_DAYS - 1
+# Pregnancy programme 'Service to day 41': no herd-type vaccine before day 42.
+HERD_VACCINE_EARLY_PREGNANCY_DAYS = 42
+# Q14, Q17: no PPR from gestation day 90.
+LIVE_VACCINE_LATEST_GESTATION_DAY = 90
+# CAL-FMD (3): FMD and a clostridial dose at least 7 days apart.
+FMD_CLOSTRIDIAL_SPACING_DAYS = 7
+FMD_CLOSTRIDIAL_PROGRAMMES: tuple[str, ...] = (ET, PRE_KIDDING_ET, TETANUS, BLACK_QUARTER)
+# Q17 decision 6: the fitness rule's thresholds.
+FEVER_THRESHOLD_C = 40.0
+FITNESS_FAMACHA_MIN = 4
+FITNESS_BCS_MIN = 2.0
+# How long a mark defers: 14 days (re-checked at the first 1st or 15th after
+# it); a fever or illness mark on a purchase batch's dose day 7 (OD-18: the
+# quarantine's day-11 dose re-checked on day 18).
+FITNESS_RECHECK_MIN_DAYS = 14
+BATCH_FEVER_RECHECK_DAYS = 7
+# The vet is asked to examine a goat at her second failed check (R9).
+FITNESS_MAX_RECHECKS = 2
+# The killed (inactivated) vaccines wait only for a fever or a sick goat
+# (Q17 decision 6, CAL-FMD (4), OD-18); every other vaccine (PPR, goat pox,
+# anthrax, an unnamed or unrecognised one) waits for any sign.
+FITNESS_KILLED_PROGRAMMES: tuple[str, ...] = (
+    FMD,
+    ET,
+    PRE_KIDDING_ET,
+    TETANUS,
+    HS,
+    CCPP,
+    BLACK_QUARTER,
+    JOHNES,
+)
+FEVER_OR_ILLNESS: frozenset[str] = frozenset({FitnessSign.FEVER.value, FitnessSign.ILL.value})
+# CAL-BAKRID E, CAL-FMD (5): a market-ready male's FMD is owed this long after
+# the first list since his last FMD dose that left him out (on an owed list
+# with no such list: after the day he became market-ready in his current
+# MALE_KIDS stay). A withdrawal running at least this long past the day
+# judged less one day (no sale possible within the hold) puts him out of
+# the sale stream: he is dosed now.
+MARKET_READY_FMD_OWED_AFTER_DAYS = 60
+
+_QUIET_FROM_EKD_DAYS = NEAR_TERM_VACCINE_QUIET_DAYS - 1
+_QUIET_AFTER_DAYS = POSTPARTUM_VACCINE_DELAY_DAYS - 1
+
+
+# ---------------------------------------------------------------------------
+# Facts
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Service:
+    """One recorded PENDING or CONFIRMED service of a doe, with its outcomes.
+
+    ``ekd``: the record's expected kidding date, or the service date plus
+    the gestation days (a PENDING service's). ``kidded_on``: her first
+    kidding on or after the service date; ``lost_on``: an abortion's loss
+    date; ``failed_on``: a not-pregnant scan's date.
+    """
+
+    service_date: date
+    ekd: date
+    estimated: bool = False
+    pending: bool = False
+    kidded_on: date | None = None
+    lost_on: date | None = None
+    failed_on: date | None = None
+
+    def open_on(self, day: date) -> bool:
+        """Open on ``day``: served on or before it, no kidding, abortion or
+        not-pregnant result dated on or before it, and no later than the
+        service + POSSIBLE_PREGNANCY_BOUND_DAYS."""
+        if self.service_date > day:
+            return False
+        if day > self.service_date + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS):
+            return False
+        return not any(end is not None and end <= day for end in self.ends())
+
+    def ends(self) -> tuple[date | None, ...]:
+        return (self.kidded_on, self.lost_on, self.failed_on)
+
+
+@dataclass(frozen=True)
+class BucketMoveFact:
+    """A pen move: the pen she left (None for her first placement) and the
+    pen she went to, on the move's effective date."""
+
+    effective_date: date
+    from_bucket: str | None
+    to_bucket: str
+
+
+@dataclass(frozen=True)
+class HoldAction:
+    """One movement_restriction_actions row as the rule reads it: its version,
+    PLACED or CLEARED, the farm-local day it was keyed in, and for a PLACED
+    action the date of the live suspicion record it cites (None when it cites
+    none, or its record was voided) and the disease."""
+
+    version: int
+    action: str
+    on: date
+    suspicion_on: date | None = None
+    disease: str | None = None
+
+
+@dataclass(frozen=True)
+class HoldSpan:
+    """A disease hold episode: held from ``start`` to the day before
+    ``cleared_on`` (None: still open)."""
+
+    start: date
+    cleared_on: date | None
+    disease: str | None = None
+
+
+@dataclass(frozen=True)
+class Mark:
+    """A crew's non-voided 'Not fit today' mark."""
+
+    marked_on: date
+    signs: frozenset[str]
+    mark_id: int | None = None
+
+
+@dataclass(frozen=True)
+class ClostridialAsk:
+    """A clostridial dose (ET, ET + TT, tetanus) listed for her on the farm's
+    today: ``kind`` 'duty' (her own PENDING duty), 'batch' (her batch's
+    PENDING protocol duty), 'round' (an open herd round still asking it) or
+    'own' (the list being judged asks it too)."""
+
+    due: date
+    kind: str
+    task_id: int | None = None
+    title_key: str | None = None
+
+
+@dataclass(frozen=True)
+class DeferralFacts:
+    """What the rule reads of one goat, each fact dated (see the module
+    docstring): built by the facts loader, or by hand in the rule's tests."""
+
+    animal_id: int
+    tag: str = ""
+    sex: str = "F"
+    dob: date | None = None
+    current_bucket: str = Bucket.FOUNDATION.value
+    created_on: date | None = None
+    bucket_moves: tuple[BucketMoveFact, ...] = ()
+    purchase_on: date | None = None
+    services: tuple[Service, ...] = ()
+    kiddings: tuple[date, ...] = ()
+    losses: tuple[date, ...] = ()
+    failed_scans: tuple[date, ...] = ()
+    # Her live PPR doses given at 6 months or older (or of unknown age), by
+    # dose day: a seller's card dose counts.
+    adult_ppr_dose_days: tuple[date, ...] = ()
+    # Her live clostridial doses (FMD_CLOSTRIDIAL_PROGRAMMES), by dose day.
+    clostridial_dose_days: tuple[date, ...] = ()
+    clostridial_asks: tuple[ClostridialAsk, ...] = ()
+    # The days judged on which he met the register's four market-ready
+    # conditions (CAL-BAKRID E: MALE_KIDS, 8 months or older, 24 kg or more by
+    # his weight as of the day, not kept as a sire;
+    # dashboard.fmd_sale_stock_clause). A withdrawal does not count here: the
+    # rule reads ``withdrawals`` itself (in_sale_stream).
+    market_ready_days: frozenset[date] = frozenset()
+    # On an owed list: his first market-ready day of his current MALE_KIDS
+    # stay (health_rounds._market_ready_since), never restarted by a later
+    # dip under 24 kg or a withdrawal.
+    market_ready_since: date | None = None
+    # Kept as a sire (animals.retain_as_sire): never in the sale stream.
+    retain_as_sire: bool = False
+    # His live records' (dose day, withdrawal_until), for the sale stream's
+    # 'no sale possible within the hold' test (no_sale_within_hold).
+    withdrawals: tuple[tuple[date, date], ...] = ()
+    # The Bakrid festivals whose Qurbani lot he belongs to.
+    qurbani_lots: frozenset[date] = frozenset()
+    marks: tuple[Mark, ...] = ()
+    holds: tuple[HoldSpan, ...] = ()
+    # The current hold flags (movement_restricted or
+    # suspected_scheduled_disease): on the farm's today they count, failing
+    # closed for a flag no PLACED action dates.
+    held_now: bool = False
+    held_now_disease: str | None = None
+    # pa-06's recorded in-contacts (none in this cluster).
+    in_contact_days: frozenset[date] = frozenset()
+    # His owed FMD chain's MARKET_READY_FMD source rows as (deferred_on,
+    # give_from) (health_rounds.owed_doses' OwedDose.market_holds): rows of
+    # non-owed lists not skipped by a person, holding no ending exclusion of
+    # him, dated after his last FMD dose. The earliest give_from among the
+    # rows dated on or before the day judged is his hold (held_until).
+    market_holds: tuple[tuple[date, date], ...] = ()
+    today: date | None = None
+
+
+DetailValue = str | int | list[str]
+
+
+@dataclass(frozen=True)
+class Deferral:
+    """Why the goat waits, and from when her dose is owed (None: when the
+    reason ends, which no date foretells). ``estimated``: give_from is a
+    projection (an expected kidding date, a duty's due date)."""
+
+    reason: DeferralReason
+    give_from: date | None
+    estimated: bool = False
+    detail: Mapping[str, DetailValue] = field(default_factory=lambda: MappingProxyType({}))
+
+
+# ---------------------------------------------------------------------------
+# Helpers (pure)
+# ---------------------------------------------------------------------------
+def hold_spans(actions: Sequence[HoldAction]) -> tuple[HoldSpan, ...]:
+    """The disease hold episodes ``actions`` record (pa-01, R25).
+
+    An episode begins on the farm-local day its PLACED action was keyed in,
+    or on its live suspicion record's date when that is earlier (breeding's
+    _uncleared_hold_began_after_sql rule), and runs until a CLEARED action of
+    an equal or later version: the clearance route clears every version."""
+    cleared = [action for action in actions if action.action == "CLEARED"]
+    spans: list[HoldSpan] = []
+    for placed in (action for action in actions if action.action == "PLACED"):
+        start = placed.on
+        if placed.suspicion_on is not None and placed.suspicion_on < start:
+            start = placed.suspicion_on
+        ends = [action.on for action in cleared if action.version >= placed.version]
+        spans.append(HoldSpan(start, min(ends) if ends else None, placed.disease))
+    return tuple(sorted(spans, key=lambda span: (span.start, span.cleared_on or date.max)))
+
+
+def bucket_on(facts: DeferralFacts, day: date) -> str:
+    """Her pen on ``day`` from her moves: the pen of her latest move on or
+    before it, else the pen her first move left, else her current pen."""
+    moves = sorted(facts.bucket_moves, key=lambda move: move.effective_date)
+    before = [move for move in moves if move.effective_date <= day]
+    if before:
+        return before[-1].to_bucket
+    if moves and moves[0].from_bucket is not None:
+        return moves[0].from_bucket
+    if moves:
+        return moves[0].to_bucket
+    return facts.current_bucket
+
+
+def _entered_bucket_on(facts: DeferralFacts, bucket: str, day: date) -> date | None:
+    """The latest day on or before ``day`` she moved into ``bucket`` (her
+    created day when she was placed there with no move on record)."""
+    entries = [
+        move.effective_date
+        for move in facts.bucket_moves
+        if move.to_bucket == bucket and move.effective_date <= day
+    ]
+    if entries:
+        return max(entries)
+    return facts.created_on
+
+
+def _of_age(facts: DeferralFacts, day: date) -> bool:
+    """POSSIBLE_PREGNANCY_MIN_AGE_MONTHS or older on ``day``, or of unknown age."""
+    return facts.dob is None or facts.dob <= add_months(day, -POSSIBLE_PREGNANCY_MIN_AGE_MONTHS)
+
+
+def open_service_on(facts: DeferralFacts, day: date) -> Service | None:
+    """Her latest recorded service open on ``day`` (Service.open_on)."""
+    open_services = [service for service in facts.services if service.open_on(day)]
+    if not open_services:
+        return None
+    return max(open_services, key=lambda service: service.service_date)
+
+
+def pregnancy_give_from(service: Service, day: date) -> date:
+    """When a dose an open pregnancy holds back is owed, judged on ``day``:
+    EKD + 14 (kidding + 14 at the expected date), or, once ``day`` has
+    passed it with no kidding recorded, service + 214, the day no pregnancy
+    from the service can still run (always after ``day``: an open service
+    stops counting after service + 213)."""
+    owed = service.ekd + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS)
+    if owed > day:
+        return owed
+    return service.service_date + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS + 1)
+
+
+@dataclass(frozen=True)
+class PossiblePregnancy:
+    """Why she may be in kid on a day (R2): her pen (``in_pen``), an open
+    service (``service``), her purchase (``purchase``)."""
+
+    in_pen: bool
+    service: Service | None
+    purchase: bool
+
+    def give_from(self, facts: DeferralFacts, day: date) -> tuple[date | None, bool]:
+        """When her live doses are owed: EKD + 14 with an open service (past
+        it, service + 214); purchase + 214 (estimated) when only the purchase
+        clause holds; else unknown."""
+        if self.service is not None:
+            return pregnancy_give_from(self.service, day), True
+        if self.purchase and not self.in_pen and facts.purchase_on is not None:
+            return facts.purchase_on + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS + 1), True
+        return None, False
+
+    def clause(self) -> str:
+        if self.service is not None:
+            return "service"
+        if self.in_pen:
+            return "pen"
+        return "purchase"
+
+
+def _purchase_clause(facts: DeferralFacts, day: date) -> bool:
+    """R2 (c): bought at 6 months or older (or of unknown age); not scanned
+    open from quarantine day 30 with no later service; no kidding or abortion
+    since the purchase; no later than purchase + 213."""
+    bought = facts.purchase_on
+    if bought is None or bought > day:
+        return False
+    if day > bought + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS):
+        return False
+    if facts.dob is not None and facts.dob > add_months(bought, -POSSIBLE_PREGNANCY_MIN_AGE_MONTHS):
+        return False
+    scan_from = bought + timedelta(days=PURCHASE_OPEN_SCAN_MIN_DAY - 1)
+    for scan in facts.failed_scans:
+        if scan_from <= scan <= day and not any(
+            scan < service.service_date <= day for service in facts.services
+        ):
+            return False
+    return not any(bought <= ended <= day for ended in (*facts.kiddings, *facts.losses))
+
+
+def possibly_pregnant(facts: DeferralFacts, day: date) -> PossiblePregnancy | None:
+    """She may be in kid on ``day`` (R2, register CAL-GOAT-POX decision 4): a
+    female 6 months or older (or of unknown age) whose pen that day is
+    BREEDING, PREGNANCY_EARLY, PREGNANCY_LATE or DELIVERY, or with a recorded
+    service open that day, or bought at 6 months or older within the 213
+    days after her purchase with no open scan from quarantine day 30, no
+    kidding and no abortion since. None otherwise."""
+    if facts.sex != "F" or not _of_age(facts, day):
+        return None
+    in_pen = bucket_on(facts, day) in POSSIBLE_PREGNANCY_BUCKETS
+    service = open_service_on(facts, day)
+    purchase = _purchase_clause(facts, day)
+    if not (in_pen or service is not None or purchase):
+        return None
+    return PossiblePregnancy(in_pen, service, purchase)
+
+
+def hold_since(spans: Sequence[HoldSpan], day: date) -> date | None:
+    """The start of the disease hold episode covering ``day`` (the earliest
+    start among the spans covering it), or None (R25: the banner's and the
+    rule's one 'since')."""
+    covering = [
+        span.start
+        for span in spans
+        if span.start <= day and (span.cleared_on is None or day < span.cleared_on)
+    ]
+    return min(covering) if covering else None
+
+
+def held_until(facts: DeferralFacts, day: date) -> date | None:
+    """His market hold as of ``day`` (RI3): the earliest give_from among his
+    chain's MARKET_READY_FMD rows dated on or before ``day``, or None. A row
+    written after a dose day never holds that day's dose (I12)."""
+    dated = [give_from for deferred_on, give_from in facts.market_holds if deferred_on <= day]
+    return min(dated) if dated else None
+
+
+def no_sale_within_hold(facts: DeferralFacts, day: date) -> bool:
+    """A live withdrawal running on ``day`` whose end leaves no possible sale
+    within MARKET_READY_FMD_OWED_AFTER_DAYS (the earliest sale, the day after
+    it ends, is at least 60 days away): under the register's own definition
+    (CAL-BAKRID E, 'sale expected within 60 days') he is not market-ready."""
+    hold = timedelta(days=MARKET_READY_FMD_OWED_AFTER_DAYS)
+    return any(
+        dosed <= day <= until and until + timedelta(days=1) >= day + hold
+        for dosed, until in facts.withdrawals
+    )
+
+
+def in_sale_stream(facts: DeferralFacts, day: date) -> bool:
+    """In the sale stream on ``day`` (RI3): market-ready that day, or a male
+    not kept as a sire in MALE_KIDS that day (a weigh-in dip under 24 kg or a
+    short withdrawal never takes him out); and no withdrawal rules out a sale
+    within the 60-day hold."""
+    stream = day in facts.market_ready_days or (
+        facts.sex == "M"
+        and not facts.retain_as_sire
+        and bucket_on(facts, day) == Bucket.MALE_KIDS.value
+    )
+    return stream and not no_sale_within_hold(facts, day)
+
+
+def fitness_stopping_signs(programme: str | None, signs: frozenset[str]) -> frozenset[str]:
+    """The signs of a mark that stop ``programme`` (Q17 decision 6): only a
+    fever or illness stops a killed vaccine; any sign stops a live,
+    unrecognised or unnamed one."""
+    if programme in FITNESS_KILLED_PROGRAMMES:
+        return frozenset(signs & FEVER_OR_ILLNESS)
+    return frozenset(signs)
+
+
+def fitness_defers(programme: str | None, signs: frozenset[str]) -> bool:
+    """Whether a mark of ``signs`` stops ``programme``."""
+    return bool(fitness_stopping_signs(programme, signs))
+
+
+def fitness_duration_days(programme: str | None, signs: frozenset[str], kind: ListKind) -> int:
+    """How long a mark defers ``programme`` on a ``kind`` list (R8): 7 days on
+    a batch list when only a fever or illness among its signs stops the
+    vaccine (BATCH_FEVER_RECHECK_DAYS), 14 otherwise (FITNESS_RECHECK_MIN_DAYS)."""
+    stopping = fitness_stopping_signs(programme, signs)
+    if kind == ListKind.BATCH and stopping and stopping <= FEVER_OR_ILLNESS:
+        return BATCH_FEVER_RECHECK_DAYS
+    return FITNESS_RECHECK_MIN_DAYS
+
+
+def is_clostridial(programme: str) -> bool:
+    return programme in FMD_CLOSTRIDIAL_PROGRAMMES
+
+
+# ---------------------------------------------------------------------------
+# The rules
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class VaccineSelector:
+    """Which vaccines a rule reads: named ones (``programmes``; None: every
+    named vaccine), less ``excluded``, and an unnamed one when ``unnamed``."""
+
+    programmes: frozenset[str] | None
+    unnamed: bool
+    excluded: frozenset[str] = frozenset()
+
+    def applies(self, programme: str | None) -> bool:
+        if programme is None:
+            return self.unnamed
+        if programme in self.excluded:
+            return False
+        return self.programmes is None or programme in self.programmes
+
+
+@dataclass(frozen=True)
+class _Judged:
+    facts: DeferralFacts
+    programme: str | None
+    day: date
+    kind: ListKind
+    round_due: date | None
+
+    @property
+    def on_today(self) -> bool:
+        return self.facts.today is not None and self.day == self.facts.today
+
+
+RuleCheck = Callable[[_Judged], "Deferral | None"]
+
+
+@dataclass(frozen=True)
+class DeferralRule:
+    """One row of DEFERRAL_RULES, with the words the vet sign-off sheet's
+    'deferrals' table states for it (docs/clinical-signoff.md)."""
+
+    reason: DeferralReason
+    vaccines: VaccineSelector
+    lists: frozenset[ListKind]
+    check: RuleCheck
+    docs_vaccines: str
+    docs_lists: str
+    docs_owed_from: str
+
+
+def _detail(**values: DetailValue | None) -> Mapping[str, DetailValue]:
+    return MappingProxyType({key: value for key, value in values.items() if value is not None})
+
+
+def _disease_hold(judged: _Judged) -> Deferral | None:
+    facts, day = judged.facts, judged.day
+    since = hold_since(facts.holds, day)
+    if since is not None:
+        covering = [
+            span
+            for span in facts.holds
+            if span.start <= day and (span.cleared_on is None or day < span.cleared_on)
+        ]
+        disease = next((span.disease for span in covering if span.disease), None)
+        return Deferral(
+            DeferralReason.DISEASE_HOLD,
+            None,
+            detail=_detail(disease=disease, since=since.isoformat()),
+        )
+    if facts.held_now and judged.on_today:
+        return Deferral(
+            DeferralReason.DISEASE_HOLD, None, detail=_detail(disease=facts.held_now_disease)
+        )
+    if day in facts.in_contact_days:
+        return Deferral(DeferralReason.DISEASE_HOLD, None, detail=_detail(variant="in_contact"))
+    return None
+
+
+def _quiet_period(judged: _Judged) -> Deferral | None:
+    facts, day = judged.facts, judged.day
+    if facts.sex != "F":
+        return None
+    service = open_service_on(facts, day)
+    if service is not None and day >= service.ekd - timedelta(days=_QUIET_FROM_EKD_DAYS):
+        # Past her expected date with no kidding recorded: quiet until no
+        # pregnancy from the service can still run (service + 214).
+        give_from = (
+            service.ekd + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS)
+            if day <= service.ekd
+            else service.service_date + timedelta(days=POSSIBLE_PREGNANCY_BOUND_DAYS + 1)
+        )
+        return Deferral(
+            DeferralReason.QUIET_PERIOD,
+            give_from,
+            estimated=True,
+            detail=_detail(variant="near_term", ekd=service.ekd.isoformat()),
+        )
+    for variant, ended in (("kidded", facts.kiddings), ("aborted", facts.losses)):
+        recent = [on for on in ended if on <= day <= on + timedelta(days=_QUIET_AFTER_DAYS)]
+        if recent:
+            latest = max(recent)
+            return Deferral(
+                DeferralReason.QUIET_PERIOD,
+                latest + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS),
+                detail=_detail(variant=variant, on=latest.isoformat()),
+            )
+    if service is None and bucket_on(facts, day) == Bucket.DELIVERY.value and _of_age(facts, day):
+        entered = _entered_bucket_on(facts, Bucket.DELIVERY.value, day)
+        since = entered or date.min
+        if not any(since <= ended <= day for ended in (*facts.kiddings, *facts.losses)):
+            return Deferral(
+                DeferralReason.QUIET_PERIOD, None, detail=_detail(variant="kidding_pen")
+            )
+    return None
+
+
+def _bakrid(fmd: bool) -> RuleCheck:
+    reason = DeferralReason.BAKRID_FMD if fmd else DeferralReason.BAKRID_VACCINE
+
+    def check(judged: _Judged) -> Deferral | None:
+        festival = vaccine_hold_bakrid(judged.day, fmd=fmd)
+        if festival is None or festival not in judged.facts.qurbani_lots:
+            return None
+        return Deferral(
+            reason, bakrid_catch_up_day(festival), detail=_detail(festival=festival.isoformat())
+        )
+
+    return check
+
+
+def _market_ready_fmd(judged: _Judged) -> Deferral | None:
+    """R10 as revised (RI3, register CAL-FMD (5), CAL-BAKRID E): one hold per
+    FMD chain, binding every market list (herd, kids', booster, owed)."""
+    facts, day = judged.facts, judged.day
+    festival = festival_hold_bakrid(day)
+    if festival is not None and festival in facts.qurbani_lots:
+        # CAL-BAKRID E: a lot male inside the festival hold is the Bakrid
+        # guard's, not left out as market-ready.
+        return None
+    if not in_sale_stream(facts, day):
+        return None
+    hold = timedelta(days=MARKET_READY_FMD_OWED_AFTER_DAYS)
+    held = held_until(facts, day)
+    if held is not None:
+        # The first list since his last FMD dose that left him out started
+        # his hold: every market list waits for it, then doses him.
+        if day < held:
+            return Deferral(DeferralReason.MARKET_READY_FMD, held, detail=_detail(variant="hold"))
+        return None
+    if judged.kind == ListKind.OWED:
+        since = facts.market_ready_since
+        if since is None and day in facts.market_ready_days:
+            since = day
+        if since is None or day >= since + hold:
+            return None
+        return Deferral(
+            DeferralReason.MARKET_READY_FMD,
+            since + hold,
+            detail=_detail(variant="since", since=since.isoformat()),
+        )
+    if day not in facts.market_ready_days:
+        # No hold has started, and a start needs his four conditions that
+        # day (24 kg or more by his weight as of the day).
+        return None
+    asked = max(judged.round_due or day, day)
+    return Deferral(DeferralReason.MARKET_READY_FMD, asked + hold, detail=_detail())
+
+
+def _ppr_late_pregnancy(judged: _Judged) -> Deferral | None:
+    if judged.facts.sex != "F":
+        return None
+    service = open_service_on(judged.facts, judged.day)
+    if service is None:
+        return None
+    gestation_day = (judged.day - service.service_date).days
+    if gestation_day < LIVE_VACCINE_LATEST_GESTATION_DAY:
+        return None
+    return Deferral(
+        DeferralReason.PPR_LATE_PREGNANCY,
+        pregnancy_give_from(service, judged.day),
+        estimated=True,
+        detail=_detail(gestation_day=gestation_day),
+    )
+
+
+def _has_adult_ppr_dose(facts: DeferralFacts, day: date) -> bool:
+    return any(dose <= day for dose in facts.adult_ppr_dose_days)
+
+
+def _possible_pregnancy_rule(reason: DeferralReason, *, adult_dose: bool | None) -> RuleCheck:
+    def check(judged: _Judged) -> Deferral | None:
+        found = possibly_pregnant(judged.facts, judged.day)
+        if found is None:
+            return None
+        if adult_dose is not None and _has_adult_ppr_dose(judged.facts, judged.day) != adult_dose:
+            return None
+        give_from, estimated = found.give_from(judged.facts, judged.day)
+        return Deferral(
+            reason, give_from, estimated=estimated, detail=_detail(clause=found.clause())
+        )
+
+    return check
+
+
+def _ppr_day_unknown(judged: _Judged) -> Deferral | None:
+    found = possibly_pregnant(judged.facts, judged.day)
+    if found is None or found.service is not None:
+        return None
+    if _has_adult_ppr_dose(judged.facts, judged.day):
+        return None
+    return Deferral(
+        DeferralReason.PPR_PREGNANCY_DAY_UNKNOWN, None, detail=_detail(clause=found.clause())
+    )
+
+
+def _early_pregnancy(judged: _Judged) -> Deferral | None:
+    if judged.facts.sex != "F":
+        return None
+    service = open_service_on(judged.facts, judged.day)
+    if service is None:
+        return None
+    gestation_day = (judged.day - service.service_date).days
+    if not 0 <= gestation_day < HERD_VACCINE_EARLY_PREGNANCY_DAYS:
+        return None
+    return Deferral(
+        DeferralReason.EARLY_PREGNANCY,
+        service.service_date + timedelta(days=HERD_VACCINE_EARLY_PREGNANCY_DAYS),
+        estimated=service.estimated,
+        detail=_detail(gestation_day=gestation_day),
+    )
+
+
+def _spacing(judged: _Judged) -> Deferral | None:
+    facts, day = judged.facts, judged.day
+    gap = timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS)
+    found: list[Deferral] = []
+    for dose in facts.clostridial_dose_days:
+        if day - timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1) <= dose <= day:
+            found.append(
+                Deferral(
+                    DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                    dose + gap,
+                    detail=_detail(variant="dose", on=dose.isoformat()),
+                )
+            )
+    if judged.on_today:
+        reach = day + timedelta(days=FMD_CLOSTRIDIAL_SPACING_DAYS - 1)
+        horizon = owing_round_horizon(day)
+        for ask in facts.clostridial_asks:
+            if ask.due > reach:
+                continue
+            if ask.kind == "round" and ask.due < horizon:
+                continue
+            found.append(
+                Deferral(
+                    DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+                    max(ask.due, day) + gap,
+                    estimated=True,
+                    detail=_detail(
+                        variant="listed",
+                        kind=ask.kind,
+                        task_id=ask.task_id,
+                        title_key=ask.title_key,
+                        due=ask.due.isoformat(),
+                    ),
+                )
+            )
+    if not found:
+        return None
+    return max(found, key=lambda deferral: (deferral.give_from or date.max, deferral.estimated))
+
+
+def _fitness(judged: _Judged) -> Deferral | None:
+    found: list[Deferral] = []
+    for mark in judged.facts.marks:
+        if mark.marked_on > judged.day:
+            continue
+        stopping = fitness_stopping_signs(judged.programme, mark.signs)
+        if not stopping:
+            continue
+        duration = fitness_duration_days(judged.programme, mark.signs, judged.kind)
+        if mark.marked_on < judged.day - timedelta(days=duration - 1):
+            continue
+        found.append(
+            Deferral(
+                DeferralReason.FITNESS,
+                mark.marked_on + timedelta(days=duration),
+                detail=_detail(
+                    marked_on=mark.marked_on.isoformat(),
+                    signs=sorted(stopping),
+                    mark_id=mark.mark_id,
+                ),
+            )
+        )
+    if not found:
+        return None
+    return max(found, key=lambda deferral: deferral.give_from or date.max)
+
+
+_EVERY = VaccineSelector(None, True)
+_NAMED_EXCEPT_FMD = VaccineSelector(None, False, frozenset({FMD}))
+_FMD_AND_UNNAMED = VaccineSelector(frozenset({FMD}), True)
+_FMD = VaccineSelector(frozenset({FMD}), False)
+_PPR_AND_UNNAMED = VaccineSelector(frozenset({PPR}), True)
+_LIVE_AND_UNNAMED = VaccineSelector(frozenset(POSSIBLE_PREGNANCY_LIVE_PROGRAMMES), True)
+
+_EVERY_LIST = "every list"
+_EXCEPT_TRIGGERED = "every list except a triggered one"
+_HERD_TYPE = "the herd, kids', booster, owed and record lists"
+_PREGNANCY_OWED = (
+    "kidding or abortion + 14, a not-pregnant scan, or a move out of the breeding and "
+    "pregnancy pens"
+)
+
+DEFERRAL_RULES: tuple[DeferralRule, ...] = (
+    DeferralRule(
+        DeferralReason.DISEASE_HOLD,
+        _EVERY,
+        ALL_LISTS,
+        _disease_hold,
+        "every vaccine, an unnamed one included",
+        _EVERY_LIST,
+        "the first session on or after the hold is cleared",
+    ),
+    DeferralRule(
+        DeferralReason.QUIET_PERIOD,
+        _EVERY,
+        NOT_TRIGGERED_LISTS,
+        _quiet_period,
+        "every vaccine",
+        _EXCEPT_TRIGGERED,
+        "the first session on or after kidding + 14 (abortion + 14)",
+    ),
+    DeferralRule(
+        DeferralReason.BAKRID_FMD,
+        _FMD_AND_UNNAMED,
+        NOT_TRIGGERED_LISTS,
+        _bakrid(fmd=True),
+        "FMD and an unnamed vaccine",
+        _EXCEPT_TRIGGERED,
+        "the Bakrid catch-up day (Bakrid + 7)",
+    ),
+    DeferralRule(
+        DeferralReason.BAKRID_VACCINE,
+        _NAMED_EXCEPT_FMD,
+        NOT_TRIGGERED_LISTS,
+        _bakrid(fmd=False),
+        "every named vaccine but FMD",
+        _EXCEPT_TRIGGERED,
+        "the Bakrid catch-up day (Bakrid + 7)",
+    ),
+    DeferralRule(
+        DeferralReason.MARKET_READY_FMD,
+        _FMD,
+        MARKET_READY_LISTS,
+        _market_ready_fmd,
+        "FMD",
+        "the herd, kids', booster and owed lists",
+        (
+            "60 days after the first list since his last FMD dose that left him out (with "
+            "none, on an owed list: 60 days after he first became market-ready in the male "
+            "kids pen)"
+        ),
+    ),
+    DeferralRule(
+        DeferralReason.PPR_LATE_PREGNANCY,
+        _PPR_AND_UNNAMED,
+        NOT_TRIGGERED_LISTS,
+        _ppr_late_pregnancy,
+        "PPR and an unnamed vaccine",
+        _EXCEPT_TRIGGERED,
+        "the first session on or after kidding + 14",
+    ),
+    DeferralRule(
+        DeferralReason.PPR_POSSIBLE_PREGNANCY,
+        _PPR_AND_UNNAMED,
+        NOT_TRIGGERED_LISTS,
+        _possible_pregnancy_rule(DeferralReason.PPR_POSSIBLE_PREGNANCY, adult_dose=True),
+        "PPR and an unnamed vaccine",
+        _EXCEPT_TRIGGERED,
+        _PREGNANCY_OWED,
+    ),
+    DeferralRule(
+        DeferralReason.LIVE_VACCINE_POSSIBLE_PREGNANCY,
+        _LIVE_AND_UNNAMED,
+        NOT_TRIGGERED_LISTS,
+        _possible_pregnancy_rule(DeferralReason.LIVE_VACCINE_POSSIBLE_PREGNANCY, adult_dose=None),
+        "Goat Pox, Anthrax and an unnamed vaccine",
+        _EXCEPT_TRIGGERED,
+        _PREGNANCY_OWED,
+    ),
+    DeferralRule(
+        DeferralReason.PPR_PREGNANCY_DAY_UNKNOWN,
+        _PPR_AND_UNNAMED,
+        HERD_TYPE_LISTS,
+        _ppr_day_unknown,
+        "PPR and an unnamed vaccine",
+        _HERD_TYPE,
+        "her service, scan or kidding recorded",
+    ),
+    DeferralRule(
+        DeferralReason.EARLY_PREGNANCY,
+        _EVERY,
+        HERD_TYPE_LISTS,
+        _early_pregnancy,
+        "every vaccine",
+        _HERD_TYPE,
+        "service + 42",
+    ),
+    DeferralRule(
+        DeferralReason.FMD_CLOSTRIDIAL_SPACING,
+        _FMD_AND_UNNAMED,
+        SPACING_LISTS,
+        _spacing,
+        "FMD and an unnamed vaccine",
+        "every list except a goat's own duty and a triggered one",
+        "7 days after the ET, ET + TT, tetanus or Black Quarter dose",
+    ),
+    DeferralRule(
+        DeferralReason.FITNESS,
+        _EVERY,
+        NOT_TRIGGERED_LISTS,
+        _fitness,
+        "every vaccine (a killed one waits for a fever or illness only)",
+        _EXCEPT_TRIGGERED,
+        "14 days after the mark (7 for a fever or illness on a batch dose)",
+    ),
+)
+DEFERRAL_ORDER: tuple[DeferralReason, ...] = tuple(rule.reason for rule in DEFERRAL_RULES)
+
+
+def _normalised(found: Deferral, day: date) -> Deferral:
+    if found.give_from is not None and found.give_from <= day:
+        _logger.warning(
+            "vaccine deferral %s gave give_from %s on or before the day judged %s; raised",
+            found.reason.value,
+            found.give_from.isoformat(),
+            day.isoformat(),
+        )
+        return replace(found, give_from=day + timedelta(days=1))
+    return found
+
+
+def all_deferrals(
+    facts: DeferralFacts,
+    programme: str | None,
+    day: date,
+    kind: ListKind,
+    *,
+    round_due: date | None = None,
+) -> list[Deferral]:
+    """Every rule that defers ``programme`` for the goat on ``day`` on a
+    ``kind`` list, in precedence order (deferral_for's first is the one)."""
+    if programme in NEVER_DEFERRED_PROGRAMMES:
+        return []
+    judged = _Judged(facts, programme, day, kind, round_due)
+    found: list[Deferral] = []
+    for rule in DEFERRAL_RULES:
+        if kind not in rule.lists or not rule.vaccines.applies(programme):
+            continue
+        deferral = rule.check(judged)
+        if deferral is not None:
+            found.append(_normalised(deferral, day))
+    return found
+
+
+def deferral_for(
+    facts: DeferralFacts,
+    programme: str | None,
+    day: date,
+    kind: ListKind,
+    *,
+    round_due: date | None = None,
+) -> Deferral | None:
+    """The one deferral rule: why ``programme`` (None: an unnamed vaccine,
+    judged as any vaccine could be) waits for this goat on ``day`` on a
+    ``kind`` list, or None when she is dosed. The first applicable row of
+    DEFERRAL_RULES; facts dated after ``day`` are ignored and the asks count
+    only when ``day`` is the farm's today. give_from is always after
+    ``day``."""
+    found = all_deferrals(facts, programme, day, kind, round_due=round_due)
+    return found[0] if found else None

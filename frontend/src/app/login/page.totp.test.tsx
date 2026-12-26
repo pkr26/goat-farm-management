@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useAuth } from "@/lib/auth-context";
 import { permissionsHandler, server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -130,6 +131,51 @@ describe("LoginPage TOTP challenge step", () => {
     expect(pushMock).not.toHaveBeenCalledWith("/dashboard");
     // The 401 is the answer; no refresh/rotation is spun up around it.
     expect(refresh.count).toBe(refreshBeforeSubmit);
+  });
+
+  it("a recovery code followed by a farm list that fails keeps the session: no logout, on to the farm picker's Retry", async () => {
+    // security-11 (fe-auth-pages-shell-1): the server spent the single-use
+    // recovery code when it answered the challenge. Two 503s from the farm
+    // list used to post /logout and send the owner back to the password step,
+    // wasting the code. Now the session stays and /farm-select offers Retry.
+    const getChallengeBody = installMfaLogin();
+    let farmCalls = 0;
+    let logouts = 0;
+    server.use(
+      http.get("/api/auth/farms", () => {
+        farmCalls += 1;
+        return HttpResponse.json({ detail: "Service Unavailable" }, { status: 503 });
+      }),
+      http.post("/api/auth/logout", () => {
+        logouts += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("/api/auth/logout-session", () => {
+        logouts += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    function SessionProbe() {
+      const { user, farmsError } = useAuth();
+      return <span data-testid="session">{`${user?.email ?? "none"}|${farmsError ?? "none"}`}</span>;
+    }
+    const user = userEvent.setup();
+    renderWithProviders(<><SessionProbe /><LoginPage /></>);
+
+    await user.type(screen.getByLabelText(/email/i), "demo@goatfarm.in");
+    await user.type(screen.getByLabelText(/password/i), "demo1234");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    await user.type(await screen.findByLabelText(/authenticator code/i), "ABCDE-FGHJK");
+    await user.click(screen.getByRole("button", { name: /^verify code$/i }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/farm-select"), { timeout: 5000 });
+    expect(getChallengeBody()).toEqual({ mfa_token: "challenge-token", code: "ABCDE-FGHJK" });
+    expect(farmCalls).toBe(2);
+    expect(screen.getByTestId("session")).toHaveTextContent("demo@goatfarm.in|unavailable");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(logouts).toBe(0);
+    // No error on the login form: nothing failed that the owner must redo.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("backs out of the challenge step to the plain password form", async () => {

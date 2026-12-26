@@ -43,8 +43,9 @@ from app.services.cadence import (
     _herd_round_occurrence_exists,
 )
 from app.services.health import programme_components_for_task, template_names_for_task
+from app.services.health_rounds import earliest_reaching_dose_day, reach_threshold
 from app.services.notifications.service import _digest_text_for_recipient
-from app.services.young_stock import VALID_DOSE_EARLY_DAYS
+from app.services.young_stock import VALID_DOSE_EARLY_DAYS, VALID_DOSE_EARLY_DAYS_LIVE
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
@@ -89,7 +90,7 @@ KEEP_LISTED = (
     "Leave them listed and dose them through the round after release."
 )
 BOOSTER_ONLY = (
-    "From a round that asks them only for FMD, ET or Goat Pox, excluding the arrivals is "
+    "From a round that asks them only for FMD or ET, excluding the arrivals is "
     "safe: their protocol gives the priming dose and the young-stock booster rounds ask for "
     "the booster after release."
 )
@@ -140,17 +141,19 @@ async def test_main_gives_each_manual_round_its_own_advice_end_to_end(
     client: httpx.AsyncClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Three HEAD rounds list a doe and a batch two days into quarantine: an
-    ET + HS round and a Goat Pox round fell due yesterday, a CCPP round falls
+    ET + HS round and an FMD round fell due yesterday, a CCPP round falls
     due in five days. main() (dry-run, then --apply) must tell the owner to
     keep the arrivals listed on the two rounds that ask for CCPP or HS, say
-    excluding is safe only for the Goat Pox one, and never exclude anyone."""
+    excluding is safe only for the FMD one (health-07: live Goat Pox, which
+    this used, has no booster, so the protocol settles a Goat Pox round and
+    the repair excludes its arrivals itself), and never exclude anyone."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     doe = await _adult(client, headers, "H14-D1-DOE")
     _batch, arrivals = await _purchase(client, headers, today() - timedelta(days=2), count=2)
     et_hs = await _head_round(farm_id, "ET+HS", [doe, *arrivals], due=today() - timedelta(days=1))
-    pox = await _head_round(farm_id, "Goat Pox", [doe, *arrivals], due=today() - timedelta(days=1))
+    pox = await _head_round(farm_id, "FMD", [doe, *arrivals], due=today() - timedelta(days=1))
     ccpp = await _head_round(farm_id, "CCPP", [doe, *arrivals], due=today() + timedelta(days=5))
     before = await _evidence()
     old_title = (await _task(et_hs)).title
@@ -162,7 +165,7 @@ async def test_main_gives_each_manual_round_its_own_advice_end_to_end(
     assert "manual=3" in out, out
     assert "3 round(s) need a manual decision" in err, err
     assert f"2 of them ask for CCPP or HS. {KEEP_LISTED}" in err, err
-    assert f"1 of them ask only for FMD, ET or Goat Pox. {BOOSTER_ONLY}" in err, err
+    assert f"1 of them ask only for FMD or ET. {BOOSTER_ONLY}" in err, err
     assert "Exclude them by hand" not in err
     assert "Dry-run only: nothing was written" in err
     assert await _evidence() == before
@@ -449,16 +452,21 @@ async def test_a_dose_from_before_the_due_date_whose_repeat_has_come_is_still_as
 async def test_an_under_age_ppr_dose_the_kids_course_can_no_longer_redo_is_not_credited(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A kid born 2026-03-05 is listed by a HEAD PPR round due 2026-03-25 and
-    had PPR off the round on 2026-04-24, at 50 days old: no valid primary dose
-    (the course counts doses from 14 days before its 3-month first-dose age,
-    2026-05-22). On 2026-11-20 the kid is 8.5 months old, so the age gate keeps
-    it on the round, today's 6-month window does not reach the dose, and the
-    kids' 3-month round can no longer take it (its first-dose date 2026-06-05
-    is older than the 120-day catch-up). The pre-fix script leaves the round
-    asking the kid for a valid PPR dose now. Crediting the under-age dose
-    closes the round and leaves the kid without a valid PPR dose until the
-    March 2027 round."""
+    """A kid born 2025-11-05 is listed by a HEAD PPR round due 2026-03-25 and
+    had PPR off it on 2025-12-25, at 50 days old: no valid primary dose
+    (since health-07 the course counts a live PPR dose from 7 days before its
+    4-month first-dose age, 2026-02-26). On 2026-11-20 the kid is 12.5 months
+    old, so the age gate keeps it on the round, today's window reaches the
+    dose, and the kids' 4-month round can no longer take it (its first-dose
+    date 2026-03-05 is older than the 240-day catch-up). The pre-fix script
+    leaves the round asking the kid for a valid PPR dose now. Crediting the
+    under-age dose closes the round and leaves the kid without a valid PPR
+    dose until the next PPR round. (hfu-08 re-baseline, register Q1 and Q2:
+    the kid was born 2026-02-05 and dosed 2026-03-27 before, when the
+    catch-up was 120 days and today's window the 18-month half-interval;
+    the window is the reach rule now, about two years and 28 days back for
+    an adult dose, and a dose under 6 months is credited only until 7
+    months of age.)"""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -466,14 +474,14 @@ async def test_an_under_age_ppr_dose_the_kids_course_can_no_longer_redo_is_not_c
     frozen = date(2026, 11, 20)
     doe = await _adult(client, headers, "H14-UA-DOE")
     kid = json_int(
-        (await make_kid(client, headers, "H14-UA-KID", sex="F", born=date(2026, 3, 5)))["id"]
+        (await make_kid(client, headers, "H14-UA-KID", sex="F", born=date(2025, 11, 5)))["id"]
     )
     doe_dose = await _dose(farm_id, doe, "PPR", date(2026, 4, 10))
-    await _dose(farm_id, kid, "PPR", date(2026, 4, 24))
+    await _dose(farm_id, kid, "PPR", date(2025, 12, 25))
     task_id = await _head_round(farm_id, "PPR", [doe, kid], due=date(2026, 3, 25))
 
     # Precondition: no kids' round of this month asks the kid for PPR any
-    # more (the 4-month ET round still takes it; PPR is a 3-month dose).
+    # more (PPR is a 4-month dose since health-07).
     freeze_business_date(monkeypatch, frozen)
     await run_ensure(farm_id)
     for first_dose in await young_stock_rounds(farm_id, FIRST_DOSE):
@@ -501,8 +509,10 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     client: httpx.AsyncClient,
 ) -> None:
     """Open HEAD rounds of every keyed programme. ET + HS and PPR said
-    "— all animals" and get the fixed cadence's titles; CCPP, Goat Pox and
-    deworming already carry their current titles and are not reported."""
+    "— all animals" and get the fixed cadence's titles; CCPP and Goat Pox
+    already carry their current titles and are not reported.
+    health-08-worm-checks re-baseline: the deworming round is the worm check
+    now, so HEAD's deworming title gets the worm check's too."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -520,16 +530,19 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     assert lines == [
         _line(farm_id, rounds["ET+HS"], suffix=TITLE),
         _line(farm_id, rounds["PPR"], suffix=TITLE),
+        _line(farm_id, rounds["Deworming"], suffix=TITLE),
     ]
-    assert totals.titles_updated == 2
+    assert totals.titles_updated == 3
     month = _MONTHS[due.month - 1]
     et_hs = await _task(rounds["ET+HS"])
     assert et_hs.title == _current_title("et_hs_premonsoon_round", month=month, year=due.year)
     assert "kids too young for ET" in et_hs.title
     ppr = await _task(rounds["PPR"])
     assert ppr.title == _PPR_TITLE_TEMPLATE.format(year=due.year)
-    for programme in ("CCPP", "Goat Pox", "Deworming"):
+    for programme in ("CCPP", "Goat Pox"):
         assert (await _task(rounds[programme])).title == old[programme], programme
+    worm_check = await _task(rounds["Deworming"])
+    assert worm_check.title == _current_title("deworming_round", month=month, year=due.year)
     for programme, task_id in rounds.items():
         task = await _task(task_id)
         assert "all animals" not in task.title, programme
@@ -950,16 +963,16 @@ async def _kid(client: httpx.AsyncClient, headers: Headers, tag: str, born: date
     return json_int((await make_kid(client, headers, tag, sex="F", born=born))["id"])
 
 
-async def test_r2_the_course_counts_a_dose_from_exactly_fourteen_days_before_the_age(
+async def test_r2_the_course_counts_a_live_dose_from_exactly_seven_days_before_the_age(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two kids born 2026-01-10 (3-month PPR date 2026-04-10, so the course
-    counts PPR from 2026-03-27) are listed by a HEAD PPR round due 2026-03-01.
-    One had PPR on 2026-03-27, the other a day earlier, both after the round
-    fell due. On 2026-12-10 neither dose is in today's window. The course's
-    valid dose is credited; the dose a day too young is not, and the round
-    keeps asking that kid (11 months old: past the age gate and the kids'
-    3-month round's catch-up).
+    """Two kids born 2026-01-10 (4-month PPR date 2026-05-10, so the course
+    counts PPR, a live vaccine, from 2026-05-03 since health-07) are listed
+    by a HEAD PPR round due 2026-03-01. One had PPR on 2026-05-03, the other
+    a day earlier, both after the round fell due. The course's valid dose is
+    credited; the dose a day too young is not, and the round keeps asking
+    that kid (11 months old: past the age gate and the kids' 4-month round's
+    catch-up).
 
     (Remediation r2: the round was due 2026-06-01, after both doses, which
     relied on crediting doses from before the due date; the spec credits only
@@ -971,8 +984,8 @@ async def test_r2_the_course_counts_a_dose_from_exactly_fourteen_days_before_the
     born = date(2026, 1, 10)
     on_time = await _kid(client, headers, "H14R2-VF-ON", born)
     too_young = await _kid(client, headers, "H14R2-VF-EARLY", born)
-    valid_from = add_months(born, 3) - timedelta(days=VALID_DOSE_EARLY_DAYS)
-    assert valid_from == date(2026, 3, 27)
+    valid_from = add_months(born, 4) - timedelta(days=VALID_DOSE_EARLY_DAYS_LIVE)
+    assert valid_from == date(2026, 5, 3)
     valid_dose = await _dose(farm_id, on_time, "PPR", valid_from)
     await _dose(farm_id, too_young, "PPR", valid_from - timedelta(days=1))
     task_id = await _head_round(farm_id, "PPR", [on_time, too_young], due=date(2026, 3, 1))
@@ -995,12 +1008,13 @@ async def test_r2_the_course_counts_a_dose_from_exactly_fourteen_days_before_the
 async def test_r2_a_dose_whose_repeat_falls_on_the_repair_day_is_asked(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A HEAD PPR round due 2025-12-01 is still open on 2026-12-10. Both does
-    had PPR after the round fell due: one on 2025-12-10, whose yearly repeat
+    """A HEAD CCPP round due 2025-12-01 is still open on 2026-12-10. Both does
+    had CCPP after the round fell due: one on 2025-12-10, whose yearly repeat
     falls on the repair day itself (the round's dose is due today), and one
     on 2025-12-11, whose repeat is tomorrow. The first stays asked (as the
     pre-credit asks a vet-dated dose on its date), the second is credited as
-    credit_open_rounds would have credited it.
+    credit_open_rounds would have credited it. (This used PPR, which repeats
+    every 3 years since health-07; CCPP keeps the yearly repeat.)
 
     (Remediation r2: the round was due 2026-03-01, after both doses; the spec
     credits only doses dated on or after the due date.)"""
@@ -1009,15 +1023,15 @@ async def test_r2_a_dose_whose_repeat_falls_on_the_repair_day_is_asked(
     farm_id = int(headers["X-Farm-Id"])
     due_today = await _adult(client, headers, "H14R2-REP-TODAY")
     due_tomorrow = await _adult(client, headers, "H14R2-REP-TOMORROW")
-    await _dose(farm_id, due_today, "PPR", date(2025, 12, 10))
-    tomorrow_dose = await _dose(farm_id, due_tomorrow, "PPR", date(2025, 12, 11))
-    task_id = await _head_round(farm_id, "PPR", [due_today, due_tomorrow], due=date(2025, 12, 1))
+    await _dose(farm_id, due_today, "CCPP", date(2025, 12, 10))
+    tomorrow_dose = await _dose(farm_id, due_tomorrow, "CCPP", date(2025, 12, 11))
+    task_id = await _head_round(farm_id, "CCPP", [due_today, due_tomorrow], due=date(2025, 12, 1))
     _freeze(monkeypatch, script, date(2026, 12, 10))
 
     _totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, task_id, credited=1, suffix=TITLE)]
-    assert await _coverage(task_id) == [(due_tomorrow, "PPR", tomorrow_dose)]
+    assert [line.removesuffix(TITLE) for line in lines] == [_line(farm_id, task_id, credited=1)]
+    assert await _coverage(task_id) == [(due_tomorrow, "CCPP", tomorrow_dose)]
     assert await _remaining(client, headers, task_id) == 1
 
 
@@ -1084,40 +1098,45 @@ async def test_r2_two_open_fmd_rounds_are_each_credited_by_the_dose_since_both_f
         assert await _remaining(client, headers, task_id) == 1, task_id
 
 
-async def test_r2_a_deworming_round_is_credited_since_due_and_keeps_its_title(
+async def test_r2_a_deworming_round_credits_no_drench_and_keeps_its_title(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A HEAD June 2026 deworming round is still open on 2026-11-20 (today's
-    window opens after 2026-08-20). A doe dewormed on 2026-06-20, since the
-    round fell due (next due 2026-12-20), is credited; one dewormed on
-    2026-05-10, before the round fell due (and due again on 2026-11-10),
-    stays asked. The deworming title already is the current one, so the
-    round gets no title_updated."""
+    """A HEAD June 2026 deworming round is still open on 2026-11-20. Since
+    health-07 deworming has no repeat interval (register CAL-DEWORMING), so
+    the repair credits no earlier drench: another doe's of 2026-05-10, before
+    the round fell due, stays asked, and so does a doe's of 2026-06-20: the
+    repair reads only templates with a repeat interval for doses given since
+    the round fell due (a repair of pre-fix rows, left as it is by the owner's
+    update of 18 December 2026). health-08-worm-checks re-baseline: the round
+    gets the worm check's title (HEAD's deworming title is no longer
+    current)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     since_due = await _adult(client, headers, "H14R2-DW-SINCE")
     lapsed = await _adult(client, headers, "H14R2-DW-LAPSED")
-    since_due_dose = await _dose(farm_id, since_due, "Deworming", date(2026, 6, 20))
+    await _dose(farm_id, since_due, "Deworming", date(2026, 6, 20))
     await _dose(farm_id, lapsed, "Deworming", date(2026, 5, 10))
     task_id = await _head_round(farm_id, "Deworming", [since_due, lapsed], due=date(2026, 6, 1))
-    old_title = (await _task(task_id)).title
     _freeze(monkeypatch, script, date(2026, 11, 20))
 
     totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, task_id, credited=1)]
-    assert totals.titles_updated == 0
-    assert await _coverage(task_id) == [(since_due, "Deworming", since_due_dose)]
+    assert lines == [_line(farm_id, task_id, suffix=TITLE)]
+    assert totals.titles_updated == 1
+    assert await _coverage(task_id) == []
     task = await _task(task_id)
-    assert (task.status, task.title) == ("PENDING", old_title)
+    assert (task.status, task.title) == (
+        "PENDING",
+        _current_title("deworming_round", month="June", year=2026),
+    )
 
 
 async def test_r2_the_course_age_rule_is_per_programme_on_the_et_hs_round(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A kid born 2026-01-20 had ET on 2026-05-02, before the course counts
-    ET (its 4-month date less 14 days: 2026-05-06), and HS on 2026-05-10 and
+    """A kid born 2026-03-20 had ET on 2026-05-02, before the course counts
+    ET (its 2-month date less 14 days since health-07: 2026-05-06), and HS on 2026-05-10 and
     2026-06-04. The HEAD ET + HS round due 2026-05-01, which fell due before
     all three doses, is open on 2026-12-10 (today's window opens 2026-06-10).
     Its HS half is credited by the kid's primed HS dose; the ET dose is no
@@ -1130,9 +1149,9 @@ async def test_r2_the_course_age_rule_is_per_programme_on_the_et_hs_round(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
-    born = date(2026, 1, 20)
+    born = date(2026, 3, 20)
     kid = await _kid(client, headers, "H14R2-PP-KID", born)
-    assert add_months(born, 4) - timedelta(days=VALID_DOSE_EARLY_DAYS) == date(2026, 5, 6)
+    assert add_months(born, 2) - timedelta(days=VALID_DOSE_EARLY_DAYS) == date(2026, 5, 6)
     await _dose(farm_id, kid, ET, date(2026, 5, 2))
     await _dose(farm_id, kid, HS, date(2026, 5, 10))
     hs_dose = await _dose(farm_id, kid, HS, date(2026, 6, 4))
@@ -1251,30 +1270,39 @@ AGE_GATE = (
 async def test_r3_the_since_due_credit_starts_on_the_due_date_and_meets_todays_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A HEAD FMD round due 2026-09-01 is repaired on 2026-12-10, when today's
-    3-month window takes only doses after 2026-09-10. Four primed does (FMD on
-    2026-03-01) had their repeat on 2026-08-31, on the due date itself, on
-    2026-09-10 (the last day the window leaves out) and on 2026-09-11. The
+    """A HEAD FMD round due 2026-07-01 is repaired on 2026-12-10, when today's
+    window takes only doses from 2026-08-01. Four primed does (FMD on
+    2026-03-01) had their repeat on 2026-06-30, on the due date itself, on
+    2026-07-31 (the last day the window leaves out) and on 2026-08-01. The
     spec credits task.due_date <= d <= today: the last three are credited (the
     third by the since-due half alone, the fourth by today's window), and the
     doe dosed the day before the round fell due stays asked, as before the
-    repair."""
+    repair.
+
+    hfu-08 re-baseline (register Q1): today's window is the reach rule, a
+    dose whose 6-month repeat reaches the next FMD round (1 Mar 2027) less
+    28 days, so from 2026-08-01; before, the 3-month half-interval took
+    doses after 2026-09-10, and the round was due 2026-09-01 with the doses
+    two months later. A round due on 2026-09-01 would now have every dose
+    since its due date in today's window, and the fence would not show."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     days = {
-        "EVE": date(2026, 8, 31),
-        "DUE": date(2026, 9, 1),
-        "EDGE": date(2026, 9, 10),
-        "INSIDE": date(2026, 9, 11),
+        "EVE": date(2026, 6, 30),
+        "DUE": date(2026, 7, 1),
+        "EDGE": date(2026, 7, 31),
+        "INSIDE": date(2026, 8, 1),
     }
-    assert add_months(date(2026, 12, 10), -3.0) == days["EDGE"]
+    threshold = reach_threshold("FMD", date(2026, 12, 10), 6)
+    assert threshold is not None
+    assert earliest_reaching_dose_day(threshold, 6) == days["INSIDE"]
     does = {name: await _adult(client, headers, f"H14R3-FENCE-{name}") for name in days}
     repeats: dict[str, int] = {}
     for name, doe in does.items():
         await _dose(farm_id, doe, "FMD", date(2026, 3, 1))
         repeats[name] = await _dose(farm_id, doe, "FMD", days[name])
-    task_id = await _head_round(farm_id, "FMD", list(does.values()), due=date(2026, 9, 1))
+    task_id = await _head_round(farm_id, "FMD", list(does.values()), due=date(2026, 7, 1))
     _freeze(monkeypatch, script, date(2026, 12, 10))
     before = await _evidence()
 
@@ -1298,9 +1326,11 @@ async def test_r3_two_doses_since_due_credit_the_round_with_the_latest(
 ) -> None:
     """A primed doe on a HEAD FMD round due 2026-09-01 had FMD on 2026-09-03
     and again on 2026-09-20 (a duplicate entry, or a camp after an off-round
-    dose). On 2026-12-21 today's window opens after 2026-09-21, so neither is
-    in it. The coverage must point at the latest dose, the one the per-animal
-    schedule reads, not the first dose since the round fell due."""
+    dose). On 2026-12-21 today's 3-month window opened after 2026-09-21, so
+    neither was in it (since hfu-08 today's window is the reach rule, from
+    2026-08-01, so both are). The coverage must point at the latest dose,
+    the one the per-animal schedule reads, not the first dose since the
+    round fell due."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1407,7 +1437,7 @@ async def test_r3_the_owners_go_live_run_through_main_over_both_halves_of_pass_t
     err = _squash(err)
     assert "2 round(s) need a manual decision" in err, err
     assert f"1 of them ask for CCPP or HS. {KEEP_LISTED}" in err, err
-    assert f"1 of them ask only for FMD, ET or Goat Pox. {BOOSTER_ONLY}" in err, err
+    assert f"1 of them ask only for FMD or ET. {BOOSTER_ONLY}" in err, err
     assert "Dry-run only: nothing was written" in err
     assert await _evidence() == before
     for task_id, title in old_titles.items():

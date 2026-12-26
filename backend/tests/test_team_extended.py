@@ -490,6 +490,10 @@ async def test_vet_allowed_and_forbidden_writes(client: httpx.AsyncClient) -> No
             "date": today().isoformat(),
             "type": "TREATMENT",
             "product_name": "Oxytetracycline",
+            # medicine-fu-01 (pa-22): the vet records the antibiotic with the
+            # prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=vet,
     )

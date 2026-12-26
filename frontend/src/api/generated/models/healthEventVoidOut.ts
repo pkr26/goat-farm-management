@@ -6,6 +6,8 @@
  */
 import type { HealthEventOut } from './healthEventOut';
 import type { HealthEventUnaskedOut } from './healthEventUnaskedOut';
+import type { HealthEventVoidOutTickDrugAfter } from './healthEventVoidOutTickDrugAfter';
+import type { HealthEventVoidOutTickDrugBefore } from './healthEventVoidOutTickDrugBefore';
 import type { HealthVoidCatchUpOut } from './healthVoidCatchUpOut';
 import type { HealthVoidClosedDutyOut } from './healthVoidClosedDutyOut';
 
@@ -20,4 +22,9 @@ export interface HealthEventVoidOut {
   vet_checks_closed?: HealthVoidClosedDutyOut[];
   restriction_kept_animal_ids: number[];
   ledger_adjusted: boolean;
+  tick_checks_voided?: number[];
+  tick_duties_closed?: number[];
+  prescription_reviews_closed?: number[];
+  tick_drug_before?: HealthEventVoidOutTickDrugBefore;
+  tick_drug_after?: HealthEventVoidOutTickDrugAfter;
 }

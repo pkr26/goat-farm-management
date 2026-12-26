@@ -1,7 +1,7 @@
 """Health rounds retain task/authorization pins and compatible native parent locks."""
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
@@ -102,9 +102,15 @@ async def test_round_start_rechecks_a_genuine_concurrent_public_skip(
     writer_pids: list[int] = []
 
     async def pause_real_skip(
-        db: AsyncSession, task: Task, user: User, reason: str | None = None
+        db: AsyncSession,
+        task: Task,
+        user: User,
+        reason: str | None = None,
+        *,
+        performed_at: datetime | None = None,
     ) -> Task:
-        result = await skip_task(db, task, user, reason)
+        # The route passes the device's time for the skip (duties-02).
+        result = await skip_task(db, task, user, reason, performed_at=performed_at)
         if task.id == task_id:
             pid = await db.scalar(text("SELECT pg_backend_pid()"))
             assert isinstance(pid, int)

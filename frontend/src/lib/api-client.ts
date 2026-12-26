@@ -51,8 +51,7 @@ function parseRefreshSessionResult(body: unknown): RefreshSessionResult | null {
   return { access_token: candidate.access_token, user: user as UserOut };
 }
 
-let refreshPromise: Promise<RefreshOutcome> | null = null;
-let refreshPromiseEpoch: number | null = null;
+let refreshFlight: RefreshFlight | null = null;
 
 /** A JWT's claims, decoded WITHOUT verification: only for local
  *  bookkeeping, never for an authority decision the server does not repeat. */
@@ -142,12 +141,46 @@ export function setOnAuthFailure(handler: (() => void) | null): () => void {
   };
 }
 
-/** A /api/auth/refresh that never settles (black-holed network, captive-portal
- *  re-auth, wedged proxy) must not stall this tab forever — nor, through the
- *  cross-tab lock below, every other tab's queued 401 retry. Both waits are
- *  bounded. A timed-out waiter fails transiently; it must never bypass a
- *  holder and race a login/logout response for the shared cookie jar. */
-const REFRESH_REQUEST_TIMEOUT_MS = 10_000;
+/** How long a refresh may take (security-12).
+ *
+ * POST /api/auth/refresh rotates a one-time cookie. Once the server has
+ * rotated it, the old cookie is consumed: presented again after the server's
+ * grace (GOATFARM_REFRESH_REUSE_GRACE_SECONDS, 30 s) it revokes the whole
+ * session and raises the stolen-session alarm. So a refresh this tab stops
+ * listening to may cost the session: if the answer's Set-Cookie arrives after
+ * the request was aborted, the browser drops it and keeps the consumed
+ * cookie. The caller's wait and the request's lifetime are therefore apart:
+ *
+ * - callerDeadline: a caller hears "unavailable" this long after the later
+ *   of the cookie-lock grant and its own call, if no answer came (10 s, the
+ *   old request timeout).
+ * - requestHardCap: the request itself runs on, still holding the cookie
+ *   lock, until it is answered or this cap aborts it (20 s). A late answer
+ *   lands its cookie before any other caller in this tab, or any other tab,
+ *   can present the old one (a reload abandons the request; only the
+ *   server's grace covers that), and a caller who asks meanwhile waits for
+ *   it instead of sending another.
+ * - representHardCap: a request never answered (the cap's abort, or a
+ *   network error, not a 5xx) is presented again at once, once, still inside
+ *   the lock; inside the grace a consumed cookie whose successor is unused
+ *   gets that same successor back. The re-present has this cap (10 s).
+ *
+ * The lock is held about 30 s at most, inside every waiter's 62 s budget,
+ * and never longer, even if a fetch ignores its abort. Every request queued
+ * behind the flight starts its own lifetime only when it holds the lock
+ * (rawFetch's execute, requestLifetimeMs), so a sign-out's logout still gets
+ * its full 15 s. The flight sends nothing again once a sign-out is pending.
+ * It lets the lock go within the grace counted from its first send; a
+ * cookie presented after that, with both answers lost, can already be past
+ * the server's grace. A black-holed refresh must not stall this tab, or
+ * through the lock every other tab, for ever. A timed-out waiter fails
+ * transiently; it never bypasses a holder to race a login or logout
+ * response for the shared cookie jar. */
+export const REFRESH_TIMING_MS = Object.freeze({
+  callerDeadline: 10_000,
+  requestHardCap: 20_000,
+  representHardCap: 10_000,
+});
 const AUTH_COOKIE_LOCK_NAME = "goatfarm-auth-refresh";
 const AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS = 62_000;
 const REFRESH_LOCK_WAIT_TIMEOUT_MS = AUTH_COOKIE_MUTATION_LOCK_WAIT_TIMEOUT_MS;
@@ -212,7 +245,11 @@ async function withLocalAuthCookieLock<T>(
 /** Serialize every response that can set/delete the origin-wide refresh
  * cookie. Holding the lock until fetch resolves is sufficient: response
  * headers (including Set-Cookie) have been processed at that point; body
- * parsing can proceed without owning the cookie critical section. */
+ * parsing can proceed without owning the cookie critical section.
+ *
+ * Every participant starts its own request lifetime only once granted
+ * (rawFetch's execute, the cookie-only revocation's callback, the refresh
+ * flight's caps); the wait itself is bounded by timeoutMs (security-12). */
 async function withAuthCookieLock<T>(
   operation: () => Promise<T>,
   timeoutMs: number,
@@ -279,35 +316,105 @@ function isTransientRefreshStatus(status: number): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
-async function performRefresh(
-  expectedEpoch: number,
-  expectedActorScope: string | null,
-): Promise<RefreshOutcome> {
+/** One caller waiting on a refresh flight: it hears the flight's answer, or
+ *  "unavailable" at its own deadline (REFRESH_TIMING_MS.callerDeadline). */
+interface RefreshWaiter {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  resolve: (outcome: RefreshOutcome) => void;
+  reject: (error: unknown) => void;
+}
+
+/** One coordinated refresh of a session (security-12): the cookie lock, the
+ *  request and at most one re-present, and every caller in this realm that
+ *  waits for its answer. The flight outlives a caller who stopped waiting,
+ *  so a rotated cookie that arrives late still lands under the lock, and a
+ *  caller who asks meanwhile joins it instead of presenting the old cookie. */
+interface RefreshFlight {
+  readonly epoch: number;
+  readonly actorScope: string | null;
+  readonly waiters: Set<RefreshWaiter>;
+  /** The cookie lock was granted: a waiter's deadline runs from now on. */
+  granted: boolean;
+  /** The answer is decided: its waiters hear it, and a caller in the same
+   *  task shares it instead of waiting. */
+  decided: boolean;
+  /** What a caller may act on, once the flight has let the lock go. */
+  outcome: Promise<RefreshOutcome> | null;
+}
+
+/** What one POST /api/auth/refresh came back with. "unanswered": no answer
+ *  at all (a network error, or the hard cap's abort), so the server may have
+ *  rotated the cookie without this browser storing the new one. */
+type RefreshAnswer =
+  | { kind: "unanswered" }
+  | { kind: "answered"; body: RefreshSessionResult }
+  | { kind: "rejected" }
+  | { kind: "unavailable" };
+
+type SettledRefreshAnswer = Exclude<RefreshAnswer, { kind: "unanswered" }>;
+
+function armRefreshWaiter(flight: RefreshFlight, waiter: RefreshWaiter): void {
+  waiter.timer = setTimeout(() => {
+    // Not the server's answer, so "unavailable": the caller keeps its token
+    // and reports a transient error. The request runs on under the lock.
+    flight.waiters.delete(waiter);
+    waiter.resolve({ kind: "unavailable" });
+  }, REFRESH_TIMING_MS.callerDeadline);
+}
+
+function joinRefreshFlight(flight: RefreshFlight): Promise<RefreshOutcome> {
+  // Within the task that decided it, a caller shares the decided answer.
+  if (flight.decided && flight.outcome !== null) return flight.outcome;
+  return new Promise<RefreshOutcome>((resolve, reject) => {
+    const waiter: RefreshWaiter = { timer: undefined, resolve, reject };
+    flight.waiters.add(waiter);
+    if (flight.granted) armRefreshWaiter(flight, waiter);
+  });
+}
+
+/** One POST /api/auth/refresh presenting the jar's cookie, aborted at
+ *  `hardCapMs`. Its answer is applied later, by decideRefresh. */
+async function presentRefreshCookie(
+  flight: RefreshFlight,
+  hardCapMs: number,
+): Promise<RefreshAnswer> {
   // A purely local supersession (new sign-in / clearSession landed mid-flight)
   // is not the server's answer. Report "unavailable" so "rejected" stays
   // exclusively authoritative and no consumer can mistake a newer session's
   // takeover for a verdict it may destroy state on.
-  if (authSessionEpoch !== expectedEpoch) return { kind: "unavailable" };
+  if (authSessionEpoch !== flight.epoch) return { kind: "unavailable" };
   // security-07: a sign-out the server has not heard yet. The cookie in the
   // jar belongs to the account that signed out; refreshing it would sign
   // that account back in. Only the cookie-only revocation may present it.
-  // Checked inside the cookie lock, so a refresh queued behind a sign-out
-  // that has just failed is refused too. Not the server's verdict, so not
-  // "rejected".
+  // Checked inside the cookie lock, before every request including the
+  // re-present, so a refresh queued behind a sign-out that has just failed
+  // is refused too. Not the server's verdict, so not "rejected".
   if (readPendingRevocation() !== null) return { kind: "unavailable" };
-  const requestTimeout = new AbortController();
-  const requestTimer = setTimeout(
-    () => requestTimeout.abort(),
-    REFRESH_REQUEST_TIMEOUT_MS,
-  );
+  const abort = new AbortController();
+  let capTimer: ReturnType<typeof setTimeout> | undefined;
+  // The cap also ends the wait for a fetch that ignores its abort signal, so
+  // no request can keep the cookie lock past it.
+  const cap = new Promise<never>((_resolve, reject) => {
+    capTimer = setTimeout(() => {
+      abort.abort();
+      reject(new Error("The refresh request reached its hard cap."));
+    }, hardCapMs);
+  });
   try {
     let resp: Response;
     try {
-      resp = await fetch("/api/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-        signal: requestTimeout.signal,
-      });
+      resp = await Promise.race([
+        fetch("/api/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+          signal: abort.signal,
+        }),
+        cap,
+      ]);
+    } catch {
+      // A network error or the cap's abort: the server never answered, or
+      // its answer was lost on the way back.
+      return { kind: "unanswered" };
     } finally {
       cookieWritesSettled += 1;
     }
@@ -326,93 +433,207 @@ async function performRefresh(
       }
       return { kind: "rejected" };
     }
-    const body = parseRefreshSessionResult(await resp.json());
+    // The answer's headers, Set-Cookie included, have landed: a body that
+    // never completes (the cap, a dropped stream) is not a lost rotation, so
+    // it is "unavailable" below, never re-presented.
+    const body = parseRefreshSessionResult(await Promise.race([resp.json(), cap]));
     if (!body) return { kind: "rejected" };
-    // Same local-supersession rule as above, re-checked now that the body has
-    // landed: the rotated token answers a session this caller no longer owns.
-    if (authSessionEpoch !== expectedEpoch) return { kind: "unavailable" };
-    const tokenScope = tokenActorScope(body.access_token);
-    const userScope = String(body.user.id);
-    if (tokenScope !== null && tokenScope !== userScope) {
-      // A refresh response must describe the same actor as the signed token.
-      // Otherwise the UI identity and every authenticated API request would
-      // immediately diverge even during a signed-out bootstrap.
-      setAccessToken(null);
-      onAuthFailure?.();
-      return { kind: "rejected" };
-    }
-    const refreshedActorScope = tokenScope ?? userScope;
-    if (
-      expectedActorScope !== null &&
-      refreshedActorScope !== expectedActorScope
-    ) {
-      // Another tab replaced the origin-wide refresh cookie with a different
-      // account. Never replay the caller's request under that actor while the
-      // current React tree still displays the old identity.
-      setAccessToken(null);
-      onAuthFailure?.();
-      return { kind: "rejected" };
-    }
-    accessToken = body.access_token;
-    accessTokenActorScope = refreshedActorScope;
-    return { kind: "session", body };
+    return { kind: "answered", body };
   } catch {
-    // An aborted (timed-out) refresh and any other transport failure mean the
-    // server never answered. That is not evidence the session ended, so the
-    // caller keeps the installed token and surfaces a transient error.
+    // The server's answer could not be read. That is not evidence the
+    // session ended, so the caller keeps the installed token.
     return { kind: "unavailable" };
   } finally {
-    clearTimeout(requestTimer);
+    clearTimeout(capTimer);
   }
 }
 
-async function performCoordinatedRefresh(
-  expectedEpoch: number,
-  expectedActorScope: string | null,
-): Promise<RefreshOutcome> {
-  // Web Locks coordinates all same-origin tabs/windows. Waiting tabs begin
-  // their fetch only after the first response has installed the rotated
-  // httpOnly cookie, so they present the current token rather than replaying
-  // the old one. The backend's short replay grace remains the fallback for
-  // browsers without Web Locks and network-level races.
-  cookieWritesInFlight += 1;
-  try {
-    return await withAuthCookieLock(
-      () => performRefresh(expectedEpoch, expectedActorScope),
-      REFRESH_LOCK_WAIT_TIMEOUT_MS,
-    );
-  } catch (error) {
-    if (error instanceof AuthCookieCoordinationError) {
-      return { kind: "unavailable" };
-    }
-    throw error;
-  } finally {
-    cookieWritesInFlight -= 1;
+/** A rotated session answered while a caller still waits: applied exactly as
+ *  before security-12. */
+function installRefreshedSession(
+  flight: RefreshFlight,
+  body: RefreshSessionResult,
+): RefreshOutcome {
+  // Same local-supersession rule as before the request, re-checked now that
+  // the body has landed: the rotated token answers a session this caller no
+  // longer owns.
+  if (authSessionEpoch !== flight.epoch) return { kind: "unavailable" };
+  const tokenScope = tokenActorScope(body.access_token);
+  const userScope = String(body.user.id);
+  if (tokenScope !== null && tokenScope !== userScope) {
+    // A refresh response must describe the same actor as the signed token.
+    // Otherwise the UI identity and every authenticated API request would
+    // immediately diverge even during a signed-out bootstrap.
+    setAccessToken(null);
+    onAuthFailure?.();
+    return { kind: "rejected" };
   }
+  const refreshedActorScope = tokenScope ?? userScope;
+  if (flight.actorScope !== null && refreshedActorScope !== flight.actorScope) {
+    // Another tab replaced the origin-wide refresh cookie with a different
+    // account. Never replay the caller's request under that actor while the
+    // current React tree still displays the old identity.
+    setAccessToken(null);
+    onAuthFailure?.();
+    return { kind: "rejected" };
+  }
+  accessToken = body.access_token;
+  accessTokenActorScope = refreshedActorScope;
+  return { kind: "session", body };
+}
+
+/** A rotated session answered after every caller stopped waiting. Its cookie
+ *  has landed, which is what holding the lock was for. Its token goes only
+ *  into the very session that asked: same epoch and actor, still signed in,
+ *  no sign-out waiting to reach the server. Anything else is dropped and
+ *  never acted on (no sign-out, no other account): the next refresh hears
+ *  the server for itself. */
+function installLateSession(
+  flight: RefreshFlight,
+  body: RefreshSessionResult,
+): RefreshOutcome {
+  if (
+    authSessionEpoch !== flight.epoch ||
+    accessToken === null ||
+    accessTokenActorScope !== flight.actorScope ||
+    readPendingRevocation() !== null
+  ) {
+    return { kind: "unavailable" };
+  }
+  const tokenScope = tokenActorScope(body.access_token);
+  const userScope = String(body.user.id);
+  const refreshedActorScope = tokenScope ?? userScope;
+  if (
+    (tokenScope !== null && tokenScope !== userScope) ||
+    (flight.actorScope !== null && refreshedActorScope !== flight.actorScope)
+  ) {
+    return { kind: "unavailable" };
+  }
+  accessToken = body.access_token;
+  accessTokenActorScope = refreshedActorScope;
+  return { kind: "session", body };
+}
+
+/** Decide the flight's answer, once, still inside the lock. Whoever still
+ *  waits hears it (their deadlines are disarmed here, synchronously, so none
+ *  can fire in between); with nobody waiting it is a late answer. */
+function decideRefresh(
+  flight: RefreshFlight,
+  answer: SettledRefreshAnswer,
+): RefreshOutcome {
+  flight.decided = true;
+  const heard = flight.waiters.size > 0;
+  for (const waiter of flight.waiters) clearTimeout(waiter.timer);
+  if (answer.kind !== "answered") {
+    // A late refusal is nobody's to act on: the next refresh hears it.
+    return heard ? answer : { kind: "unavailable" };
+  }
+  try {
+    return heard
+      ? installRefreshedSession(flight, answer.body)
+      : installLateSession(flight, answer.body);
+  } catch {
+    // A failing auth-failure handler is not the server's verdict.
+    return { kind: "unavailable" };
+  }
+}
+
+/** The flight under the cookie lock: the request and, if it was never
+ *  answered, one re-present. */
+async function flyRefresh(flight: RefreshFlight): Promise<RefreshOutcome> {
+  let answer = await presentRefreshCookie(flight, REFRESH_TIMING_MS.requestHardCap);
+  if (answer.kind === "unanswered") {
+    // Never answered: the server may have rotated the cookie while its
+    // Set-Cookie was lost with the answer. Present the same cookie again at
+    // once, once, still holding the lock: inside the server's grace a
+    // consumed cookie whose successor is unused gets that successor back,
+    // where a replay after the grace would revoke the session as stolen.
+    answer = await presentRefreshCookie(flight, REFRESH_TIMING_MS.representHardCap);
+  }
+  return decideRefresh(
+    flight,
+    answer.kind === "unanswered" ? { kind: "unavailable" } : answer,
+  );
+}
+
+function launchRefreshFlight(flight: RefreshFlight): void {
+  // Web Locks coordinates all same-origin tabs/windows. Waiting tabs begin
+  // their fetch only after this flight has let the lock go, by which time
+  // the rotated httpOnly cookie (if any) has landed, so they present the
+  // current cookie rather than replaying the old one. The backend's 30 s
+  // replay grace remains the fallback for browsers without Web Locks and
+  // for network-level races.
+  cookieWritesInFlight += 1;
+  const held = withAuthCookieLock(() => {
+    flight.granted = true;
+    for (const waiter of flight.waiters) armRefreshWaiter(flight, waiter);
+    return flyRefresh(flight);
+  }, REFRESH_LOCK_WAIT_TIMEOUT_MS);
+  const deliver = (hear: (waiter: RefreshWaiter) => void) => {
+    cookieWritesInFlight -= 1;
+    flight.decided = true;
+    for (const waiter of flight.waiters) {
+      clearTimeout(waiter.timer);
+      hear(waiter);
+    }
+    flight.waiters.clear();
+    // Keep the decided answer for callers in this same task, then free the
+    // slot. A newer session's flight in the slot is not this one's to free.
+    setTimeout(() => {
+      if (refreshFlight === flight) refreshFlight = null;
+    }, 0);
+  };
+  const outcome = held.then(
+    (answer) => {
+      deliver((waiter) => waiter.resolve(answer));
+      return answer;
+    },
+    (error: unknown): RefreshOutcome => {
+      if (error instanceof AuthCookieCoordinationError) {
+        // The lock was never granted (a holder past the wait, or no usable
+        // lock): not the server's answer.
+        const unavailable: RefreshOutcome = { kind: "unavailable" };
+        deliver((waiter) => waiter.resolve(unavailable));
+        return unavailable;
+      }
+      // A failure after the grant is a defect, not "try again shortly".
+      deliver((waiter) => waiter.reject(error));
+      throw error;
+    },
+  );
+  flight.outcome = outcome;
+  // Unlike an ignored finally() chain, the two-branch handler cannot mint a
+  // second rejected promise if an unexpected lock implementation rejects;
+  // a caller who joins in this task still hears the rejection.
+  void outcome.then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /** Shared single-flight refresh, reporting WHY it did not produce a session. */
 function refreshSessionOutcome(): Promise<RefreshOutcome> {
-  // De-duplicate React/query concurrency inside this JavaScript realm too.
+  // De-duplicate React/query concurrency inside this JavaScript realm too:
+  // every caller of this session waits on its one flight, including a caller
+  // who asks after an earlier one's deadline while the request is still out.
   const expectedEpoch = authSessionEpoch;
-  const expectedActorScope = accessTokenActorScope;
-  if (!refreshPromise || refreshPromiseEpoch !== expectedEpoch) {
-    refreshPromise = performCoordinatedRefresh(expectedEpoch, expectedActorScope);
-    refreshPromiseEpoch = expectedEpoch;
-    const settled = refreshPromise;
-    const release = () => {
-      setTimeout(() => {
-        if (refreshPromise === settled) {
-          refreshPromise = null;
-          refreshPromiseEpoch = null;
-        }
-      }, 0);
-    };
-    // Unlike an ignored finally() chain, the two-branch handler cannot mint a
-    // second rejected promise if an unexpected lock implementation rejects.
-    void settled.then(release, release);
+  const current = refreshFlight;
+  if (current !== null && current.epoch === expectedEpoch) {
+    return joinRefreshFlight(current);
   }
-  return refreshPromise;
+  const flight: RefreshFlight = {
+    epoch: expectedEpoch,
+    actorScope: accessTokenActorScope,
+    waiters: new Set(),
+    granted: false,
+    decided: false,
+    outcome: null,
+  };
+  refreshFlight = flight;
+  // The first caller waits before the lock is even asked for.
+  const joined = joinRefreshFlight(flight);
+  launchRefreshFlight(flight);
+  return joined;
 }
 
 /** Public bootstrap/reauth entry point: the session, or null if there is none.
@@ -755,6 +976,13 @@ const REQUEST_TIMEOUT_MS = 60_000;
  * charged). Server-bound compute gets a longer leash (M-6). */
 const SIMULATION_RUN_TIMEOUT_MS = 300_000;
 const SIMULATION_RUN_PATH = /^\/api\/(simulation\/(run|scenarios\/\d+\/run)|ops-sim\/run)$/;
+/** A revocation (POST /api/auth/logout) holds the shared cookie lock while it
+ * is on the wire, so it gets a shorter leash: a black-holed one must not keep
+ * the next worker's PIN sign-in queued behind it for a minute. Like every
+ * request lifetime it starts when the request is sent, after the cookie lock
+ * is granted, never at the click; a refresh may hold the lock for 20-30 s
+ * first (security-12). */
+const REVOCATION_REQUEST_TIMEOUT_MS = 15_000;
 const REFRESH_COOKIE_POST_ROUTES = new Set([
   "/api/auth/register",
   "/api/auth/login",
@@ -787,6 +1015,18 @@ function isLogoutRoute(path: string, method?: string): boolean {
   const requestPath = path.split(/[?#]/, 1)[0];
   const route = requestPath.length > 1 && requestPath.endsWith("/") ? requestPath.slice(0, -1) : requestPath;
   return (method ?? "GET").toUpperCase() === "POST" && route === "/api/auth/logout";
+}
+
+/** The one table of request lifetimes. rawFetch starts the lifetime only
+ * when the request may go: for a cookie route, once the auth-cookie lock is
+ * granted. A caller's init.signal is cancellation only: a timeout signal
+ * built before a lock wait spends its budget queuing (security-12: a
+ * sign-out queued behind a slow refresh was never sent). */
+function requestLifetimeMs(path: string, method?: string): number {
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (SIMULATION_RUN_PATH.test(pathname)) return SIMULATION_RUN_TIMEOUT_MS;
+  if (isLogoutRoute(path, method)) return REVOCATION_REQUEST_TIMEOUT_MS;
+  return REQUEST_TIMEOUT_MS;
 }
 
 /** A request's JSON body, or null when it is not readable JSON text. */
@@ -957,10 +1197,10 @@ async function rawFetch(
     // Start an internally owned request timeout only after a queued cookie
     // mutation acquires its lock. Otherwise most of its budget could expire
     // while another tab is legitimately finishing the preceding response.
+    // So a caller of a cookie route must never pre-build a timed signal:
+    // its lifetime comes from requestLifetimeMs, here (security-12).
     const requestPathname = path.split(/[?#]/, 1)[0];
-    const timeoutMs = SIMULATION_RUN_PATH.test(requestPathname)
-      ? SIMULATION_RUN_TIMEOUT_MS
-      : REQUEST_TIMEOUT_MS;
+    const timeoutMs = requestLifetimeMs(path, init.method);
     // Compose, never replace: a caller signal (TanStack Query unmount/farm switch, the
     // idempotency registry) used to disable the timeout entirely — an unbounded fetch
     // on a dropped connection left the query pending forever. The composed signal
@@ -1046,11 +1286,6 @@ async function rawFetch(
  * one before the request was sent, so it was not sent. */
 export type RevocationOutcome = "definitive" | "transient" | "superseded";
 
-/** A revocation holds the shared cookie lock while it waits, so it gets a
- * shorter leash than ordinary requests: a black-holed one must not keep the
- * next worker's PIN sign-in queued behind it for a full minute. */
-const REVOCATION_REQUEST_TIMEOUT_MS = 15_000;
-
 function classifyRevocationAnswer(resp: Response): "definitive" | "transient" {
   // A redirect or a non-JSON page was not answered by this API (a captive
   // portal's login page, a proxy's error page). The backend's own answers
@@ -1073,6 +1308,18 @@ function isAuthSessionChangedError(error: unknown): boolean {
  * request keeps rawFetch's fence (it is sent after the teardown only as that
  * teardown's own logout, never once a newer session is installed).
  *
+ * Its 15 s (REVOCATION_REQUEST_TIMEOUT_MS, chosen by requestLifetimeMs)
+ * starts once the cookie lock is granted. Queued behind a slow refresh (this
+ * tab's or another's), another tab's sign-in or this tab's password change,
+ * it waits within the 62 s lock wait, then is sent with whatever cookie the
+ * jar holds at that moment: the rotated one if it landed, the consumed one
+ * if not (the server's logout ends the whole session from either), or the
+ * cookie a write queued ahead of it left there, whose session it then ends
+ * too (security-07: a sign-out signs the whole browser out). It is never
+ * skipped because such a write landed. signOut never waits for it. The
+ * bearer and the session epoch are still captured synchronously at call
+ * time.
+ *
  * "cookie-mismatch": the server refused the pair because the cookie in the
  * jar names another session than the bearer (its only 401 here), and
  * revoked nothing. The signed-out device still holds that cookie, so the
@@ -1080,10 +1327,7 @@ function isAuthSessionChangedError(error: unknown): boolean {
 export async function logoutCurrentSession(): Promise<RevocationOutcome | "cookie-mismatch"> {
   let resp: Response;
   try {
-    resp = await rawFetch("/api/auth/logout", {
-      method: "POST",
-      signal: composeRequestSignal(undefined, REVOCATION_REQUEST_TIMEOUT_MS),
-    });
+    resp = await rawFetch("/api/auth/logout", { method: "POST" });
   } catch (error) {
     return isAuthSessionChangedError(error) ? "superseded" : "transient";
   }

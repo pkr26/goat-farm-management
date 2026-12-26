@@ -67,7 +67,8 @@ DEVELOPMENT_IDEMPOTENCY_HMAC_SECRET = "development-only-idempotency-hmac-secret-
 HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 COOKIE_NAME_PATTERN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 DEVELOPMENT_REFRESH_COOKIE_NAME = "goatfarm_refresh"
-# security-02: the enrolled shared tablet's device cookie (a roster pass only).
+# security-02: the enrolled shared tablet's device cookie (its own roster and, since tab-fu-01,
+# PIN sign-in budgets; no session, no permission).
 DEVELOPMENT_TABLET_COOKIE_NAME = "herdly_tablet"
 PRODUCTION_TABLET_COOKIE_NAME = "__Host-herdly_tablet"
 
@@ -970,9 +971,14 @@ class Settings(BaseSettings):
     # after old consumed-token rows are compacted.
     refresh_max_families_per_user: int = Field(default=10, ge=1, le=50)
     refresh_max_sessions_per_family: int = Field(default=1024, ge=2, le=4096)
-    # Only simultaneous browser-tab replays get an idempotent successor.
-    # Anything later remains a refresh-token theft signal.
-    refresh_reuse_grace_seconds: int = Field(default=3, ge=0, le=30)
+    # security-12: a consumed refresh cookie presented again within this many
+    # seconds of its rotation, while its successor is still unused, gets that
+    # same successor back (simultaneous browser tabs, and a browser whose
+    # refresh answer was lost on a slow rural link: the web app re-presents
+    # it at most about 22 s after the rotation, under its cookie lock).
+    # Anything later, or once the successor was used, remains a
+    # refresh-token theft signal that revokes the whole family.
+    refresh_reuse_grace_seconds: int = Field(default=30, ge=0, le=30)
     refresh_cookie_name: str = DEVELOPMENT_REFRESH_COOKIE_NAME
 
     # Argon2id parameters (protected: only changeable via env, never at runtime).
@@ -1161,6 +1167,8 @@ class Settings(BaseSettings):
     # the refresh cookie). A live device of the farm skips the roster's
     # anonymous per-IP and per-farm budgets and is charged its own budget of
     # worker_roster_device_max_attempts per auth_rate_limit_window_seconds.
+    # PIN sign-in on it is charged device-keyed budgets of the worker_pin_*
+    # sizes instead of the anonymous ones (tab-fu-01).
     # A device unused for tablet_device_ttl_seconds stops being live; every
     # hourly use renews it and the cookie's Max-Age.
     tablet_cookie_name: str = DEVELOPMENT_TABLET_COOKIE_NAME

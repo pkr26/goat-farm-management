@@ -513,6 +513,14 @@ async def test_a_round_left_open_past_its_month_and_the_next_round_close_on_one_
 async def test_the_other_interval_rounds_of_the_same_sweep_close_with_a_bare_done(
     client: httpx.AsyncClient, clock: FarmClock, category: str
 ) -> None:
+    # health-08-worm-checks: the 15 June sweep issues the June worm check,
+    # which is that fortnight's FAMACHA scoring, and the external-parasite
+    # check comes in February and October only; those two are swept on a
+    # day that issues them.
+    clock.day = {
+        TaskCategory.FAMACHA.value: date(2026, 7, 15),
+        TaskCategory.SPRAYING.value: date(2026, 10, 1),
+    }.get(category, WEIGH_DAY)
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     await _animal(client, owner, "NZB-N1", bucket="FOUNDATION")

@@ -4,6 +4,8 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { KiddingRecordOutDamEtStatus } from './kiddingRecordOutDamEtStatus';
+import type { KiddingRecordOutDamTtStatus } from './kiddingRecordOutDamTtStatus';
 import type { KiddingRecordOutEase } from './kiddingRecordOutEase';
 import type { KidEntryOut } from './kidEntryOut';
 
@@ -18,6 +20,9 @@ export interface KiddingRecordOut {
   mastitis_suspected: boolean;
   notes: string | null;
   created_at: string;
+  dam_et_status?: KiddingRecordOutDamEtStatus;
+  dam_tt_status?: KiddingRecordOutDamTtStatus;
+  coccidiosis_confirmed_on?: string | null;
   kids?: KidEntryOut[];
   doe_tag?: string | null;
 }

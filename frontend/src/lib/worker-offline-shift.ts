@@ -6,6 +6,9 @@ const ACTIVE_SHIFT_KEY = "herdly:offline-shift:v1";
 const SHIFT_LIFETIME_MS = 12 * 60 * 60 * 1000;
 export type OfflineDuty = {
   id: number; title: string; dueDate: string; canComplete: boolean; canSkip: boolean;
+  /** duties-07: the verifier's reason when the duty was sent back; absent
+   * for any other duty, and in a snapshot an older build saved. */
+  sentBackNote?: string;
 };
 export type OfflineShift = {
   version: 1; actorScope: string; farmScope: string; workerName: string;
@@ -63,7 +66,8 @@ export async function readOfflineShift(): Promise<OfflineShift | null> {
     snapshot.tasks.some((task) => task === null || typeof task !== "object" ||
       !Number.isSafeInteger(task.id) || task.id <= 0 ||
       typeof task.title !== "string" || typeof task.dueDate !== "string" ||
-      typeof task.canComplete !== "boolean" || typeof task.canSkip !== "boolean")) return null;
+      typeof task.canComplete !== "boolean" || typeof task.canSkip !== "boolean" ||
+      (task.sentBackNote !== undefined && typeof task.sentBackNote !== "string"))) return null;
   return snapshot;
 }
 

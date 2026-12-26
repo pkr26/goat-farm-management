@@ -518,7 +518,10 @@ describe("the deworming word and the frontend-03 riders (te-fu-02)", () => {
   it("labels deworming the same way on the health form, the duty chip and the round panel", () => {
     expect(enumLabel("eventType", "DEWORMING", "te")).toBe(deworm.word);
     expect(enumLabel("taskCategory", "DEWORMING", "te")).toBe(deworm.word);
-    expect(TE["taskGen.deworming_round"]).toContain(`${deworm.word} రౌండ్`);
+    // health-08-worm-checks: the round is a worm check now, and its drench
+    // (only for the goats and pens the rules pick) is the dewormer.
+    expect(TE["taskGen.deworming_round"]).toContain("పురుగుల పరీక్ష");
+    expect(TE["taskGen.deworming_round"]).toContain(`నియమాలు ఎంచిన మేకలకు, దొడ్లకు మాత్రమే ${deworm.word}`);
     expect(TE["taskGen.quarantine_deworm"]).toContain(`రోజు 4: ${deworm.word}`);
     // The worm check stays a check; only the drench is the dewormer.
     expect(TE["taskGen.kid_weaning_parasite_check"]).toContain("పురుగుల పరీక్ష");

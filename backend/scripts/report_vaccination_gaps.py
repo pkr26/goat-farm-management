@@ -8,28 +8,46 @@ so on a farm that has just started keeping health records it can, through no
 fault of the rules themselves:
 
 1. **Miss a grower.** A kids' round takes an animal up to
-   ``COHORT_CATCH_UP_DAYS`` (120) after its first-dose date. A grower already
-   past that when records begin, with no recorded dose, is in no kids' round:
-   its next ask is the next whole-herd round of the vaccine (ET on 1 May, FMD
-   on 1 March or 1 September, Goat Pox on 1 November, PPR on the farm's PPR
-   anniversary). A male born on 10 February 2026 with no ET dose (4-month date
-   10 June) is past November 2026's window (from 4 July) and would get no ET
-   until the 1 May 2027 ET + HS round, on the finisher ration all the while.
+   ``COHORT_CATCH_UP_DAYS`` (240 since hfu-08, about eight months) after its
+   first-dose date. A grower already past that when records begin, with no
+   recorded dose, is in no kids' round: its next ask is the next whole-herd
+   round of the vaccine (ET on 1 May, FMD on 1 March or 1 September, Goat Pox
+   on 1 November, PPR on the farm's PPR anniversary). A male born on
+   10 December 2025 with no ET dose (2-month date 10 February 2026) is past
+   November 2026's window (from 6 March) and would get no ET until the 1 May
+   2027 ET + HS round.
 2. **Repeat a dose given off-app.** The first sweep's kids' rounds list every
-   grower up to about 7 months old (about 8 for ET) with no recorded valid
+   grower up to about 12 months old (about 10 for ET) with no recorded valid
    dose, including those vaccinated before records began.
-3. **Boost adults.** A booster round lists any animal with exactly one valid
-   dose of FMD, Goat Pox or ET, of any age, so the first dose recorded in the
-   app (the September FMD round, say) puts every adult in a booster round
+3. **Boost adults.** A booster round lists any animal whose FMD or ET course
+   is unboosted (one valid dose, once doses less than 14 days apart merge;
+   Goat Pox has no booster since health-07), of any age, so the first dose
+   recorded in the app (the September FMD round, say) puts every adult in a
+   booster round, as the register decided for unknown history
    (docs/clinical-signoff.md, Q2).
-4. **Miss a booster.** A booster round takes a lone dose only while its
-   booster date is in the round's window (from 120 days before the 1st). A
-   single dose recorded with an older real date (a grower's ET given in May,
-   recorded at go-live) is asked for its booster by no round until the next
-   whole-herd round of the vaccine.
+4. **Miss a booster.** A booster round takes an unboosted course only while
+   its booster date is in the round's window (from 240 days before the 1st).
+   A single dose recorded with an older real date (a grower's ET given more
+   than eight months ago, recorded at go-live) is asked for its booster by
+   no round until the next whole-herd round of the vaccine.
+
+Since herd-round-deferrals-and-spacing a round's unit the one deferral rule
+left out (a deferral row) or that a person excluded with kind OTHER is
+settled on that round and owed: the farm's next owed-dose round (the 1st or
+the 15th, services/cadence) asks it, and until that round is issued the
+report shows it as a gap, as a dose no open round asks (the shared
+owed_by_another_round_clause and _round_still_asks are settled-aware).
 
 This script lists each case per farm, in four sections, using the course's
-own rule expressions (so it can never disagree with the sweep):
+own rule expressions (so it can never disagree with the sweep), with the
+farm's early courses loaded as the sweep's rounds load them
+(young_stock.with_early_courses: a dose below the valid window counts
+exactly when the animal's schedule page counts it). The course is
+the CORE programmes with a first-dose age (young_stock.load_course, health-07),
+so, like an animal's schedule page, the report never lists a CONDITIONAL,
+TRIGGERED or ADVISORY programme (HS, CCPP, anthrax, tetanus, deworming, the
+coccidiosis drench, black quarter, Johne's), and never asks for a dose the page
+shows as not needed:
 
 1. **Missed by the kids' course.** ACTIVE, round-eligible animals
    (round_eligibility_clause: batch quarantine arrivals follow their
@@ -51,7 +69,7 @@ own rule expressions (so it can never disagree with the sweep):
    for that herd round unless the vet says otherwise) and an animal a round
    excluded (``excluded_from``, below) from any vaccine that kids' round
    would ask it for. Added to a kids' round, an animal is asked for every
-   vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 3
+   vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 4
    months), not only the line's, so an animal excluded from Goat Pox gets
    no ``add_to`` on its FMD line either. The header counts the adults, and
    the growers' lines come first.
@@ -68,7 +86,8 @@ own rule expressions (so it can never disagree with the sweep):
    (``excluded_from``, below), so nobody doses it before the vet decides.
    The go-live repair's own exclusions (a kid too young for a herd round,
    a batch arrival its protocol doses) are no hold and are not named here.
-3. **Booster rounds this month or next.** Animals with exactly one valid dose
+3. **Booster rounds this month or next.** Animals whose course is unboosted
+   (hfu-08: one valid dose once doses less than 14 days apart merge) and
    whose booster date falls in this or next month's window (_booster_due),
    and the round that asks or will ask for the booster, by the same rule as
    section 2. ``round=none`` when none will: the booster date is in this
@@ -79,8 +98,8 @@ own rule expressions (so it can never disagree with the sweep):
    animal to (``add_to``, not for an animal excluded on purpose). An animal
    older than 12 months is flagged ``adult``, one with no birth date
    ``age_unknown``.
-4. **Single doses past the booster rounds.** Animals with exactly one valid
-   dose of a boosted programme whose booster date is before this month's
+4. **Single doses past the booster rounds.** Animals with an unboosted course
+   of a boosted programme whose booster date is before this month's
    catch-up window (``catch_up_from`` in the farm's header), and no open
    round still asking for the booster. Every later window starts later
    still, so no booster round will ask: each line names the next whole-herd
@@ -166,6 +185,7 @@ from app.models import (  # noqa: E402
     Task,
     TaskCategory,
     TaskStatus,
+    live_health_event,
 )
 
 # The cadence calendar and the course's own rule expressions, reused so the
@@ -192,13 +212,15 @@ from app.services.young_stock import (  # noqa: E402
     _dob,
     _first_dose_due,
     _months_after,
-    _valid_dose,
-    booster_date,
     cohort_window,
+    course_booster_date,
+    course_first_dose,
     course_steps,
+    course_unboosted,
     lacks_valid_dose,
     load_course,
     month_anchor,
+    with_early_courses,
     young_stock_round_identity,
 )
 from app.utils import add_months, today  # noqa: E402
@@ -965,8 +987,10 @@ async def boosters_due(
 ) -> list[BoosterDue]:
     """Section 3, one set-based statement per boosted course programme.
 
-    _booster_due holds only for an animal with exactly one valid dose, so
-    the join on that dose yields one row per animal. The round is the open
+    _booster_due holds only for an animal whose course is unboosted (hfu-08:
+    its valid doses less than 14 days apart are one dose), so the join on
+    that course's first valid dose (course_first_dose) yields one row per
+    animal, with the course's booster date (course_booster_date). The round is the open
     round asking for the booster now, else this month's booster round at the
     next sweep while it is not on the board yet, else next month's when the
     booster date is in its window; otherwise none (``round_month`` None),
@@ -992,7 +1016,7 @@ async def boosters_due(
                 Animal.current_bucket,
                 _dob().label("dob"),
                 HealthEvent.date.label("dose_on"),
-                booster_date(HealthEvent, programme).label("booster_on"),
+                course_booster_date(HealthEvent.date, programme, day).label("booster_on"),
                 asking.c.task_id.label("ask_task_id"),
                 asking.c.due_on.label("ask_due_on"),
                 asking.c.title_key.label("ask_title_key"),
@@ -1000,11 +1024,12 @@ async def boosters_due(
                 *_excluded_columns(excluding),
             )
             .select_from(Animal)
-            .join(HealthEvent, _valid_dose(HealthEvent, programme, day))
+            .join(HealthEvent, course_first_dose(HealthEvent, programme, day))
             .outerjoin(asking, true())
             .outerjoin(excluding, true())
             .where(
                 round_eligibility_clause(farm_id),
+                live_health_event(),
                 or_(
                     _booster_due(programme, this_month, day),
                     _booster_due(programme, next_month, day),
@@ -1060,9 +1085,10 @@ async def past_boosters(
 ) -> list[PastBooster]:
     """Section 4, one set-based statement per boosted course programme.
 
-    The animal's only valid dose of the programme (no other valid dose, as
-    in _booster_due) has its booster date before this month's catch-up
-    window, and no open round still asks the animal for the programme
+    The animal's unboosted course of the programme (its first valid dose and
+    no valid dose 14 or more days after it, as in _booster_due) has its
+    booster date (course_booster_date) before this month's catch-up window,
+    and no open round still asks the animal for the programme
     (owed_by_another_round_clause). Every later month's window starts later
     still, so no booster round will ever list it: its first ask is the next
     whole-herd round of the programme. A booster date in this or next
@@ -1073,9 +1099,8 @@ async def past_boosters(
     for programme in course:
         if not programme.booster_days:
             continue
-        other = aliased(HealthEvent)
         excluding = _excluding_round(programme, since=window_start)
-        booster_on = booster_date(HealthEvent, programme)
+        booster_on = course_booster_date(HealthEvent.date, programme, day)
         rows = await db.execute(
             select(
                 Animal.id,
@@ -1087,14 +1112,13 @@ async def past_boosters(
                 *_excluded_columns(excluding),
             )
             .select_from(Animal)
-            .join(HealthEvent, _valid_dose(HealthEvent, programme, day))
+            .join(HealthEvent, course_first_dose(HealthEvent, programme, day))
             .outerjoin(excluding, true())
             .where(
                 round_eligibility_clause(farm_id),
+                live_health_event(),
+                course_unboosted(HealthEvent, programme, day),
                 booster_on < window_start,
-                ~exists()
-                .where(_valid_dose(other, programme, day), other.id != HealthEvent.id)
-                .correlate_except(other),
                 ~owed_by_another_round_clause(
                     programme.name, exclude_task_id=None, young_stock_only=False, since=None
                 ),
@@ -1134,6 +1158,9 @@ def _growers_first(items: tuple[MissedDose, ...]) -> tuple[MissedDose, ...]:
 async def farm_gaps(
     db: AsyncSession, farm_id: int, day: date, course: Sequence[CourseProgramme]
 ) -> FarmGaps:
+    # The farm's early courses (hfu-08 verification round 1): the report
+    # reads a dose below the valid window as the schedule page does.
+    course = await with_early_courses(db, farm_id, course)
     issued = await issued_rounds(db, farm_id, day, course)
     next_rounds = await next_herd_rounds(db, farm_id, day, [p.name for p in course])
     missed = await missed_by_the_course(
@@ -1225,8 +1252,8 @@ def _adult_doses_line(items: Sequence[PastBooster]) -> str | None:
     )
     return (
         f"    adults: {_adult_animals(adults)} ({by_programme}), not listed: their only "
-        "recorded dose is most likely their first in the app; whether they get a booster "
-        "before the next herd round is the vet's call (docs/clinical-signoff.md, Q2)"
+        "recorded dose is most likely their first in the app; an unboosted course is "
+        "boosted at every age, so they get the booster too (docs/clinical-signoff.md, Q2)"
     )
 
 
@@ -1492,8 +1519,9 @@ def main(argv: list[str] | None = None) -> int:
         advice = (
             f"{past} single dose(s) past the booster rounds (section 4): the booster date is "
             "before this month's catch-up window, so no booster round will ask for it and "
-            "the next herd round shown is its first ask. Ask the vet whether to give the "
-            "booster now, and record it when given."
+            "the next herd round shown is its first ask. Give the booster now (one dose "
+            "alone does not protect), except to a doe within 14 days of kidding, before or "
+            "after it, and record it when given."
         )
         if past_adults:
             advice += (

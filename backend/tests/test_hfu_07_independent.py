@@ -664,15 +664,20 @@ async def test_a_two_kid_booster_round_keeps_asking_the_kid_that_lived(
     dose is not rewritten as round coverage."""
     headers, farm_id = await new_farm(client)
     kids: list[int] = []
+    # health-07: FMD, PPR and Goat Pox at 4 months, FMD's booster 28 days on
+    # (the 11 Dec dose's falls on 8 Jan, the last day of January's window).
     for tag in ("KID-LIVES", "KID-DIES"):
         kid_id = json_int(
-            (await make_kid(client, headers, tag, sex="F", born=date(2025, 8, 1)))["id"]
+            (await make_kid(client, headers, tag, sex="F", born=date(2025, 7, 1)))["id"]
         )
         for name in ("PPR", "Goat Pox"):
             await seed_dose(farm_id, kid_id, name, date(2025, 11, 3))
-        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 1))
-        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 26))
-        await seed_dose(farm_id, kid_id, "FMD", date(2025, 12, 14))
+        # herd-round-deferrals-and-spacing re-baseline: the ET course ends on
+        # 24 Dec (it was 1 and 26 Dec), outside the week before the 1 Jan
+        # sweep: the one deferral rule holds FMD 7 days after an ET dose.
+        await seed_dose(farm_id, kid_id, ET, date(2025, 11, 29))
+        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 24))
+        await seed_dose(farm_id, kid_id, "FMD", date(2025, 12, 11))
         kids.append(kid_id)
     freeze_business_date(monkeypatch, JANUARY)
     await run_ensure(farm_id)

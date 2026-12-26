@@ -62,6 +62,7 @@ from .core import (
     User,
 )
 from .enums import (
+    SCHEDULE_EVENT_TYPES,
     AdministrationRoute,
     AnimalSource,
     AnimalStatus,
@@ -72,13 +73,20 @@ from .enums import (
     Bucket,
     BucketRationChange,
     CoatColor,
+    DamVaccineStatus,
+    DeferralReason,
     DisposalMethod,
+    ExclusionKind,
     FeedingShift,
+    FitnessSign,
     HealthEventType,
     IngredientCategory,
     KiddingEase,
     KidStatus,
+    MedicineKind,
     MortalityCause,
+    PrecreditRule,
+    ProgrammeTier,
     PurchasePurpose,
     ScreeningFindingStatus,
     ScreeningImageStatus,
@@ -101,11 +109,15 @@ from .health import (
     HealthRoundExclusion,
     HealthRoundTarget,
     MovementRestrictionAction,
+    VaccineDeferral,
+    VaccineFitnessMark,
     VaccineTemplate,
     live_health_event,
 )
 from .helpers import (
+    QUARANTINE_CONDITIONAL_TITLE_KEYS,
     QUARANTINE_PROTOCOL,
+    QUARANTINE_PROTOCOL_TITLE_KEYS,
     QUARANTINE_RELEASE_DISPLAY_ARGS,
     RELEASE_BY_SEX_PENS,
     QuarantineReleaseDisplay,
@@ -125,6 +137,7 @@ from .helpers import (
 )
 from .idempotency import IdempotencyRecord
 from .maintenance import MaintenanceProgress
+from .medicines import HealthEventProduct, MedicineProduct, MedicineProductSubstance
 from .notifications import NotificationLog, NotificationOutbox, NotificationRecipient
 from .planner import PlannerPlan
 from .purchases import PurchaseBatch
@@ -150,6 +163,7 @@ from .security_events import SecurityEvent
 from .simulation import SimulationScenario
 from .species import GOAT, GOAT_PROFILE, SpeciesProfile
 from .tasks import Task
+from .tick_checks import TickCheck, TickCheckAudit, TickCheckGoat
 
 __all__ = [
     "BREEDING_READY_BUCKETS",
@@ -183,7 +197,9 @@ __all__ = [
     "MIN_GESTATION_DAYS",
     "POSTPARTUM_RECOVERY_DAYS",
     "PREGNANCY_LOSS_CAUSES",
+    "QUARANTINE_CONDITIONAL_TITLE_KEYS",
     "QUARANTINE_PROTOCOL",
+    "QUARANTINE_PROTOCOL_TITLE_KEYS",
     "QUARANTINE_RELEASE_DISPLAY_ARGS",
     "QUARANTINE_RELEASE_MALES_TITLE_KEY",
     "QUARANTINE_RELEASE_TITLE_KEY",
@@ -191,6 +207,7 @@ __all__ = [
     "RELEASE_BY_SEX_PENS",
     "ROLE_CHANGE_NOTICE_KINDS",
     "ROLE_CHANGE_NOTICE_STATUSES",
+    "SCHEDULE_EVENT_TYPES",
     "SHIFT_SPLIT",
     "ULTRASOUND_AFTER_BREEDING_DAYS",
     "VERIFICATION_REQUIRED_CATEGORIES",
@@ -214,7 +231,10 @@ __all__ = [
     "BucketRationChange",
     "CoatColor",
     "ConsumedMfaChallenge",
+    "DamVaccineStatus",
+    "DeferralReason",
     "DisposalMethod",
+    "ExclusionKind",
     "Farm",
     "FarmMembership",
     "FarmOwnerHistory",
@@ -224,7 +244,9 @@ __all__ = [
     "FeedRecipeLine",
     "FeedingRecord",
     "FeedingShift",
+    "FitnessSign",
     "HealthEvent",
+    "HealthEventProduct",
     "HealthEventType",
     "HealthRound",
     "HealthRoundCoverage",
@@ -239,12 +261,17 @@ __all__ = [
     "KiddingEase",
     "KiddingRecord",
     "MaintenanceProgress",
+    "MedicineKind",
+    "MedicineProduct",
+    "MedicineProductSubstance",
     "MortalityCause",
     "MovementRestrictionAction",
     "NotificationLog",
     "NotificationOutbox",
     "NotificationRecipient",
     "PlannerPlan",
+    "PrecreditRule",
+    "ProgrammeTier",
     "PurchaseBatch",
     "PurchasePurpose",
     "QuarantineReleaseDisplay",
@@ -277,11 +304,16 @@ __all__ = [
     "Task",
     "TaskCategory",
     "TaskStatus",
+    "TickCheck",
+    "TickCheckAudit",
+    "TickCheckGoat",
     "TotpRecoveryCode",
     "Transaction",
     "TransactionCategory",
     "TransactionType",
     "User",
+    "VaccineDeferral",
+    "VaccineFitnessMark",
     "VaccineTemplate",
     "WeightRecord",
     "conception_rate",

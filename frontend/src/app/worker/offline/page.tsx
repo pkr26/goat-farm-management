@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, WifiOff, X } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { SentBackBadge, SentBackNote } from "@/components/sent-back-note";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth-context";
 import { endOfflineShift, readOfflineShift, type OfflineShift } from "@/lib/worker-offline-shift";
-import { OutboxReviewRequiredError, persistOfflineWorkerDraft, readWorkerOutbox, type WorkerOperation } from "@/lib/worker-outbox";
+import { OutboxReviewRequiredError, persistOfflineWorkerDraft, readWorkerOutbox, workerActionBody, type WorkerOperation } from "@/lib/worker-outbox";
 import { formatFarmDateTime } from "@/lib/format";
 
 /** A bounded snapshot for the ongoing shift. It grants no API authority:
@@ -56,8 +57,15 @@ export default function OfflineWorkerPage() {
       const current = await readOfflineShift();
       if (!current || current.actorScope !== snapshot.actorScope || current.farmScope !== snapshot.farmScope ||
         current.expiresAt !== snapshot.expiresAt) { setSnapshot(null); return; }
+      // duties-11: the draft keeps this duty's title and due date from the
+      // saved shift, so the worker who signs in sees what it is before
+      // confirming it; only the worker and farm are stored with it.
+      // duties-02: its body carries the moment it was recorded here, so the
+      // work is dated then, not when the worker confirms and sends it.
       await persistOfflineWorkerDraft(`/api/tasks/${id}/${kind}`,
-        kind === "skip" ? JSON.stringify({ reason: t("worker.skipReason") }) : undefined, snapshot);
+        workerActionBody(kind, new Date(), kind === "skip" ? t("worker.skipReason") : undefined),
+        { actorScope: snapshot.actorScope, farmScope: snapshot.farmScope },
+        { display: { title: duty.title, dueDate: duty.dueDate } });
       setSaved((previous) => new Map(previous).set(id, "review"));
       toast.info(t("worker.offlineDraftSaved"));
     } catch (error) { setStorageError(true); toast.error(t(error instanceof OutboxReviewRequiredError ? "worker.receipts.review" : "worker.queueFull")); }
@@ -80,6 +88,11 @@ export default function OfflineWorkerPage() {
       <ul className="space-y-3">
         {snapshot.tasks.map((task) => <li key={task.id} data-testid={`offline-duty-${task.id}`} className="rounded-lg border bg-card p-4">
           <h2 className="font-semibold">{task.title}</h2>
+          {/* duties-07: a duty the verifier sent back, with the reason. */}
+          {task.sentBackNote !== undefined && <div className="mt-2 space-y-2">
+            <SentBackBadge testId={`offline-sent-back-badge-${task.id}`} />
+            <SentBackNote note={task.sentBackNote} testId={`offline-sent-back-${task.id}`} />
+          </div>}
           <p className="text-sm text-muted-foreground">{task.dueDate}</p>
           {saved.has(task.id) ? <p role="status" className="mt-2">{t(`worker.receipts.${saved.get(task.id)!}`)}</p> :
             task.canComplete ? <div className="mt-3 flex gap-3">

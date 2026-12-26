@@ -191,6 +191,12 @@ async def health_event(
             target["bucket"] = payload["bucket"]
         if scope == "batch" and "purchase_batch_id" in payload:
             target["purchase_batch_id"] = payload["purchase_batch_id"]
+        if "task_id" in payload:
+            # herd-round-deferrals-and-spacing repair 1 (R14): a linked
+            # duty's record names the linked review's set, which leaves out
+            # the goats the one deferral rule defers (RI9: nobody is named as
+            # given anyway by default).
+            target["task_id"] = payload["task_id"]
         preview = await client.post("/api/health/events/preview", json=target, headers=headers)
         assert preview.status_code == 200, preview.text
         payload["expected_animal_ids"] = preview.json()["target_animal_ids"]
@@ -501,6 +507,9 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
         resp = await complete(client, headers, task["id"])
         assert resp.status_code == 200, resp.text
     for task in forms:
+        # herd-round-deferrals-and-spacing repair 1: each linked duty records
+        # its review's set (the bought 14-month does may be in kid, so a live
+        # vaccine's review leaves them out and the duty closes as recorded).
         resp = await health_event(
             client,
             headers,
@@ -591,6 +600,12 @@ async def test_withdrawal_window_blocks_sale_until_expired(client: httpx.AsyncCl
         type="TREATMENT",
         product_name="Oxytetracycline",
         withdrawal_until=iso(today() + timedelta(days=5)),
+        # medicine-register (CAL-BAKRID): oxytetracycline holds 28 days in the
+        # goat table; these shorter typed windows carry the vet's authority.
+        withdrawal_authority="Dr. Rao, Rx 12",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 12",
     )
     assert active.status_code == 201, active.text
     expired = await health_event(
@@ -602,6 +617,10 @@ async def test_withdrawal_window_blocks_sale_until_expired(client: httpx.AsyncCl
         product_name="Oxytetracycline",
         date=iso(today() - timedelta(days=10)),
         withdrawal_until=iso(today() - timedelta(days=5)),
+        withdrawal_authority="Dr. Rao, Rx 13",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 13",
     )
     assert expired.status_code == 201, expired.text
 
@@ -1159,6 +1178,9 @@ async def test_concurrent_task_completion_single_effect(client: httpx.AsyncClien
         if task["category"] == "BUCKET_MOVE":
             release = task
         elif task["category"] in {"VACCINE", "DEWORMING"}:
+            # herd-round-deferrals-and-spacing repair 1: the linked review's
+            # set (a live vaccine leaves the bought does that may be in kid
+            # out; nobody is named as given anyway).
             resp = await health_event(
                 client,
                 headers,

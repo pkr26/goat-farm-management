@@ -1,7 +1,20 @@
 """Test fixtures: real PostgreSQL (`goatfarm_test` database), schema via
 `alembic upgrade head` (subprocess, so the migration itself is under test),
 per-test table truncation + reference-data seed, and an httpx AsyncClient
-wired to the ASGI app. Async throughout (pytest-asyncio auto mode)."""
+wired to the ASGI app. Async throughout (pytest-asyncio auto mode).
+
+The reset (tests/harness_speed.py reset_database) is today's statements:
+SET lock_timeout '5s', TRUNCATE of every metadata table RESTART IDENTITY
+CASCADE, then seed_reference_data. It runs after every test and once more at
+session start, so even the first test of a process starts from exactly that
+state (not the rows a migration inserted).
+
+Test-only speed levers live in tests/harness_speed.py (tests-speed-01): the
+JWT key memo (K) is installed at import when its library version gate passes,
+and the checkpoint pacer (CK) runs while the session database exists.
+HERDLY_TEST_HARNESS_OFF=all (or a comma list) switches levers off and
+HERDLY_TEST_COLD_MODULES=tests.test_x runs a module on today's exact path; see
+docs/development.md (Testing > Backend)."""
 
 import asyncio
 import json
@@ -10,7 +23,7 @@ import re
 import subprocess
 import sys
 from collections.abc import AsyncGenerator, Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -19,7 +32,6 @@ from zoneinfo import ZoneInfo
 import asyncpg
 import httpx
 import pytest
-from sqlalchemy import text
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 TEST_DB = os.environ.get("GOATFARM_TEST_DB", "goatfarm_test")
@@ -56,11 +68,27 @@ os.environ["GOATFARM_AUTH_RATE_LIMIT_ENABLED"] = "false"
 # provisioned shared-tablet product opt into it at the test deployment level.
 os.environ["GOATFARM_WORKER_ROSTER_ENABLED"] = "true"
 
-from app.db import Base, get_engine, get_sessionmaker, reset_engine  # noqa: E402
+# Test-only speed levers: refuses to load outside pytest or without a
+# throwaway database name, and installs only audited levers (tests-speed-01).
+from . import harness_speed  # noqa: E402
+
+harness_speed.require_pytest_harness(TEST_DB)
+harness_speed.install_default_levers()
+
+from app.db import get_engine, get_sessionmaker, reset_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.seed import seed_reference_data  # noqa: E402
+from app.services import bakrid_guard as _bakrid_guard  # noqa: E402
+from app.services import cadence as _cadence  # noqa: E402
+from app.services import health_rounds as _health_rounds  # noqa: E402
+from app.services import medicines as _medicines  # noqa: E402
+from app.simulation import market as _market  # noqa: E402
 
 OWNER_PW = "ownerpass123"
+# medicine-register (repair I26): the embedded Bakrid calendar as imported. A
+# test that places Bakrid replaces the object (monkeypatch.setattr), never
+# edits it in place (tests/test_medicine_register_repair.py checks that).
+_REAL_BAKRID_CALENDAR = _market.BAKRID_DATES_BY_YEAR
 
 
 def _admin_sql(sql: str) -> None:
@@ -93,29 +121,99 @@ def _database(request: pytest.FixtureRequest) -> Iterator[None]:
         async with get_sessionmaker()() as db:
             await seed_reference_data(db)
             await db.commit()
+        # Session-start reset (S0): the first test of the process starts from
+        # the same state as every later test, not from the rows a migration
+        # inserted (maintenance_progress, f8e2f6a0c5d3).
+        await harness_speed.reset_database(force_full=True)
         # Dispose on the loop that opened asyncpg connections. Disposing after
         # asyncio.run() closes it logs cross-loop errors during short reruns.
         await get_engine().dispose()
 
     asyncio.run(seed_once())
     reset_engine()  # seed_once bound the engine to a throwaway loop; tests rebind
+    # Checkpoint pacing (CK): keeps the files each reset leaves for the next
+    # checkpoint from piling up, so CREATE DATABASE never waits minutes.
+    harness_speed.start_checkpoint_pacer(ADMIN_URL)
     yield
+    harness_speed.stop_checkpoint_pacer()
     _admin_sql(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)')
+
+
+@pytest.fixture(autouse=True)
+def _harness_cold_path(request: pytest.FixtureRequest) -> Iterator[None]:
+    """A module named in HERDLY_TEST_COLD_MODULES runs on today's exact path."""
+    if not harness_speed.is_cold(request.module.__name__):
+        yield
+        return
+    with harness_speed.cold_path():
+        yield
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    # One additive 'harness:' line (lever counters, unaudited levers); never in
+    # a collect-only run, whose '::' lines other tools parse.
+    if terminalreporter.config.option.collectonly:
+        return
+    line = harness_speed.summary_line()
+    if line is not None:
+        terminalreporter.write_line(line)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    harness_speed.uninstall_all()
+
+
+@pytest.fixture(autouse=True)
+def _medicine_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """medicine-register (repair I26): the medicine path's Bakrid reads
+    (the lot's withdrawal caution and the drench pairs' Bakrid lot, both
+    through services.medicines.guarded_bakrid) see no Bakrid unless the test
+    placed one, so a medicine test passes on any real date. A test that
+    patches the calendar gets the guard's own answer, read at call time."""
+
+    def guarded(day: date) -> date | None:
+        if _market.BAKRID_DATES_BY_YEAR is _REAL_BAKRID_CALENDAR:
+            return None
+        return _bakrid_guard.guarded_bakrid(day)
+
+    monkeypatch.setattr(_medicines, "guarded_bakrid", guarded)
+
+
+@pytest.fixture(autouse=True)
+def _deferral_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """herd-round-deferrals-and-spacing: the one deferral rule's Bakrid lot
+    (the facts loader's Qurbani lots, read through health_rounds'
+    vaccine_hold_bakrid and festival_hold_bakrid) and the cadence's catch-up
+    day see no Bakrid unless the test placed one, as the medicine path's do
+    (above): a vaccine test passes on any real date. A test that patches the
+    calendar gets the guard's own answer, read at call time. The pure rule
+    (services/vaccine_deferrals) is untouched: its tests build the lots by
+    hand."""
+
+    def placed(read: Callable[..., date | None]) -> Callable[..., date | None]:
+        def guarded(*args: object, **kwargs: object) -> date | None:
+            if _market.BAKRID_DATES_BY_YEAR is _REAL_BAKRID_CALENDAR:
+                return None
+            return read(*args, **kwargs)
+
+        return guarded
+
+    monkeypatch.setattr(
+        _health_rounds, "vaccine_hold_bakrid", placed(_bakrid_guard.vaccine_hold_bakrid)
+    )
+    monkeypatch.setattr(
+        _health_rounds, "festival_hold_bakrid", placed(_bakrid_guard.festival_hold_bakrid)
+    )
+    monkeypatch.setattr(_cadence, "guarded_bakrid", placed(_bakrid_guard.guarded_bakrid))
 
 
 @pytest.fixture(autouse=True)
 async def _clean_tables(request: pytest.FixtureRequest) -> AsyncGenerator[None]:
     yield
     _ROTATED_EMAILS.clear()
-    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
-    async with get_sessionmaker()() as db:
-        # Bound the wait instead of hanging the whole suite: a leaked lock
-        # from a crashed test used to block TRUNCATE forever (P3,
-        # 2026-09-20 audit) — 5s then a loud error beats an indefinite hang.
-        await db.execute(text("SET lock_timeout = '5s'"))
-        await db.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
-        await seed_reference_data(db)
-        await db.commit()
+    # TRUNCATE ... RESTART IDENTITY CASCADE + seed, with SET lock_timeout
+    # '5s' first: a leaked lock fails loudly (55P03) instead of hanging.
+    await harness_speed.reset_database()
 
 
 # Emails auto-rotated during the current test (gates the 401 retry).
@@ -233,6 +331,8 @@ IDEMPOTENCY_REQUIRED_PATHS = {
     "/api/feeding/inventory-add",  # normalized: /api/feeding/inventory/{id}/add
     "/api/feeding/records-void",  # normalized: /api/feeding/records/{id}/void
     "/api/health/events-void",  # normalized: /api/health/events/{id}/void
+    # herd-round-deferrals-and-spacing (R29): voiding a 'Not fit today' mark.
+    "/api/health/fitness-marks-void",  # normalized: /api/health/fitness-marks/{id}/void
     "/api/purchases/new",
     "/api/auth/farms",
 }
@@ -265,6 +365,8 @@ async def _auto_idempotency_key(request: httpx.Request) -> None:
         path = "/api/feeding/records-void"
     if re.fullmatch(r"/api/health/events/-?\d+/void", path):
         path = "/api/health/events-void"
+    if re.fullmatch(r"/api/health/fitness-marks/-?\d+/void", path):
+        path = "/api/health/fitness-marks-void"
     requires_key = path in IDEMPOTENCY_REQUIRED_PATHS or (
         path == "/api/animals" and AUTO_KEY_MANAGED_PURCHASE and _is_managed_purchase_body(request)
     )

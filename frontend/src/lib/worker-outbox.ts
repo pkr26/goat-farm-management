@@ -14,6 +14,35 @@ const REVIEW_AFTER_MS = 72 * 60 * 60 * 1000;
 const LEASE_MS = 120_000;
 const CHANGE_EVENT = "herdly:worker-outbox";
 
+/** duties-11 (fe-worker-offline-9): what the worker saw when the action was
+ * saved, kept on this tablet so its receipt names the duty. It is never sent:
+ * the request is the path, the body and the key alone. Done or Skip is not
+ * kept here: the receipt reads it from the saved request, the action the
+ * server will receive. */
+export type WorkerOperationDisplay = {
+  /** The duty's title as the tablet showed it, in the language of the save.
+   * At most MAX_RECEIPT_TITLE characters. */
+  title: string;
+  /** The duty's due date, YYYY-MM-DD. */
+  dueDate?: string;
+  /** The animal's ear tag, for a duty about one animal. */
+  animalTag?: string;
+};
+
+/** What a caller passes: the board's and the offline page's own fields. */
+export type WorkerOperationDisplayInput = {
+  title: string;
+  dueDate?: string | null;
+  animalTag?: string | null;
+};
+
+/** Where the action was saved (duties-11): the duty board of a signed-in
+ * worker, or the offline page with no server session, whose drafts wait for
+ * the original worker's confirmation. It stays with the record through
+ * confirmation and delivery, so its receipt can always say it was recorded
+ * without sign-in. Records an older build saved have none. */
+export type WorkerOperationOrigin = "board" | "offline-draft";
+
 export type WorkerOperation = QueueScopes & {
   id: string;
   path: string;
@@ -35,6 +64,10 @@ export type WorkerOperation = QueueScopes & {
   settledAt?: number;
   confirmedAt?: number;
   lastRetriedAt?: number;
+  /** duties-11: the duty's label for the receipts, on this tablet only. */
+  display?: WorkerOperationDisplay;
+  /** duties-11: where it was saved. */
+  origin?: WorkerOperationOrigin;
 };
 export type LegacyQueueQuarantine = {
   raw: string;
@@ -239,24 +272,119 @@ export async function readLegacyQueueQuarantine(): Promise<LegacyQueueQuarantine
   });
 }
 
+/** A receipt's label keeps at most this many characters of the duty's title:
+ * enough to name any duty, bounded for the device store (duties-11). */
+export const MAX_RECEIPT_TITLE = 500;
+/** And of the animal's ear tag. */
+export const MAX_RECEIPT_ANIMAL_TAG = 64;
+/** A label's text: trimmed, at most `limit` characters (code points, so no
+ * character is cut in two), the last an ellipsis when it was longer; null when
+ * it is not text or is empty. The receipts check a stored label with it again
+ * on every read, since the device store holds whatever any build wrote. */
+export function receiptLabelText(value: unknown, limit: number): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (text === "") return null;
+  const characters = Array.from(text);
+  return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join("")}…`;
+}
+
+/** A label's due date: YYYY-MM-DD, as TaskOut.due_date carries it. */
+export function isReceiptDueDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/** The label as stored: a title, or no label at all; a well-formed due date
+ * and a tag, or neither. */
+function receiptDisplay(input: WorkerOperationDisplayInput | undefined): WorkerOperationDisplay | undefined {
+  if (input === undefined) return undefined;
+  const title = receiptLabelText(input.title, MAX_RECEIPT_TITLE);
+  if (title === null) return undefined;
+  const animalTag = receiptLabelText(input.animalTag, MAX_RECEIPT_ANIMAL_TAG);
+  return {
+    title,
+    ...(isReceiptDueDate(input.dueDate) ? { dueDate: input.dueDate } : {}),
+    ...(animalTag !== null ? { animalTag } : {}),
+  };
+}
+
+/** duties-02 (x-time-money-units-4, fe-worker-offline-10): the request body
+ * of a Done or Skip saved on this tablet. It carries the moment the worker
+ * tapped it, or recorded it as an offline draft (`performed_at`), and a
+ * Skip's reason. A saved action may reach the server the next morning, or
+ * once its worker confirms a draft after signing in again; the server dates
+ * the work by this time (within its own bounds: the last 7 days, never
+ * before a scheduled duty's due date) instead of the day it arrived, so
+ * weaning moves, a doe's re-breed date and a repeating duty's next date are
+ * not shifted by the delay. The body is built once, saved with the action,
+ * and every retry sends those same bytes under the action's one key. A clock
+ * outside the years 1-9999 (which `toISOString` writes as ±YYYYYY, a form
+ * the server refuses) sends no time: the server then dates the action when
+ * it arrives, as it does any time outside its bounds. */
+export function workerActionBody(kind: "complete" | "skip", performedAt: Date, reason = ""): string {
+  const year = performedAt.getUTCFullYear();
+  const time = Number.isFinite(performedAt.getTime()) && year >= 1 && year <= 9999
+    ? { performed_at: performedAt.toISOString() } : {};
+  return JSON.stringify(kind === "skip" ? { reason, ...time } : time);
+}
+
+export type PersistWorkerOperationOptions = {
+  /** The Idempotency-Key of this logical action and all its retries. */
+  key?: string;
+  /** duties-11: the duty's label for the receipts (never sent). */
+  display?: WorkerOperationDisplayInput;
+};
+
+type SaveOptions = {
+  key: string;
+  state: "pending" | "review";
+  reason?: string;
+  display?: WorkerOperationDisplayInput;
+  origin: WorkerOperationOrigin;
+};
+
+/** Save a Done or Skip tapped on the duty board by its signed-in worker,
+ * before the first request (duties-11: with the duty's label). */
 export async function persistWorkerOperation(
-  path: string, body: string | undefined, scopes: QueueScopes, key = randomIdempotencyKey(),
-  initialState: "pending" | "review" = "pending",
-  initialReason?: string,
+  path: string, body: string | undefined, scopes: QueueScopes,
+  options: PersistWorkerOperationOptions = {},
+): Promise<WorkerOperation> {
+  return saveWorkerOperation(path, body, scopes, {
+    key: options.key ?? randomIdempotencyKey(),
+    state: "pending",
+    display: options.display,
+    origin: "board",
+  });
+}
+
+async function saveWorkerOperation(
+  path: string, body: string | undefined, scopes: QueueScopes, options: SaveOptions,
 ): Promise<WorkerOperation> {
   if (!isOfflineQueueableMutation(path, "POST") || !scopes.actorScope || !scopes.farmScope) throw new OutboxStorageError();
   await migrateLegacy();
+  // Built from explicit fields (duties-11): whatever else the caller's scopes
+  // object carries (the offline page passed its whole saved shift) is not
+  // stored with the action.
+  const display = receiptDisplay(options.display);
   const operation: WorkerOperation = {
-    ...scopes, id: randomIdempotencyKey(), path, method: "POST", body: body ?? null,
-    idempotencyKey: key, queuedAt: Date.now(), state: initialState, reason: initialReason,
+    actorScope: scopes.actorScope, farmScope: scopes.farmScope,
+    id: randomIdempotencyKey(), path, method: "POST", body: body ?? null,
+    idempotencyKey: options.key, queuedAt: Date.now(), state: options.state, reason: options.reason,
+    origin: options.origin,
+    ...(display !== undefined ? { display } : {}),
   };
   const accepted = await transaction<WorkerOperation | null>((tx, finish) => {
     const store = tx.objectStore("operations");
     const request = store.getAll();
     request.onsuccess = () => {
       const records = request.result as WorkerOperation[];
+      // One unsent action per duty and action (duties-02): matched by the
+      // path alone, never the body, which carries the moment of each tap. A
+      // second tap, even the next day, gets the saved action back with its
+      // own body and key, which is what must be sent; one kept for review
+      // refuses the new tap.
       const existing = records.find((item) => item.state !== "sent" && item.actorScope === scopes.actorScope &&
-        item.farmScope === scopes.farmScope && item.path === path && item.body === operation.body);
+        item.farmScope === scopes.farmScope && item.path === path);
       if (existing) { finish(existing.state === "review" ? null : existing); return; }
       const active = records.filter((item) => item.state !== "sent" &&
         item.actorScope === scopes.actorScope && item.farmScope === scopes.farmScope);
@@ -287,18 +415,19 @@ export async function persistWorkerOperation(
 
 /** Save an action entered without a live server session as an untrusted
  * draft. It is never eligible for automatic replay until the original worker
- * signs in to the same farm and explicitly confirms it. */
-export function persistOfflineWorkerDraft(
+ * signs in to the same farm and explicitly confirms it. duties-11: it keeps
+ * the duty's label from the saved shift, so that worker sees what it is. */
+export async function persistOfflineWorkerDraft(
   path: string, body: string | undefined, scopes: QueueScopes,
+  options: { display?: WorkerOperationDisplayInput } = {},
 ): Promise<WorkerOperation> {
-  return persistWorkerOperation(
-    path,
-    body,
-    scopes,
-    randomIdempotencyKey(),
-    "review",
-    "offline-untrusted",
-  );
+  return saveWorkerOperation(path, body, scopes, {
+    key: randomIdempotencyKey(),
+    state: "review",
+    reason: "offline-untrusted",
+    display: options.display,
+    origin: "offline-draft",
+  });
 }
 
 /** Promote only an offline-origin draft for the currently authenticated
@@ -399,17 +528,20 @@ export async function resolveWorkerReviewReceipt(
   return resolved;
 }
 
-/** Retry, from the duty card itself, the review receipt that holds this exact
- * action (same live actor/farm, path and body) when `eligible` accepts it,
- * and return it back in "pending" with its original request and idempotency
- * key, or null when there is no such receipt. This is resolveWorkerReviewReceipt's
- * "retry" (the worker's tap is the explicit decision), for a refusal the
- * caller told the worker to answer by tapping the same action again
- * (duties-fu-03: the weighing round refused until its weights are entered).
- * Offline drafts are never matched: they need the original worker's
- * confirmation. Every other receipt keeps refusing a fresh action. */
+/** Retry, from the duty card itself, the review receipt that holds this
+ * action (same live actor/farm and path: the same duty, Done or Skip) when
+ * `eligible` accepts it, and return it back in "pending" with its original
+ * request and idempotency key, or null when there is no such receipt. This
+ * is resolveWorkerReviewReceipt's "retry" (the worker's tap is the explicit
+ * decision), for a refusal the caller told the worker to answer by tapping
+ * the same action again (duties-fu-03: the weighing round refused until its
+ * weights are entered). The receipt's saved body is what is retried, not
+ * the new tap's (duties-02: each tap's body carries its own moment, and the
+ * key was first sent with the saved one). Offline drafts are never matched:
+ * they need the original worker's confirmation. Every other receipt keeps
+ * refusing a fresh action. */
 export async function retryWorkerReviewReceiptFor(
-  scope: RequestScope, path: string, body: string | undefined,
+  scope: RequestScope, path: string,
   eligible: (receipt: WorkerOperation) => boolean,
 ): Promise<WorkerOperation | null> {
   assertCleanupScope(scope);
@@ -421,12 +553,9 @@ export async function retryWorkerReviewReceiptFor(
       try { assertCleanupScope(scope); }
       catch { tx.abort(); return; }
       const receipt = (request.result as WorkerOperation[]).find((item) => item.state === "review" &&
-        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope &&
-        item.path === path && item.body === (body ?? null));
-      if (receipt === undefined || receipt.reason === "offline-untrusted" ||
-        !isOfflineQueueableMutation(receipt.path, receipt.method) || !eligible(receipt)) {
-        finish(null); return;
-      }
+        item.actorScope === scope.actorScope && item.farmScope === scope.farmScope && item.path === path &&
+        item.reason !== "offline-untrusted" && isOfflineQueueableMutation(item.path, item.method) && eligible(item));
+      if (receipt === undefined) { finish(null); return; }
       const pending: WorkerOperation = {
         ...receipt,
         state: "pending",
@@ -523,6 +652,30 @@ async function lease(scopes: QueueScopes, owner: string, release = false): Promi
   });
 }
 
+/** Renew this drain's lease and read one saved duty again, in one
+ * transaction, just before it is sent (tab-fu-07's rider on duties-09). The
+ * drain sends from the list it read when it started; by the time it reaches
+ * a duty, the board may have settled it (a refusal kept for review), the
+ * worker may have dismissed it, or another tab may have delivered it. Only a
+ * duty that is still pending is sent: a receipt kept for review is never
+ * resent automatically. Null: another drain holds the lease. */
+async function leaseAndReread(
+  scopes: QueueScopes, owner: string, id: string,
+): Promise<{ operation: WorkerOperation | undefined } | null> {
+  return transaction<{ operation: WorkerOperation | undefined } | null>((tx, finish) => {
+    const meta = tx.objectStore("meta");
+    const key = `drain:${scopes.actorScope}:${scopes.farmScope}`;
+    const request = meta.get(key);
+    request.onsuccess = () => {
+      const existing = request.result as { owner: string; expires: number } | undefined;
+      if (existing && existing.owner !== owner && existing.expires > Date.now()) { finish(null); return; }
+      meta.put({ key, owner, expires: Date.now() + LEASE_MS });
+      const current = tx.objectStore("operations").get(id);
+      current.onsuccess = () => finish({ operation: current.result as WorkerOperation | undefined });
+    };
+  });
+}
+
 export type OutboxDrain = { replayed: number; rejected: number; remaining: number };
 const sameScope = (a: QueueScopes | null, b: QueueScopes) => a?.actorScope === b.actorScope && a.farmScope === b.farmScope;
 let nextAttempt = 0;
@@ -569,9 +722,15 @@ export async function drainWorkerOutbox(
     return { replayed, rejected, remaining: initial.filter((item) => item.state !== "sent").length };
   }
   try {
-    for (const operation of initial) {
-      if (operation.state !== "pending") continue;
-      if (!sameScope(getScope(), scopes) || !(await lease(scopes, owner))) break;
+    for (const listed of initial) {
+      if (listed.state !== "pending") continue;
+      if (!sameScope(getScope(), scopes)) break;
+      const reread = await leaseAndReread(scopes, owner, listed.id);
+      if (reread === null) break;
+      // Send only what is still pending now (tab-fu-07): a duty the board
+      // settled as needing review, dismissed or delivered meanwhile is left.
+      const operation = reread.operation;
+      if (operation === undefined || operation.state !== "pending" || !sameScope(operation, scopes)) continue;
       const lastAuthorizedAt = operation.lastRetriedAt ?? operation.confirmedAt ?? operation.queuedAt;
       if (!isOfflineQueueableMutation(operation.path, operation.method) || Date.now() - lastAuthorizedAt >= REVIEW_AFTER_MS) {
         await settleWorkerOperation(operation.id, "review", "stale-or-unsupported"); rejected++; continue;
@@ -610,34 +769,58 @@ export async function drainWorkerOutbox(
   return { replayed, rejected, remaining: records.filter((item) => item.state !== "sent").length };
 }
 
+/** What started a run of the shell's outbox worker (duties-09): the shell's
+ * mount, the signal returning, the tablet coming back to the front, a saved
+ * duty changing on this tablet, or the 30-second poll. */
+export type OutboxTrigger = "mount" | "online" | "focus" | "change" | "poll";
+
+/** One finished run: what started it, and its drain's summary, or null when
+ * it did not drain (no signal, or replay held back until the password is
+ * changed). */
+export type OutboxRun = { trigger: OutboxTrigger; drain: OutboxDrain | null };
+
+/** duties-09: the duty board reloads after the outbox, never before it. A
+ * run whose drain sent a saved duty, or had one refused, changed what the
+ * server holds; the run the returning signal started replaces the board's
+ * own reload on reconnect, which used to land before the queued duties were
+ * sent and showed them as still to do. An idle poll changes nothing. */
+export function shouldRefreshBoardAfter(run: OutboxRun): boolean {
+  if (run.trigger === "online") return true;
+  return run.drain !== null && run.drain.replayed + run.drain.rejected > 0;
+}
+
 export function startWorkerOutbox(
   getScope: () => QueueScopes | null,
-  onChange: (records: WorkerOperation[]) => void,
-  onError: () => void,
+  onChange: (records: WorkerOperation[], run: OutboxRun) => void,
+  onError: (trigger: OutboxTrigger) => void,
   canReplay: () => boolean = () => true,
 ): () => void {
   let active = true;
-  const run = async () => {
+  const run = async (trigger: OutboxTrigger) => {
     const scope = getScope();
     if (scope === null) return;
     try {
-      if (navigator.onLine && canReplay()) await drainWorkerOutbox(scope, getScope);
+      const drain = navigator.onLine && canReplay() ? await drainWorkerOutbox(scope, getScope) : null;
       const records = await readWorkerOutbox(scope);
-      if (active && sameScope(getScope(), scope)) onChange(records);
-    } catch { if (active && sameScope(getScope(), scope)) onError(); }
+      if (active && sameScope(getScope(), scope)) onChange(records, { trigger, drain });
+    } catch { if (active && sameScope(getScope(), scope)) onError(trigger); }
   };
-  const handle = () => { if (active) void run(); };
-  window.addEventListener("online", handle);
-  window.addEventListener("focus", handle);
-  window.addEventListener(CHANGE_EVENT, handle);
+  const handlers = {
+    online: () => { if (active) void run("online"); },
+    focus: () => { if (active) void run("focus"); },
+    change: () => { if (active) void run("change"); },
+  };
+  window.addEventListener("online", handlers.online);
+  window.addEventListener("focus", handlers.focus);
+  window.addEventListener(CHANGE_EVENT, handlers.change);
   // Poll reads committed IDB state from other tabs; local events refresh
   // promptly without storing any identity in a broadcast channel.
-  const timer = window.setInterval(handle, 30_000);
-  handle();
+  const timer = window.setInterval(() => { if (active) void run("poll"); }, 30_000);
+  void run("mount");
   return () => {
     active = false; window.clearInterval(timer);
-    window.removeEventListener("online", handle);
-    window.removeEventListener("focus", handle);
-    window.removeEventListener(CHANGE_EVENT, handle);
+    window.removeEventListener("online", handlers.online);
+    window.removeEventListener("focus", handlers.focus);
+    window.removeEventListener(CHANGE_EVENT, handlers.change);
   };
 }

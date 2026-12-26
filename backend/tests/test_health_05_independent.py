@@ -21,13 +21,15 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.db import get_sessionmaker
-from app.models import Animal, HealthEvent, HealthRoundCoverage, Task
+from app.models import Animal, HealthEvent, HealthRoundCoverage, Task, VaccineTemplate
 from app.utils import today
 
 from .conftest import owner_with_farm
 from .test_cadence import age_farm_creation, freeze_business_date, herd_rounds, run_ensure
 from .test_health_extended import get_batch, make_batch
 from .test_rbac import role_id, worker_headers
+
+ET_NAME = "Enterotoxaemia (ET)"
 
 PREVIEW = "/api/health/events/preview"
 EVENTS = "/api/health/events"
@@ -399,11 +401,37 @@ async def test_young_stock_round_for_a_large_kid_crop_is_recorded_in_sets(
         bucket="MALE_KIDS",
         sex="M",
         source="BORN",
-        born=date(2025, 8, 26),
+        born=date(2025, 7, 26),
     )
+    # herd-round-deferrals-and-spacing re-baseline: the crop's ET course is on
+    # record, so no kids' ET round asks their ET while the 4-month round asks
+    # their FMD (the one deferral rule holds FMD 7 days after an ET ask).
+    async with get_sessionmaker()() as db:
+        et = (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == ET_NAME))
+        ).scalar_one()
+        db.add_all(
+            HealthEvent(
+                farm_id=farm_id,
+                animal_id=kid,
+                date=on,
+                type="VACCINE",
+                disease_target=ET_NAME,
+                schedule_template_name=et.name,
+                schedule_template_id=et.id,
+            )
+            for kid in kids
+            for on in (date(2025, 9, 24), date(2025, 10, 22))
+        )
+        await db.commit()
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
-    (first_dose,) = await herd_rounds(farm_id, "young_stock_first_dose_round")
+    # health-07: the 4-month round.
+    (first_dose,) = [
+        task
+        for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
+        if task.title_args["components"] == ["FMD", "PPR", "Goat Pox"]
+    ]
     components = list(first_dose.title_args["components"])
     assert components == ["FMD", "PPR", "Goat Pox"]
 

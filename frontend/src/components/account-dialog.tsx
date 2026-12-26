@@ -33,6 +33,7 @@ import { farmToday } from "@/lib/format";
 import { type TFn, useT } from "@/lib/i18n";
 import { isSecondFactorRequiredRefusal, mapServerError } from "@/lib/server-error-phrases";
 import { STEP_UP_CODE_PATTERN, stepUpCode } from "@/lib/step-up-code";
+import { logoutDestination } from "@/lib/tablet-farm";
 
 function buildPasswordSchema(t: TFn, needsCode: boolean) {
   // security-04: with two-factor on, the change also needs the authenticator
@@ -544,7 +545,8 @@ export function AccountDialog({ name, email, passwordOnly = false }: {
               aria-label={t("common.logout")}
               onClick={() => {
                 close();
-                void signOut();
+                // duties-06: a pinned shed tablet signs out to its PIN pad.
+                void signOut({ redirectTo: logoutDestination() });
               }}
             >
               <LogOut aria-hidden="true" />

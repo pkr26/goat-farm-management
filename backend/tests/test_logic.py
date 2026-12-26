@@ -241,9 +241,13 @@ async def complete_quarantine_prerequisites(
         if task["category"] == "BUCKET_MOVE":
             continue
         if task["category"] in {"VACCINE", "DEWORMING"}:
+            # herd-round-deferrals-and-spacing: the duty's own (linked) review
+            # leaves out the goats the one deferral rule defers (every duty is
+            # worked today here, so the day-40 FMD waits 7 days for the day-20
+            # ET + Tetanus and closes on an empty set).
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id},
+                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task["id"]},
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text

@@ -155,6 +155,10 @@ async def test_a_suspected_disease_says_movement_restricted_and_a_clearance_unbl
             "suspected_scheduled_disease": True,
             "authority_notified_at": iso(today()),
             "isolation_started_at": iso(today()),
+            # medicine-register (CAL-BAKRID): a treatment naming no medicine
+            # holds 28 days unless it says none was given; this report gave
+            # none, so only the movement hold blocks the sale.
+            "no_medicine_given": True,
         },
         headers=owner,
     )

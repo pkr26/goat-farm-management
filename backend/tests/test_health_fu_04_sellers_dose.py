@@ -189,6 +189,9 @@ async def test_a_sellers_withdrawal_past_the_purchase_holds_the_sale(
             today() - timedelta(days=30),
             given_before_purchase=True,
             withdrawal_until=iso(last_day),
+            # medicine-register: the card's date, shorter than the farm's
+            # rule, entered on the vet's confirmation.
+            withdrawal_authority="Seller's card, vet confirmed",
             notes="Seller's card",
         ),
     )
@@ -238,6 +241,7 @@ async def test_a_sellers_withdrawal_over_before_the_purchase_never_holds_a_sale(
             today() - timedelta(days=40),
             given_before_purchase=True,
             withdrawal_until=iso(purchased - timedelta(days=1)),
+            withdrawal_authority="Seller's card, vet confirmed",
         ),
     )
     assert recorded.status_code == 201, recorded.text

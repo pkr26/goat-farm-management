@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { ScheduleRowOutProgrammeTier } from './scheduleRowOutProgrammeTier';
 import type { ScheduleRowOutStatus } from './scheduleRowOutStatus';
 
 export interface ScheduleRowOut {
@@ -15,4 +16,6 @@ export interface ScheduleRowOut {
   last_done: string | null;
   next_due: string | null;
   status: ScheduleRowOutStatus;
+  programme_tier?: ScheduleRowOutProgrammeTier;
+  below_min_age_dose?: boolean;
 }

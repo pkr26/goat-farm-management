@@ -138,6 +138,23 @@ export const TASK_ASSIGNEES = {
   category_roles: { FEED: 12, CLEANING: 13 },
 };
 
+/** The backend's 422 for a keyless request to a route that depends on
+ *  RequiredIdempotencyKey (app/services/idempotency.required_idempotency_key),
+ *  byte for byte. */
+export const IDEMPOTENCY_KEY_REQUIRED_DETAIL =
+  "Idempotency-Key header is required for this mutation — resend the same key to retry safely";
+
+/** A handler's answer to a request the server would refuse before any work
+ *  because it carries no Idempotency-Key, or null when it carries one. Every
+ *  test handler of a route whose spec marks the key required uses it, so a
+ *  client that stops sending the key fails its tests as it fails in the app
+ *  (herd-round-deferrals-and-spacing verification round 5: the mark void). */
+export function refuseKeyless(request: Request): Response | null {
+  return request.headers.get("Idempotency-Key")
+    ? null
+    : HttpResponse.json({ detail: IDEMPOTENCY_KEY_REQUIRED_DETAIL }, { status: 422 });
+}
+
 export const server = setupServer(
   http.post("/api/auth/refresh", () =>
     HttpResponse.json({ access_token: TEST_ACCESS_TOKEN, user: TEST_USER }),
@@ -156,6 +173,96 @@ export const server = setupServer(
   // recent ET dose unless a test says otherwise.
   http.get("/api/health/events/et-repeat-check", () =>
     HttpResponse.json({ gives_et: false, recent_et_doses: [] }),
+  ),
+  // herd-round-deferrals-and-spacing: the one deferral rule leaves nobody out
+  // of a one-animal vaccine record, a 'Not fit today' mark stores nothing
+  // anyone reads back, and a mark's void finds none, unless a test says
+  // otherwise.
+  http.post("/api/health/events/vaccine-deferral-check", () =>
+    HttpResponse.json({ applies: true, deferrals: [] }),
+  ),
+  http.post("/api/health/fitness-marks", () =>
+    HttpResponse.json({
+      marks: [],
+      deferred: [],
+      round: null,
+      vet_review_task_ids: [],
+      killed_vaccines_wait: false,
+    }),
+  ),
+  // The void requires an Idempotency-Key, as the server does (422 first).
+  http.post("/api/health/fitness-marks/:markId/void", ({ request }) =>
+    refuseKeyless(request) ?? HttpResponse.json({ detail: "Fitness mark not found" }, { status: 404 }),
+  ),
+  // herd-round-deferrals-and-spacing repair 1: no open marks for any goat
+  // (each with can_void when a test returns some), unless a test says
+  // otherwise.
+  http.get("/api/health/fitness-marks", () => HttpResponse.json({ marks: [] })),
+  // medicine-register: no products registered, a medicine check that applies
+  // to nothing (never gates a save once it has answered: a backdated record
+  // waits for it to settle, medicine-register repair I24), and a sale with no
+  // hold or FMD caution,
+  // unless a test says otherwise.
+  http.get("/api/health/medicines", () =>
+    HttpResponse.json({
+      products: [],
+      substances: [],
+      rules: {
+        default_withdrawal_days: 28,
+        off_label_factor: 1.5,
+        unregistered_min_withdrawal_days: 28,
+        anti_coccidial_unknown_hold_days: 116,
+        prohibited_given_hold_days: 730,
+        fmd_blemish_caution_days: 60,
+        salicylanilide_repeat_min_days: 21,
+        closantel_max_doses_per_year: 3,
+        no_albendazole_females_from_months: 6,
+        no_levamisole_from_gestation_day: 100,
+        toltrazuril_manure_separate_days: 42,
+        toltrazuril_manure_same_plot_years: 3,
+        drench_weight_band_kg: 5,
+        test_dip_min_goats: 5,
+        test_dip_max_goats: 10,
+        young_kid_own_weight_max_age_months: 2,
+        max_course_days: 30,
+        max_products_per_record: 4,
+      },
+      pairs: [],
+      scours_pair_alternatives: ["levamisole", "ivermectin"],
+      // medicine-fu-01: the farm's tick drug, no failure recorded.
+      tick_drug: { drug: "PYRETHROID", failures: [] },
+    }),
+  ),
+  http.post("/api/health/events/medicine-check", () =>
+    HttpResponse.json({
+      applies: false,
+      dose_day_matters: false,
+      alternatives: [],
+      cautions: [],
+      doses: [],
+      notes: [],
+      pairs: [],
+      rows: [],
+      // medicine-fu-01: no paperwork, no tick question, no tick drug line.
+      prescription: null,
+      tick_check: null,
+      tick_drug: null,
+    }),
+  ),
+  // medicine-fu-01: the farm has no tick checks, unless a test says otherwise;
+  // a check, a recount and its void answer 404 until a test seeds one.
+  http.get("/api/health/tick-checks", () => HttpResponse.json({ checks: [], total: 0, limit: 50, offset: 0 })),
+  http.get("/api/health/tick-checks/:checkId", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
+  ),
+  http.post("/api/health/tick-checks/:checkId/recheck", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
+  ),
+  http.post("/api/health/tick-checks/:checkId/recheck/void", () =>
+    HttpResponse.json({ detail: "Tick check not found" }, { status: 404 }),
+  ),
+  http.get("/api/animals/:animalId/sale-check", () =>
+    HttpResponse.json({ withdrawal_until: null, fmd_dose_date: null, fmd_caution_until: null }),
   ),
   // A freshly linked herd duty has no round snapshot until explicit start.
   // Tests exercising coverage override this with their declared cohort.

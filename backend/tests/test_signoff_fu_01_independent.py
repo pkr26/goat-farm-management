@@ -17,8 +17,10 @@ neighbouring cases the doc test reaches only by date arithmetic.
 - Q18 (1)/(2): every single-programme protocol duty leaves out an animal
   dosed since arrival and the ET + Tetanus duty keeps and marks her; a pen
   drench leaves the whole batch out of the day-4 combination drench; a drench
-  dated after the record's date and an albendazole TREATMENT do not count.
-- Q18 (3): end to end, a herd-round FMD or Goat Pox dose on quarantine day 5
+  dated after the record's date and a fenbendazole TREATMENT do not count
+  (medicine-register: the drenches are fenbendazole, since albendazole is
+  cautioned for a doe from 6 months, CAL-DEWORMING).
+- Q18 (3): end to end, a herd-round FMD dose on quarantine day 5
   is boosted on release day (40 days after it) when the month's booster round
   is not yet on the board, and on the next month's 1st (61 days) when it is.
 - Q6 riders: the next-due confirmation threshold per seeded programme on the
@@ -41,7 +43,11 @@ from app.models import HealthEvent, HealthRoundCoverage, Task, VaccineTemplate
 from app.seed import VACCINE_TEMPLATES
 from app.services.cadence import _PPR_TITLE_KEY
 from app.services.health import _booster_interval
-from app.services.health_rounds import PRECREDIT_REPEAT_FRACTION
+from app.services.health_rounds import (
+    PRECREDIT_REACH_TOLERANCE_DAYS,
+    earliest_reaching_dose_day,
+    reach_threshold,
+)
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
     MONTH_NAMES,
@@ -82,6 +88,10 @@ from .type_helpers import Headers, json_int
 PREVIEW = "/api/health/events/preview"
 EVENTS = "/api/health/events"
 ET = "Enterotoxaemia (ET)"
+
+# The half-interval credit Q17's options weighed (PRECREDIT_REPEAT_FRACTION
+# before hfu-08; health-08-worm-checks deleted it).
+HALF_INTERVAL_BEFORE_HFU_08 = 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -229,25 +239,30 @@ def test_q17_and_q18_cite_the_decisions_that_hold_their_neighbouring_questions()
     assert "Goat Pox need a booster" in titles["Q3"]
     q17 = decision_fields("Q17")
     assert "Q1's credit window" in q17["Current behaviour"]
-    assert "the first dose at 3 months (Q6)" in q17["Current behaviour"]
+    assert "the first dose at 4 months (Q6)" in q17["Current behaviour"]
     q18 = decision_fields("Q18")
-    assert "whether live Goat Pox needs a second dose at all is Q3" in q18["Current behaviour"]
+    # health-07 decided Q3: live Goat Pox has no booster.
+    assert "Goat Pox has no booster since health-07 (Q3)" in q18["Current behaviour"]
     for decision in ("Q17", "Q18"):
         _name, _first, who, answer = summary_cells(signoff_text(), decision)
         assert who.startswith("Vet"), who
-        assert answer == "Open"
+        # signoff-answers: both were decided by research on 18 December 2026.
+        assert answer.startswith("Decided 2026-12-18: "), answer
 
 
 def test_q17_quotes_the_seeded_ppr_template_and_the_domain_models_default() -> None:
-    """Q17 quotes the PPR template's own timing note, and the domain model
-    still calls the annual round an app default to confirm before
-    deployment (the sentence that made this a decision). The Q6 rider's
-    link to the domain model's Young-stock course resolves."""
+    """Q17 quotes the PPR template's own timing note. The domain model called
+    the annual round an app default to confirm before deployment (the
+    sentence that made this a decision); since health-07 it gives the
+    template's 3 years and the yearly herd round. The Q6 rider's link to the
+    domain model's Young-stock course resolves."""
     (note,) = [note for name, _age, _weeks, _repeat, note in VACCINE_TEMPLATES if name == "PPR"]
     current = decision_fields("Q17")["Current behaviour"]
     assert f'noted "{note}"' in current, current
     domain = (DOCS / "domain.md").read_text(encoding="utf-8")
-    assert "PPR (annual app default; confirm the local" in squash(domain)
+    assert "PPR (every 3 years on the template; the PPR herd round still comes yearly" in squash(
+        domain
+    )
     assert "## Young-stock course" in domain.splitlines()
     assert github_slug("Young-stock course") == "young-stock-course"
 
@@ -262,10 +277,11 @@ async def test_q17_the_schedule_page_follows_the_ppr_template_and_the_round_does
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A camp PPR dose on the round's day: the schedule page shows the next
-    dose 12 months on, and 6 months on once the template says 6 (the page
-    follows the template), but the sweep still issues no PPR round at 6
-    months nor the day before the anniversary, and one on it: the round's
-    12 months are written in _ensure_ppr_round."""
+    dose 36 months on (the template's repeat since health-07), and 6 months
+    on once the template says 6 (the page follows the template), but the
+    sweep still issues no PPR round at 6 months nor the day before the
+    anniversary, and one on it: the round's 12 months are written in
+    _ensure_ppr_round."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, Q17_FIRST - timedelta(days=30))
@@ -285,7 +301,7 @@ async def test_q17_the_schedule_page_follows_the_ppr_template_and_the_round_does
         assert row["last_done"] == Q17_FIRST.isoformat()
         return date.fromisoformat(row["next_due"])
 
-    assert await ppr_next_due() == add_months(Q17_FIRST, 12)
+    assert await ppr_next_due() == add_months(Q17_FIRST, 36)
     await set_template_repeat("PPR", 6)
     assert await ppr_next_due() == add_months(Q17_FIRST, 6)
     for day in (add_months(Q17_FIRST, 6), add_months(Q17_FIRST, 12) - timedelta(days=1)):
@@ -304,37 +320,45 @@ Q17_ANNIVERSARY = date(2026, 9, 1)
 async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q17: each round credits a PPR dose within Q1's window (6 months as
-    seeded): the quarantine protocol's day-10 dose, or a camp dose recorded
-    on the animal. On the anniversary sweep a batch bought on the window's
-    first day (its day-10 dose 9 days inside it) and a camp dose the day
-    after the window opens are credited; a camp dose on the day the window
-    opens, and an animal with no dose, are asked."""
+    """Q17: each round credits a PPR dose within Q1's window: the
+    quarantine protocol's day-10 dose, or a camp dose recorded on the
+    animal. hfu-08 re-baseline (register Q1): the window is the reach rule,
+    a dose whose 36-month repeat date reaches the next 15 December round
+    (WHOLE_HERD_SERIES) less 28 days, so for the anniversary round of
+    1 Sep 2026 doses from 17 Nov 2023; before, half the template's 36-month
+    repeat, 18 months back, from 1 Mar 2025. On the anniversary sweep a
+    batch bought on the window's first day (its day-10 dose 9 days inside
+    it) and a camp dose on the day the window opens are credited; a camp
+    dose the day before it opens, and an animal with no dose, are asked.
+    The window opens before the farm's last round, so the doses and the
+    batch come before it."""
     (repeat,) = [repeat for name, _a, _w, repeat, _n in VACCINE_TEMPLATES if name == "PPR"]
-    assert repeat is not None
-    window_months = float(repeat) * PRECREDIT_REPEAT_FRACTION
-    assert window_months == 6
-    window_start = add_months(Q17_ANNIVERSARY, -window_months)
-    assert add_months(Q17_LAST_ROUND, int(repeat)) == Q17_ANNIVERSARY
+    assert repeat == 36
+    threshold = reach_threshold("PPR", Q17_ANNIVERSARY, float(repeat))
+    assert threshold == date(2026, 12, 15) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    window_start = earliest_reaching_dose_day(threshold, float(repeat))
+    assert window_start == date(2023, 11, 17)
+    # The round's own 12 months (_ensure_ppr_round), not the template's.
+    assert add_months(Q17_LAST_ROUND, 12) == Q17_ANNIVERSARY
+    assert window_start < Q17_LAST_ROUND
 
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
-    await age_farm_creation(farm_id, Q17_LAST_ROUND - timedelta(days=31))
+    await age_farm_creation(farm_id, window_start - timedelta(days=31))
     edge, inside, undosed = [
         json_int((await make_animal(client, headers, f"Q17-{name}"))["id"])
         for name in ("EDGE", "INSIDE", "NONE")
     ]
-    await age_animal_introduction(farm_id, Q17_LAST_ROUND - timedelta(days=31))
-    await sweep(monkeypatch, farm_id, Q17_LAST_ROUND)
-    assert await ppr_round_dues(farm_id) == [Q17_LAST_ROUND]
-
-    await seed_dose(farm_id, edge, "PPR", window_start)
-    inside_event = await seed_dose(farm_id, inside, "PPR", window_start + timedelta(days=1))
+    await age_animal_introduction(farm_id, window_start - timedelta(days=31))
+    await seed_dose(farm_id, edge, "PPR", window_start - timedelta(days=1))
+    inside_event = await seed_dose(farm_id, inside, "PPR", window_start)
     batch_id = await purchase_batch(client, headers, window_start, count=2)
     arrivals = await batch_animal_ids(batch_id)
     release_id = await work_protocol(client, headers, farm_id, batch_id)
     await release(client, headers, monkeypatch, release_id, window_start + timedelta(days=44))
 
+    await sweep(monkeypatch, farm_id, Q17_LAST_ROUND)
+    assert await ppr_round_dues(farm_id) == [Q17_LAST_ROUND]
     await sweep(monkeypatch, farm_id, Q17_ANNIVERSARY - timedelta(days=1))
     assert await ppr_round_dues(farm_id) == [Q17_LAST_ROUND]
     await sweep(monkeypatch, farm_id, Q17_ANNIVERSARY)
@@ -372,8 +396,10 @@ def test_q17_the_three_year_arithmetic_the_options_state() -> None:
     assert retention == 1200
     fields = decision_fields("Q17")
     assert f"Herd rounds are kept for {retention} days" in fields["Options"]
-    assert int(36 * PRECREDIT_REPEAT_FRACTION) == 18
-    assert int(36 * (1 + PRECREDIT_REPEAT_FRACTION)) == 54
+    # health-08-worm-checks deleted PRECREDIT_REPEAT_FRACTION (register Q1):
+    # the option's arithmetic is the half-interval rule's before hfu-08.
+    assert int(36 * HALF_INTERVAL_BEFORE_HFU_08) == 18
+    assert int(36 * (1 + HALF_INTERVAL_BEFORE_HFU_08)) == 54
     day = date(2026, 1, 1)
     longest = 0
     while day < date(2030, 1, 1):
@@ -391,7 +417,10 @@ async def quarantine_batch(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     arrived = today() - timedelta(days=days_ago)
-    batch_id = await purchase_batch(client, headers, arrived, count=count)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid and the one deferral rule leaves her out of the
+    # live vaccines (and, on a herd round, of PPR).
+    batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
     return headers, farm_id, batch_id, await batch_animal_ids(batch_id), arrived
 
 
@@ -420,7 +449,13 @@ async def test_q18_every_single_programme_vaccine_duty_leaves_out_and_et_tetanus
         "quarantine_fmd_vaccine": (animals[2], "FMD"),
     }
     for key, (left_out, programme) in expected.items():
-        review = await review_duty(client, headers, batch_id, duties[key])
+        # herd-round-deferrals-and-spacing re-baseline: each duty reviewed for
+        # its own day; reviewed for today, the day-40 FMD would leave out
+        # every animal while the day-20 ET + Tetanus duty is still pending (the
+        # one deferral rule holds FMD 7 days after an ET ask).
+        review = await review_duty(
+            client, headers, batch_id, duties[key], event_date=duties[key].due_date
+        )
         assert review["target_animal_ids"] == [a for a in animals if a != left_out], key
         assert dosed_rows(review) == [(left_out, programme, day_3.isoformat(), True)], key
     combined = await review_duty(client, headers, batch_id, duties["quarantine_et_tetanus_vaccine"])
@@ -432,7 +467,7 @@ async def test_q18_a_pen_drench_leaves_the_whole_batch_without_the_combination(
     client: httpx.AsyncClient,
 ) -> None:
     """Q18 (1): "Any dose counts ... one recorded for her alone or for her
-    pen". A single albendazole drench recorded for the QUARANTINE pen on day
+    pen". A single fenbendazole drench recorded for the QUARANTINE pen on day
     2 leaves every batch animal out of the day-4 combination drench: its
     review lists nobody, the duty closes with an empty set, and no batch
     animal ever gets a second drench recorded."""
@@ -450,7 +485,9 @@ async def test_q18_a_pen_drench_leaves_the_whole_batch_without_the_combination(
             "bucket": "QUARANTINE",
             "expected_animal_ids": animals,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for
+            # these does, so the single drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "date": day_2.isoformat(),
         },
         headers=headers,
@@ -496,18 +533,19 @@ async def test_q18_only_a_deworming_record_up_to_the_records_date_counts(
     """Q18: a dose counts "from the purchase day, that day included, to the
     day the duty is recorded", and "every deworming record" counts. A drench
     dated day 6 does not keep an animal out of the day-4 duty recorded on day
-    4 (it does once the record's date reaches it); albendazole recorded as a
+    4 (it does once the record's date reaches it); fenbendazole recorded as a
     TREATMENT for a sick arrival on day 2 is no deworming record and never
-    counts. The day-4 record then doses all three."""
+    counts. The day-4 record then doses all three (medicine-register: the
+    drugs are fenbendazole, as albendazole is cautioned for these does)."""
     headers, farm_id, batch_id, animals, arrived = await quarantine_batch(client, 3)
     later, treated, _plain = animals
     day_2, day_4, day_6 = (arrived + timedelta(days=offset) for offset in (1, 3, 5))
     drench = await record_one(
-        client, headers, later, event_type="DEWORMING", on=day_6, product="Albendazole"
+        client, headers, later, event_type="DEWORMING", on=day_6, product="Fenbendazole"
     )
     assert drench.status_code == 201, drench.text
     treatment = await record_one(
-        client, headers, treated, event_type="TREATMENT", on=day_2, product="Albendazole"
+        client, headers, treated, event_type="TREATMENT", on=day_2, product="Fenbendazole"
     )
     assert treatment.status_code == 201, treatment.text
     deworm = (await batch_duties(farm_id, batch_id))["quarantine_deworm"]
@@ -527,7 +565,7 @@ async def test_q18_only_a_deworming_record_up_to_the_records_date_counts(
             "purchase_batch_id": batch_id,
             "expected_animal_ids": animals,
             "type": "DEWORMING",
-            "product_name": "Albendazole + Closantel + Ivermectin",
+            "product_name": "Fenbendazole + Closantel + Ivermectin",
             "task_id": deworm.id,
             "date": day_4.isoformat(),
         },
@@ -541,11 +579,12 @@ async def test_q18_only_a_deworming_record_up_to_the_records_date_counts(
 # Q18 (3): the booster after a herd-round dose on quarantine day 5
 # ---------------------------------------------------------------------------
 # (programme, the herd round's title key, its day, the protocol duty that
-# leaves the animals out, that duty's day). Both rounds lie in the past, so
-# every protocol duty can be recorded on its own due day.
+# leaves the animals out, that duty's day). The round lies in the past, so
+# every protocol duty can be recorded on its own due day. Goat Pox has no
+# booster since health-07 (register Q3): a day-5 round dose is its whole
+# course (test_q18_a_goat_pox_round_dose_in_quarantine_needs_no_booster).
 Q18_ROUNDS = {
     "FMD": ("fmd_vaccination_round", date(2026, 9, 1), "quarantine_fmd_vaccine", 40),
-    "Goat Pox": ("goat_pox_round", date(2025, 11, 1), "quarantine_goat_pox_vaccine", 30),
 }
 Q18_DOSE_DAY = 5
 Q18_RELEASE_DAY = 45
@@ -575,7 +614,9 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
     round_key, round_day, duty_key, duty_day = Q18_ROUNDS[programme]
     arrival = round_day - timedelta(days=Q18_DOSE_DAY - 1)
     release_day = arrival + timedelta(days=Q18_RELEASE_DAY - 1)
-    booster_day = round_day + _booster_interval(3.5)
+    weeks = {name: w for name, _a, w, _r, _n in VACCINE_TEMPLATES}[programme]
+    assert weeks is not None
+    booster_day = round_day + _booster_interval(weeks)
     next_first = add_months(round_day.replace(day=1), 2)
     assert (release_day - round_day).days == Q18_RELEASE_DAY - Q18_DOSE_DAY == 40
     assert (next_first - round_day).days == 61
@@ -597,21 +638,29 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
         task for task in await herd_rounds(farm_id, round_key) if task.due_date == round_day
     ]
     assert await round_target_ids(herd_round.id) == [herd]
-    added = await client.post(
-        f"/api/health/rounds/{herd_round.id}/targets",
-        json={
-            "animal_ids": arrivals,
-            "reason": "Vet ordered the round's dose in quarantine",
-            "quarantine_acknowledged": True,
-        },
-        headers=headers,
-    )
-    assert added.status_code == 200, added.text
-    await dose_round(client, headers, herd_round.id, programme, round_day, bucket="QUARANTINE")
-    if booster_round_on_board:
-        # The herd animal's first-ever dose is this round's: it is due its
-        # booster on the same day as the arrivals.
-        await dose_round(client, headers, herd_round.id, programme, round_day)
+    # herd-round-deferrals-and-spacing re-baseline: the addition and the round
+    # doses are judged on the round's day, when the crew works them; judged on
+    # the real today, the batch's day-20 ET + Tetanus duty (then pending and
+    # overdue) would hold the arrivals' FMD for 7 days after it (the one
+    # deferral rule).
+    with monkeypatch.context() as on_round_day:
+        for target in ("app.api.health.today", "app.services.health_rounds.today"):
+            on_round_day.setattr(target, lambda *_args, _day=round_day, **_kwargs: _day)
+        added = await client.post(
+            f"/api/health/rounds/{herd_round.id}/targets",
+            json={
+                "animal_ids": arrivals,
+                "reason": "Vet ordered the round's dose in quarantine",
+                "quarantine_acknowledged": True,
+            },
+            headers=headers,
+        )
+        assert added.status_code == 200, added.text
+        await dose_round(client, headers, herd_round.id, programme, round_day, bucket="QUARANTINE")
+        if booster_round_on_board:
+            # The herd animal's first-ever dose is this round's: it is due its
+            # booster on the same day as the arrivals.
+            await dose_round(client, headers, herd_round.id, programme, round_day)
 
     duties = await batch_duties(farm_id, batch_id)
     duty = duties[duty_key]
@@ -678,15 +727,74 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
         assert (this_month.due_date - round_day).days == 40
 
 
+async def test_q18_a_goat_pox_round_dose_in_quarantine_needs_no_booster(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q18 (3) for Goat Pox since health-07 (register Q3: a live vaccine, no
+    booster). A batch bought 4 days before the November Goat Pox round is
+    added to it and dosed on its day 5; the day-30 duty leaves them out, and
+    after the release no booster round ever asks them for Goat Pox: the
+    round dose is their whole course, next due 36 months later."""
+    round_day = date(2025, 11, 1)
+    arrival = round_day - timedelta(days=Q18_DOSE_DAY - 1)
+    release_day = arrival + timedelta(days=Q18_RELEASE_DAY - 1)
+    headers = await owner_with_farm(client)
+    farm_id = int(headers["X-Farm-Id"])
+    await age_farm_creation(farm_id, round_day - timedelta(days=31))
+    herd = json_int((await make_animal(client, headers, "Q18-POX-HERD"))["id"])
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid and the one deferral rule leaves her out of the
+    # live vaccines (and, on a herd round, of PPR).
+    batch_id = await purchase_batch(client, headers, arrival, count=2, sex="M")
+    arrivals = await batch_animal_ids(batch_id)
+    await age_animal_introduction(farm_id, round_day - timedelta(days=31))
+
+    await sweep(monkeypatch, farm_id, round_day)
+    (herd_round,) = [
+        task for task in await herd_rounds(farm_id, "goat_pox_round") if task.due_date == round_day
+    ]
+    assert await round_target_ids(herd_round.id) == [herd]
+    added = await client.post(
+        f"/api/health/rounds/{herd_round.id}/targets",
+        json={
+            "animal_ids": arrivals,
+            "reason": "Vet ordered the round's dose in quarantine",
+            "quarantine_acknowledged": True,
+        },
+        headers=headers,
+    )
+    assert added.status_code == 200, added.text
+    await dose_round(client, headers, herd_round.id, "Goat Pox", round_day, bucket="QUARANTINE")
+    duties = await batch_duties(farm_id, batch_id)
+    review = await review_duty(client, headers, batch_id, duties["quarantine_goat_pox_vaccine"])
+    assert review["target_animal_ids"] == []
+
+    release_id = await work_protocol(client, headers, farm_id, batch_id)
+    await release(client, headers, monkeypatch, release_id, release_day)
+    for day in (release_day, add_months(round_day, 1), add_months(round_day, 2)):
+        await sweep(monkeypatch, farm_id, day)
+        assert await booster_round(farm_id, "Goat Pox", day) is None, day
+    for animal_id in arrivals:
+        read = await client.get(f"/api/health/schedule/{animal_id}", headers=headers)
+        assert read.status_code == 200, read.text
+        (row,) = [row for row in read.json()["rows"] if row["template_name"] == "Goat Pox"]
+        assert (row["status"], row["last_done"], row["next_due"]) == (
+            "DONE",
+            round_day.isoformat(),
+            add_months(round_day, 36).isoformat(),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Q6 riders
 # ---------------------------------------------------------------------------
-# (template, event type, the threshold Q6 states).
+# (template, event type, the threshold Q6 states): the 28-day booster less
+# the 7-day lead since health-07; Goat Pox has no booster, so the floor.
 Q6_THRESHOLDS = (
-    ("FMD", "VACCINE", 18),
-    (ET, "VACCINE", 18),
-    ("Goat Pox", "VACCINE", 18),
-    ("Haemorrhagic Septicaemia (HS)", "VACCINE", 18),
+    ("FMD", "VACCINE", 21),
+    (ET, "VACCINE", 21),
+    ("Goat Pox", "VACCINE", NEXT_DUE_SHORT_GAP_FLOOR_DAYS),
+    ("Haemorrhagic Septicaemia (HS)", "VACCINE", 21),
     ("PPR", "VACCINE", NEXT_DUE_SHORT_GAP_FLOOR_DAYS),
     ("CCPP", "VACCINE", NEXT_DUE_SHORT_GAP_FLOOR_DAYS),
     ("Deworming", "DEWORMING", NEXT_DUE_SHORT_GAP_FLOOR_DAYS),
@@ -700,9 +808,9 @@ async def test_q6_the_next_due_confirmation_threshold_on_the_record_route(
     client: httpx.AsyncClient, template: str, event_type: str, threshold: int
 ) -> None:
     """Q6 (hfu-16 rider): a next-due date "fewer days after the dose than
-    the programme's booster interval less COHORT_LEAD_DAYS (18 days for FMD,
-    ET, Goat Pox and HS as seeded)", or than the 14-day floor for PPR, CCPP
-    and deworming, is saved only with next_due_short_acknowledged (else
+    the programme's booster interval less COHORT_LEAD_DAYS (21 days for FMD,
+    ET and HS as seeded since health-07)", or than the 14-day floor for PPR,
+    Goat Pox, CCPP and deworming, is saved only with next_due_short_acknowledged (else
     409). One day short is refused, then saved when the vet set it; the
     threshold itself is saved without the box."""
     weeks = {name: w for name, _a, w, _r, _n in VACCINE_TEMPLATES}[template]

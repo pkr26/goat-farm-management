@@ -15,4 +15,6 @@ export interface TaskSkipIn {
      * @maxLength 255
      */
   reason: string;
+  /** When the duty was skipped, as the device recorded it (the worker tablet's tap or offline draft), with a timezone offset. Used only within the last 7 days and at most 5 minutes ahead of the server's clock (capped at its now), never before a scheduled duty's due date (farm day) nor before the duty was created or sent back; otherwise, and when absent, the action is dated when the request arrives. */
+  performed_at?: string | null;
 }

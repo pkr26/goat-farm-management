@@ -14,7 +14,8 @@ archive](archive/README.md).
 | [Development](development.md) | Local setup, isolated testing, generated code and CI checks |
 | [Architecture](architecture.md) | Repository structure and module responsibilities |
 | [Domain model](domain.md) | Production stages, business rules and husbandry defaults |
-| [Clinical sign-off](clinical-signoff.md) | Open vet, owner and nutritionist decisions on the clinical and ration defaults, with deadlines |
+| [Clinical sign-off](clinical-signoff.md) | The clinical and ration decisions: what the code does today, the answer decided on 18 December 2026 and the clusters that build it |
+| [Clinical decisions (December 2026)](clinical-decisions-2026-12.md) | The owner's research-backed clinical and husbandry decisions for this farm, with their sources, the farm health calendar, the quarantine, kid and pregnancy programmes, the owner's setup and recurring actions and the build plan |
 | [Telugu review packet](i18n/telugu-review-packet.md) | Every Telugu string a worker acts on, with its English source and the suspects flagged, for the native-speaker review (generated from the catalogs) |
 | [Authentication and tenancy](authentication.md) | Session lifecycle, permissions and idempotent requests |
 | [Field workflows](field-workflows.md) | Tablet setup, offline action handling, notifications and the [go-live checklist](field-workflows.md#going-live-with-health-records) for health records |

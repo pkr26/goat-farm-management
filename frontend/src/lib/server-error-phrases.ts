@@ -32,9 +32,12 @@
 import { enumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
+import type { MessageKey } from "@/lib/i18n/en";
 import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
+import { substanceLabel, substanceList } from "@/lib/medicines";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
 import { pinLengthMessage } from "@/lib/worker-pin";
+import { REASON_BULLET } from "@/lib/vaccine-deferrals";
 
 /** A refusal's parameters, as api-client's ApiError keeps them. */
 export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
@@ -99,6 +102,23 @@ function listParam(
   return Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
 }
 
+/** medicine-fu-01: a finite number parameter (a percentage or a count), or null. */
+function numberParam(params: ServerErrorParams | null | undefined, name: string): number | null {
+  const value = params?.[name];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** medicine-fu-01: each TICK_CHECK_GOATS problem's sentence. */
+const TICK_CHECK_GOATS_KEYS: Readonly<Record<string, MessageKey>> = {
+  NOT_ON_RECORD: "serverErrors.tickCheckGoats.NOT_ON_RECORD",
+  LATE_PREGNANT: "serverErrors.tickCheckGoats.LATE_PREGNANT",
+  RECENTLY_TREATED: "serverErrors.tickCheckGoats.RECENTLY_TREATED",
+  TOO_FEW: "serverErrors.tickCheckGoats.TOO_FEW",
+  NOT_MARKED: "serverErrors.tickCheckGoats.NOT_MARKED",
+  MISSING: "serverErrors.tickCheckGoats.MISSING",
+  DEPARTED: "serverErrors.tickCheckGoats.DEPARTED",
+};
+
 /** The catalog sentence for a refusal's reason (frontend-02), or null when
  *  the reason is unknown or its parameters cannot fill the sentence: the
  *  caller then falls back to the phrases and the family code, never to a
@@ -149,6 +169,21 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
       return t("serverErrors.ownerDeleteBlocked");
     case "ET_REPEAT":
       return etRepeatSentence(t, params);
+    // herd-round-deferrals-and-spacing: a vaccine record names goats the one
+    // deferral rule leaves out on its dose day (params: aligned animal_ids,
+    // tags, each one's first reason and owed-from day, and the count).
+    case "VACCINE_DEFERRED": {
+      const tags = listParam(params, "tags");
+      const reasons = listParam(params, "reasons");
+      const count = numberParam(params, "count");
+      if (tags === null || reasons === null || tags.length === 0 || tags.length !== reasons.length) {
+        return null;
+      }
+      if (tags.length === 1) {
+        return t("serverErrors.vaccineDeferred", { tag: tags[0], reason: deferralReasonLabel(t, reasons[0]) });
+      }
+      return t("serverErrors.vaccineDeferredMany", { count: count ?? tags.length });
+    }
     // breeding-fu-02: a dam that kidded in her purchase quarantine waits for
     // her batch's release (her weaning, its skip, a new pregnancy).
     case "AWAITS_QUARANTINE_RELEASE":
@@ -174,9 +209,135 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
         ? t("serverErrors.tooManySaves_one")
         : t("serverErrors.tooManySaves", { minutes });
     }
+    // medicine-register: a banned drug (FSSAI), named by its reference code.
+    case "PROHIBITED_MEDICINE": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.prohibitedMedicine", { names: substanceList(t, substances) });
+    }
+    // medicine-register: a typed withdrawal date before the medicine's rule,
+    // without the vet's authority.
+    case "WITHDRAWAL_BELOW_RULE": {
+      const until = dateParam(params, "until");
+      return until === null ? null : t("serverErrors.withdrawalBelowRule", { until });
+    }
+    // medicine-register: a goat's medicine mark the request did not answer.
+    case "MEDICINE_CAUTION": {
+      const tags = listParam(params, "tags");
+      if (tags === null) return null;
+      const named = tags.filter((tag) => tag.length > 0);
+      const more = typeof params?.more === "number" && params.more > 0 ? ` +${params.more}` : "";
+      return t("serverErrors.medicineCaution", {
+        animals: (named.length > 0 ? named.join(", ") : "—") + more,
+      });
+    }
+    case "MEDICINE_CONTENTS_MISMATCH": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.medicineContentsMismatch", { names: substanceList(t, substances) });
+    }
+    // medicine-register (round-4 repair): a strength the label's own figure
+    // contradicts; params.stated and params.mg_per_ml are aligned.
+    case "STRENGTH_MISMATCH": {
+      const substance = textParam(params, "substance");
+      const typed = textParam(params, "typed");
+      const stated = listParam(params, "stated");
+      const mgPerMl = listParam(params, "mg_per_ml");
+      if (
+        substance === null ||
+        typed === null ||
+        stated === null ||
+        mgPerMl === null ||
+        stated.length === 0 ||
+        stated.length !== mgPerMl.length
+      ) {
+        return null;
+      }
+      return t("serverErrors.strengthMismatch", {
+        substance: substanceLabel(t, substance),
+        typed,
+        stated: stated.map((written, index) => `${written} (${mgPerMl[index]} mg/ml)`).join("; "),
+      });
+    }
+    // medicine-fu-01 (pa-22): the record's paperwork. Each list names the
+    // drugs short of one fact: the prescription (vet and reference), a reserve
+    // antibiotic's justification, or a culture result where only one will do.
+    case "PRESCRIPTION_REQUIRED": {
+      const prescriptionFor = listParam(params, "prescription_for");
+      const justificationFor = listParam(params, "justification_for");
+      const cultureFor = listParam(params, "culture_for");
+      if (prescriptionFor === null || justificationFor === null || cultureFor === null) return null;
+      const sentences = [
+        prescriptionFor.length > 0
+          ? t("serverErrors.prescriptionRequired", { drugs: substanceList(t, prescriptionFor) })
+          : null,
+        justificationFor.length > 0
+          ? t("serverErrors.justificationRequired", { drugs: substanceList(t, justificationFor) })
+          : null,
+        cultureFor.length > 0 ? t("serverErrors.cultureRequired", { drugs: substanceList(t, cultureFor) }) : null,
+      ].filter((sentence): sentence is string => sentence !== null);
+      return sentences.length > 0 ? sentences.join(" ") : null;
+    }
+    // medicine-fu-01 (pa-27 part 2): a pen's acaricide treatment with the
+    // tick question unanswered.
+    case "TICK_CHECK_REQUIRED": {
+      const substances = listParam(params, "substances");
+      if (substances === null || substances.length === 0) return null;
+      return t("serverErrors.tickCheckRequired", { drugs: substanceList(t, substances) });
+    }
+    // medicine-fu-01: counted goats the record or the recheck may not count.
+    case "TICK_CHECK_GOATS": {
+      const problem = textParam(params, "problem");
+      const tags = listParam(params, "tags");
+      if (problem === null || tags === null) return null;
+      const key = TICK_CHECK_GOATS_KEYS[problem];
+      if (key === undefined) return null;
+      return t(key, { tags: tags.filter((tag) => tag.length > 0).join(", ") || "—" });
+    }
+    // medicine-fu-01: a recount dated outside the recheck window.
+    case "TICK_RECHECK_WINDOW": {
+      const from = dateParam(params, "from");
+      const to = dateParam(params, "to");
+      return from === null || to === null ? null : t("serverErrors.tickRecheckWindow", { from, to });
+    }
+    // medicine-fu-01: counts that would record a failure, before they are
+    // confirmed (the recheck page opens its confirmation for this one).
+    case "TICK_FAILURE_CONFIRM": {
+      const efficacy = numberParam(params, "efficacy_percent");
+      const before = numberParam(params, "ticks_before");
+      const after = numberParam(params, "ticks_after");
+      if (efficacy === null || before === null || after === null) return null;
+      return t("serverErrors.tickFailureConfirm", {
+        efficacy: String(Number(efficacy.toFixed(1))),
+        before,
+        after,
+      });
+    }
+    // medicine-register: each group's codes joined with ",".
+    case "MEDICINE_ALTERNATIVES": {
+      const groups = listParam(params, "groups");
+      if (groups === null || groups.length === 0) return null;
+      return t("serverErrors.medicineAlternatives", {
+        groups: groups
+          .map((group) =>
+            group
+              .split(",")
+              .map((code) => substanceLabel(t, code))
+              .join(" / "),
+          )
+          .join("; "),
+      });
+    }
     default:
       return null;
   }
+}
+
+/** herd-round-deferrals-and-spacing: a deferral reason in the worker's words
+ *  (the 'Before you vaccinate' bullet it is), or the code when unknown. */
+function deferralReasonLabel(t: TFn, reason: string): string {
+  const bullet = (REASON_BULLET as Readonly<Record<string, MessageKey>>)[reason];
+  return bullet === undefined ? reason : t(bullet).replace(/[;.]$/, "");
 }
 
 /** health-fu-03: the ET_REPEAT refusal's sentence. params.tags and
@@ -240,6 +401,15 @@ export const QUARANTINE_ROUND_ADDITION_DETAIL =
  *  to go on. */
 const NOTHING_LEFT_TO_RECORD_DETAIL =
   "Every animal of this batch already had this dose: nothing new is recorded, so leave the cost and the suspected-disease box empty";
+
+/** 422 from POST /api/health/events (backend services/health.py
+ *  COMBINED_TARGET_UNREADABLE_DETAIL, health-06): a combined ET + Tetanus duty
+ *  (the day-20 batch dose, the pre-kidding duties) recorded with a disease
+ *  target the server cannot read (a dash, the name typed in Telugu) and
+ *  without both vaccines confirmed. The health form ticks both and sends
+ *  them, so it meets this only when its duty list and the server disagree. */
+export const COMBINED_TARGET_UNREADABLE_DETAIL =
+  "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the disease target names neither: write both (for example 'ET + TT'), leave it blank, or confirm both in schedule_components";
 
 /** 422 from POST /api/feeding/dispense and from a correction's replacement
  *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
@@ -505,6 +675,56 @@ const CODES: Record<string, Parameters<TFn>[0]> = {
 // English detail (byte-exact) → catalog key.
 const PHRASES: Record<string, Parameters<TFn>[0]> = {
   "Invalid PIN.": "serverErrors.invalidPin",
+  // herd-round-deferrals-and-spacing: the one deferral rule's refusals
+  // (backend schemas/health.py, byte-pinned).
+  "vaccine_deferral_given_ids names a goat this record does not dose":
+    "serverErrors.vaccineDeferralGivenNotTarget",
+  "A fever is a rectal temperature of 40.0 °C or more: record the temperature you took, or leave the fever sign off":
+    "serverErrors.fitnessFeverTemperature",
+  "A temperature of 40.0 °C or more is a fever: tick the fever sign":
+    "serverErrors.fitnessTemperatureIsFever",
+  "Only the farm owner can leave a goat out as 'No dose owed'":
+    "serverErrors.exclusionNoDoseOwedOwner",
+  "Only a vaccination round takes 'Not eligible' or 'No dose owed'; leave a goat out of a worm check with a reason":
+    "serverErrors.exclusionKindVaccineOnly",
+  "An owed-doses round lists only the goats it was issued for; add nobody to it":
+    "serverErrors.owedRoundAddition",
+  "Only the farm owner, or whoever recorded this mark on the same farm day, can void it":
+    "serverErrors.fitnessMarkVoidForbidden",
+  "This fitness mark is already voided": "serverErrors.fitnessMarkAlreadyVoided",
+  // medicine-register: the product list and the record route's details.
+  "An active medicine with this name is already on the farm's list": "serverErrors.medicineDuplicate",
+  "dosed_on must be after the record's date and at most 30 days after it":
+    "serverErrors.dosedOnRange",
+  "omitted_products must name animals and medicines of this record, and leave each animal at least one medicine (leave an animal that got none out of the record)":
+    "serverErrors.omission",
+  "prohibited_already_given applies only to a record naming a drug banned for food animals":
+    "serverErrors.prohibitedFlag",
+  // medicine-register repair (round 1): what a programme record must give,
+  // the omissions it allows and what a vaccination counts for.
+  "omitted_products does not apply to a vaccine record: record each vaccine on its own record, leaving out the animals that did not get it":
+    "serverErrors.omissionVaccine",
+  "omitted_products must leave each animal a medicine that gives the record's programme (a dewormer on a deworming record, a coccidiostat on the anti-coccidial drench)":
+    "serverErrors.omissionProgramme",
+  "A deworming record must give a dewormer, and none of the medicines it names is one: record any other medicine as a treatment or a vitamin":
+    "serverErrors.programmeDewormer",
+  "A seller's dose recorded as deworming must be a dewormer: record any other medicine on the seller's card as a treatment dated the purchase day":
+    "serverErrors.programmeSellerDose",
+  "The anti-coccidial drench must give a coccidiostat, and none of the medicines it names is one: record any other medicine as a treatment with no programme":
+    "serverErrors.programmeCoccidiostat",
+  "no_medicine_given does not apply to a treatment filed under a programme or to a coccidiosis treatment: name the medicine, or leave it unnamed":
+    "serverErrors.noMedicineProgramme",
+  "no_medicine_given applies only to a treatment that names no medicine and no withdrawal":
+    "serverErrors.noMedicine",
+  "A vaccine record cannot be a dose of a treatment programme (the anti-coccidial drench): record the medicine as a treatment":
+    "serverErrors.vaccineTreatmentProgramme",
+  "The vaccines chosen are not registered for every programme this record counts for: choose the vaccine for that disease, or correct the disease target":
+    "serverErrors.vaccineProgrammeMismatch",
+  // medicine-register repair (round 5): a bolus's, tablet's or powder's
+  // label states no strength in mg per ml (services/medicines
+  // SOLID_STRENGTH_DETAIL).
+  "A bolus, tablet, capsule, powder, granules or paste has no strength in mg per ml: leave the strength empty (each goat's dose then shows in mg)":
+    "serverErrors.solidStrength",
   "This duty is not assigned to you": "serverErrors.notAssigned",
   "Task is not pending": "serverErrors.taskNotPending",
   "Use the linked form to complete this duty": "serverErrors.useLinkedForm",
@@ -537,6 +757,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // hfu-17: the empty record that closes a batch duty every animal already
   // had carries no cost or suspected disease.
   [NOTHING_LEFT_TO_RECORD_DETAIL]: "serverErrors.nothingLeftToRecord",
+  // health-06: a combined ET + Tetanus duty's dose needs both vaccines named
+  // or ticked; the worker reads how, in their language.
+  [COMBINED_TARGET_UNREADABLE_DETAIL]: "serverErrors.combinedTargetUnreadable",
   // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
   // reads why the priced delivery was refused (nothing was added; it can be
   // sent again without the price).

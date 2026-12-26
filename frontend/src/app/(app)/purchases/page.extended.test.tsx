@@ -764,7 +764,8 @@ describe("PurchasesPage batch detail dialog", () => {
     const { dialog } = await openDetail();
 
     const link = within(dialog).getByRole("link", { name: "B5-001" });
-    expect(link).toHaveAttribute("href", "/animals/11");
+    // duties-06 (UI-030): the profile's back link reopens this batch.
+    expect(link).toHaveAttribute("href", "/animals/11?returnTo=%2Fpurchases%3Fbatch%3D5");
     const row = link.closest("tr") as HTMLElement;
     expect(within(row).getByText("Quarantine")).toBeInTheDocument();
     // The status cell resolves through the shared enum labels, not the raw code.

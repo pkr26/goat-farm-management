@@ -22,7 +22,6 @@ from ..models import (
     KidEntry,
     PurchaseBatch,
     PurchasePurpose,
-    TaskCategory,
     Transaction,
     TransactionCategory,
     TransactionType,
@@ -30,7 +29,7 @@ from ..models import (
     quarantine_schedule,
 )
 from ..utils import add_months, allocate_money, money
-from ._common import _add_task
+from ._common import _add_protocol_task
 from .animals import BATCH_TAG_SHAPE, TAG_RESERVED_DETAIL, is_reserved_batch_tag
 
 
@@ -177,16 +176,7 @@ def _estimated_dob_from_age(batch_date: date, avg_age_months: float) -> date:
 async def schedule_quarantine_tasks(db: AsyncSession, farm: Farm, batch: PurchaseBatch) -> None:
     """Create one auditable protocol series for a batch that has animals."""
     for item in quarantine_schedule(batch):
-        await _add_task(
-            db,
-            farm.id,
-            item["title"],
-            item["due_date"],
-            TaskCategory(item["category"]),
-            purchase_batch_id=batch.id,
-            title_key=item["title_key"],
-            title_args=item["title_args"],
-        )
+        await _add_protocol_task(db, batch, item)
 
 
 async def create_purchase_batch(

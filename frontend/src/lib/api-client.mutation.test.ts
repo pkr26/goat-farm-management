@@ -513,6 +513,13 @@ describe("api-client mutation boundaries", () => {
     ["/api/simulation/run/x", 60_000],
     ["/api/v2/api/simulation/run", 60_000],
     ["/api/ops-sim/run/extra", 60_000],
+    // security-12: a revocation holds the auth-cookie lock while it is out,
+    // so the logout gets 15 s in every spelling, counted from its grant.
+    ["/api/auth/logout", 15_000],
+    ["/api/auth/logout/", 15_000],
+    ["/api/auth/logout?reason=end-shift", 15_000],
+    // The cookie-free bearer revocation takes no lock: the ordinary budget.
+    ["/api/auth/logout-session", 60_000],
   ])("applies the %sms request budget to %s", async (path, timeoutMs) => {
     const timeout = vi
       .spyOn(AbortSignal, "timeout")

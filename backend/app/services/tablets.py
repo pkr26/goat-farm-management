@@ -4,7 +4,11 @@ security-02 (be-auth-api-5, x-tenancy-platform-2). A manager enrols the farm's
 shared tablet at "Set up this tablet"; the tablet keeps a random 256-bit token
 in an httpOnly, SameSite=Strict cookie and the server keeps only its SHA-256.
 The worker roster (api/auth.py) lets a live device of the farm skip the
-anonymous budgets; the Team routes (api/team.py) enrol, list and revoke.
+anonymous budgets. The same cookie also gives PIN sign-in on that tablet
+(worker_login, tab-fu-01) budgets of its own, of the anonymous ones' sizes, so
+wrong PINs sent from anywhere else never lock its workers out. It unlocks
+nothing without the PIN: it is no session and grants no permission. The Team
+routes (api/team.py) enrol, list and revoke.
 """
 
 from __future__ import annotations

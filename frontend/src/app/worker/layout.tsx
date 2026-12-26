@@ -10,14 +10,16 @@
  * signed-in-without-a-farm gate lives in worker/page.tsx.
  */
 
-import { LogOut, WifiOff } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, LogOut, WifiOff, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 
 import { AccountDialog } from "@/components/account-dialog";
 import { ErrorState } from "@/components/error-state";
 import { LanguageToggle } from "@/components/language-toggle";
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,10 +30,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth-context";
-import { currentRequestScope, type RequestScope } from "@/lib/api-client";
-import { LANGUAGE_STORAGE_KEY, useLanguage, useT } from "@/lib/i18n";
+import {
+  authSessionEpochValue,
+  currentRequestScope,
+  farmScopeEpochValue,
+  type RequestScope,
+} from "@/lib/api-client";
+import { LANGUAGE_STORAGE_KEY, loadLanguageCatalog, useLanguage, useT, type MessageKey } from "@/lib/i18n";
 import { safeStorage } from "@/lib/safe-storage";
-import { formatFarmDateTime } from "@/lib/format";
+import { formatDate, formatFarmDateTime } from "@/lib/format";
 import {
   pendingRevocationNoticeVisible,
   subscribePendingRevocation,
@@ -43,37 +50,99 @@ import {
   readLegacyQueueQuarantine,
   readWorkerOutbox,
   resolveWorkerReviewReceipt,
+  shouldRefreshBoardAfter,
   startWorkerOutbox,
+  type OutboxRun,
+  type OutboxTrigger,
   type WorkerOperation,
 } from "@/lib/worker-outbox";
+import { WorkerOutboxContext } from "@/lib/worker-outbox-context";
+import {
+  allAcceptedWorkerReceiptsPanel,
+  closedWorkerReceiptsPanel,
+  titleNamesTag,
+  toggledWorkerReceiptsPanel,
+  workerReceiptLabel,
+  workerReceiptsList,
+  workerReceiptsPanelFor,
+} from "@/lib/worker-receipts";
 import { usePermissions } from "@/lib/use-permissions";
 
-/** One-time manager setup pins the tablet's farm (worker login page). */
-export const TABLET_FARM_STORAGE_KEY = "herdly.tabletFarm";
+/** No saved duties for the live worker and farm (one array, so the board's
+ * context value stays the same between renders). */
+const NO_RECORDS: WorkerOperation[] = [];
 
-function readTabletFarmId(): number | null {
-  try {
-    const raw = safeStorage("local")?.getItem(TABLET_FARM_STORAGE_KEY) ?? null;
-    if (raw === null) return null;
-    const value = Number(raw);
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
+/** Each saved state's words and tone (a StatusBadge status), as the duty
+ * card shows the same states (duties-09). */
+const RECEIPT_STATES: Record<WorkerOperation["state"], { label: MessageKey; status: string }> = {
+  pending: { label: "worker.receipts.pending", status: "PROCESSING" },
+  review: { label: "worker.receipts.review", status: "PENDING_REVIEW" },
+  sent: { label: "worker.receipts.sent", status: "DONE" },
+};
+
+/** A receipt's badges wrap instead of clipping (Badge is one line by default). */
+const RECEIPT_BADGE = "h-auto min-h-6 max-w-full whitespace-normal text-left text-sm";
+
+/**
+ * duties-11 (fe-worker-offline-9): what one saved action is, as the worker
+ * saw the duty: 'Completed: <title>' with a tick or 'Skipped: <title>' with
+ * a cross (Done or Skip read from the saved request itself), the animal when
+ * the title does not name it, the due date, when it was recorded, and
+ * 'Recorded without sign-in' for an action saved on the offline page, kept
+ * after the worker confirms it. A record an older build saved has no label:
+ * it says 'Duty {id}' and when it was recorded. The panel's rows and the
+ * Dismiss question both use it.
+ */
+function ReceiptSummary({ record, lineTestId, metaTestId }: {
+  record: WorkerOperation;
+  lineTestId: string;
+  metaTestId: string;
+}) {
+  const t = useT();
+  const label = workerReceiptLabel(record);
+  const name = label.title ?? t("worker.receipts.task", { id: label.taskId });
+  const line = label.kind === "complete"
+    ? t("worker.receipts.completedLine", { title: name })
+    : label.kind === "skip" ? t("worker.receipts.skippedLine", { title: name }) : name;
+  const KindIcon = label.kind === "complete" ? Check : label.kind === "skip" ? X : null;
+  const details = [
+    label.animalTag !== null && !titleNamesTag(name, label.animalTag)
+      ? t("worker.receipts.animal", { tag: label.animalTag }) : null,
+    label.dueDate !== null ? t("worker.receipts.due", { date: formatDate(label.dueDate) }) : null,
+    t("worker.receipts.recordedAt", {
+      time: Number.isFinite(record.queuedAt) ? formatFarmDateTime(new Date(record.queuedAt).toISOString()) : "—",
+    }),
+  ].filter((part): part is string => part !== null);
+  return <>
+    <p className="flex items-start gap-2 text-base font-medium" data-testid={lineTestId}>
+      {KindIcon !== null ? <KindIcon aria-hidden className="mt-1 size-4 shrink-0" /> : null}
+      <span className="min-w-0 break-words">{line}</span>
+    </p>
+    <p className="text-muted-foreground" data-testid={metaTestId}>{details.join(" · ")}</p>
+  </>;
 }
 
-/** Persist the tablet's farm after a manager picks it in the setup flow. A
- * blocked/corrupted store simply leaves the tablet unpinned: the next load
- * falls back to the setup screen instead of a half-pinned roster. */
-export function writeTabletFarmId(farmId: number): boolean {
-  try {
-    const storage = safeStorage("local");
-    if (storage === null || !Number.isSafeInteger(farmId) || farmId <= 0) return false;
-    storage.setItem(TABLET_FARM_STORAGE_KEY, String(farmId));
-    return storage.getItem(TABLET_FARM_STORAGE_KEY) === String(farmId);
-  } catch {
-    return false;
-  }
+/** The duty board's queries: every GET /api/tasks list (duties-09). */
+const TASK_BOARD_QUERY_KEY = ["/api/tasks"] as const;
+
+/** How long End shift waits for the count of unsent duties (security-10). A
+ * healthy outbox answers in milliseconds; one that never answers (a stalled
+ * IndexedDB open) must not keep the worker signed in, so the End shift
+ * question then opens with the 'could not check' copy. */
+const END_SHIFT_COUNT_WAIT_MS = 5_000;
+
+/** The session and the farm an End shift question belongs to: their epochs
+ * alone, so the question also works with no farm selected (security-11: the
+ * farm list did not load after the sign-in or a reload). It closes as soon
+ * as either changes under it. */
+type ShiftEpochs = Pick<RequestScope, "sessionEpoch" | "farmEpoch">;
+
+function liveShiftEpochs(): ShiftEpochs {
+  return { sessionEpoch: authSessionEpochValue(), farmEpoch: farmScopeEpochValue() };
+}
+
+function sameShift(left: ShiftEpochs, right: ShiftEpochs): boolean {
+  return left.sessionEpoch === right.sessionEpoch && left.farmEpoch === right.farmEpoch;
 }
 
 /** An End shift whose sign-out the server has not answered yet
@@ -90,17 +159,32 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const t = useT();
   const { setLanguage } = useLanguage();
+  const queryClient = useQueryClient();
   const [online, setOnline] = useState(true);
   const [outbox, setOutbox] = useState<{ scopeKey: string; records: WorkerOperation[]; error: boolean }>({ scopeKey: "", records: [], error: false });
   const scopeKey = `${user?.id ?? ""}:${farmId ?? ""}`;
-  const receipts = outbox.scopeKey === scopeKey ? outbox.records : [];
+  const receipts = outbox.scopeKey === scopeKey ? outbox.records : NO_RECORDS;
+  // duties-09: the board's cards read this worker's saved duties from here.
+  const outboxView = useMemo(() => ({ records: receipts }), [receipts]);
   const depth = receipts.filter((record) => record.state === "pending").length;
   const reviewCount = receipts.filter((record) => record.state === "review").length;
+  // duties-10: the saved-duties panel lists every saved duty still waiting to
+  // send or needing review, then the newest accepted receipts, and opens by
+  // itself when a saved duty comes to need review (lib/worker-receipts.ts).
+  // Its open state is React's, adjusted while rendering, so the panel is
+  // never painted closed first.
+  const [receiptsPanelState, setReceiptsPanel] = useState(() => closedWorkerReceiptsPanel(scopeKey));
+  const receiptsPanel = workerReceiptsPanelFor(receiptsPanelState, scopeKey, receipts);
+  if (receiptsPanel !== receiptsPanelState) setReceiptsPanel(receiptsPanel);
+  const receiptsList = workerReceiptsList(receipts, receiptsPanel.showAllAccepted);
   const storageError = outbox.scopeKey === scopeKey && outbox.error;
-  /** Non-null = the unsent-duties confirm is open for that many queued
-   * records (snapshot at open time, so the copy can't shift under the
-   * dialog while the 1.5s badge tick continues). */
-  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number; scope: RequestScope } | null>(null);
+  /** Non-null = the End shift confirm is open. count is the number of saved
+   * duties not yet sent (snapshot at open time, so the copy can't shift
+   * under the dialog while the 1.5s badge tick continues), or null when the
+   * tablet could not read them (security-10): signing out deletes nothing,
+   * so a failed read still offers to end the shift, with copy that says the
+   * saved duties were not checked. */
+  const [endShiftConfirmation, setEndShiftConfirmation] = useState<{ count: number | null; scope: ShiftEpochs } | null>(null);
   const [acceptedCleanupConfirmation, setAcceptedCleanupConfirmation] = useState<{ ids: string[]; scope: RequestScope } | null>(null);
   const [reviewDismissal, setReviewDismissal] = useState<{ record: WorkerOperation; scope: RequestScope } | null>(null);
   const receiptActionFlight = useRef(false);
@@ -109,7 +193,6 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   // Native activations can share one React commit. Fence durable receipt
   // actions synchronously while state provides the disabled feedback.
   const draftApprovalFlight = useRef(new Set<string>());
-  const liveScope = currentRequestScope();
   const ownsScope = (scope: RequestScope) => {
     const current = currentRequestScope();
     return current?.actorScope === scope.actorScope && current.farmScope === scope.farmScope &&
@@ -119,10 +202,10 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     ? acceptedCleanupConfirmation : null;
   const dismissalConfirmation = reviewDismissal !== null && ownsScope(reviewDismissal.scope)
     ? reviewDismissal : null;
-  const endShiftPendingCount = endShiftConfirmation !== null &&
-    liveScope?.sessionEpoch === endShiftConfirmation.scope.sessionEpoch &&
-    liveScope.farmEpoch === endShiftConfirmation.scope.farmEpoch
-      ? endShiftConfirmation.count : null;
+  // The dialog shows only while its session and farm are still the live ones.
+  const endShiftDialog = endShiftConfirmation !== null &&
+    sameShift(liveShiftEpochs(), endShiftConfirmation.scope)
+      ? endShiftConfirmation : null;
 
   // Telugu-first: field workers are the primary audience of this surface; a
   // manager who chose a language keeps their choice. The root provider
@@ -139,6 +222,17 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // duties-12: each deployment moves every offline worker page to this build,
+  // and this build's Telugu catalog is a lazily loaded chunk that no page's
+  // HTML lists. Fetch it through the tablet's service worker whatever language
+  // the tablet shows now, so a worker can still switch to Telugu with no signal.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return;
+    void loadLanguageCatalog("te").catch(() => {
+      /* no signal: switching to Telugu keeps its own retry */
+    });
+  }, []);
+
   // Mark the document as the touch surface while this shell is mounted. The
   // root Toaster renders outside this tree, so globals.css keys the tablet's
   // 44px toast close button off this attribute (UI-068).
@@ -152,10 +246,15 @@ export function WorkerShell({ children }: { children: ReactNode }) {
 
   // Register the service worker (PWA shell + static cache; /api is always
   // network-first in sw.js, so no operational data is ever served stale).
+  // duties-12: sw.js is a static file whose bytes never change between
+  // builds, and the browser installs a new worker only for a new script URL
+  // or new bytes. Naming this build in the URL makes every deployment's first
+  // page install a fresh worker, which re-caches every /worker page
+  // (/worker/login and /worker/offline included) for the new build.
   useEffect(() => {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
-        .register("/sw.js")
+        .register(`/sw.js?build=${encodeURIComponent(process.env.NEXT_PUBLIC_HERDLY_BUILD_ID ?? "development")}`)
         .then((registration) => {
           // Force an update check on every shell mount: the browser otherwise throttles
           // sw.js revalidation to ~once per 24h, which is what kept tablets pinned to
@@ -204,14 +303,27 @@ export function WorkerShell({ children }: { children: ReactNode }) {
       const current = currentRequestScope();
       return current?.actorScope === String(user.id) && current.farmScope === String(farmId) ? current : null;
     };
-    return startWorkerOutbox(scopes, (records) => {
+    // duties-09: the duty board reloads after the outbox, never before it.
+    // The board no longer reloads itself when the signal returns (that read
+    // landed before the queued duties were sent, so duties finished offline
+    // came back as still to do); this reload follows a run that sent or had
+    // refused a saved duty, and the run the returning signal started, even
+    // one that failed. An idle poll reloads nothing.
+    const refreshBoard = () => {
+      void queryClient.invalidateQueries({ queryKey: TASK_BOARD_QUERY_KEY });
+    };
+    return startWorkerOutbox(scopes, (records, run?: OutboxRun) => {
       setOutbox({ scopeKey: `${user.id}:${farmId}`, records, error: false });
-    }, () => setOutbox({ scopeKey: `${user.id}:${farmId}`, records: [], error: true }),
+      if (run !== undefined && shouldRefreshBoardAfter(run)) refreshBoard();
+    }, (trigger?: OutboxTrigger) => {
+      setOutbox({ scopeKey: `${user.id}:${farmId}`, records: [], error: true });
+      if (trigger === "online") refreshBoard();
+    },
     // Rotation is an authentication prerequisite, not a rejection of the
     // saved duty. Keep receipts visible without converting pending work to
     // definitive 403 review receipts before the worker can rotate it.
     () => !user.must_change_password);
-  }, [user, farmId, t]);
+  }, [user, farmId, t, queryClient]);
 
   // Session gates: mirror the app shell's, aimed at the worker surface. PIN-only
   // workers hold no password, so a signed-out session belongs on the PIN pad
@@ -269,17 +381,50 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     await revocation;
   }
 
+  /** The outbox is read only to say how many saved duties are unsent. Ending
+   * the shift never depends on that read (security-10): a tablet that cannot
+   * read it, or whose read has not answered within END_SHIFT_COUNT_WAIT_MS,
+   * asks with the 'could not check' copy, and confirming signs out through
+   * the same durable endShift. */
   async function requestEndShift() {
     const scope = currentRequestScope();
-    if (scope === null) return;
-    try {
-      const records = await readWorkerOutbox(scope);
-      const live = currentRequestScope();
-      if (live?.sessionEpoch !== scope.sessionEpoch || live.farmEpoch !== scope.farmEpoch) return;
-      const pending = records.filter((record) => record.state !== "sent").length;
-      if (pending > 0) setEndShiftConfirmation({ count: pending, scope });
+    if (scope === null) {
+      // security-11: signed in, but the farm list did not load, so no farm
+      // is selected and the saved duties cannot be counted. Ending the shift
+      // deletes none of them: ask with the 'could not check' words, as for
+      // an outbox the tablet cannot read.
+      setEndShiftConfirmation({ count: null, scope: liveShiftEpochs() });
+      return;
+    }
+    const counted = (async (): Promise<number | "failed"> => {
+      try {
+        const records = await readWorkerOutbox(scope);
+        return records.filter((record) => record.state !== "sent").length;
+      } catch {
+        return "failed";
+      }
+    })();
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const unanswered = new Promise<"unanswered">((resolve) => {
+      wait = setTimeout(() => resolve("unanswered"), END_SHIFT_COUNT_WAIT_MS);
+    });
+    const read = await Promise.race([counted, unanswered]);
+    clearTimeout(wait);
+    const live = currentRequestScope();
+    if (live?.sessionEpoch !== scope.sessionEpoch || live.farmEpoch !== scope.farmEpoch) return;
+    if (typeof read === "number") {
+      if (read > 0) setEndShiftConfirmation({ count: read, scope });
       else await endShift();
-    } catch { setOutbox({ scopeKey, records: receipts, error: true }); toast.error(t("worker.queueFull")); }
+      return;
+    }
+    // The shell's alert names a failed read (a slow one is not a failure);
+    // the receipts already shown stay.
+    if (read === "failed") {
+      setOutbox((previous) => previous.scopeKey === scopeKey
+        ? { ...previous, error: true }
+        : { scopeKey, records: [], error: true });
+    }
+    setEndShiftConfirmation({ count: null, scope });
   }
 
   async function exportReceipts() {
@@ -450,6 +595,74 @@ export function WorkerShell({ children }: { children: ReactNode }) {
     }
   }
 
+  /** One saved duty in the panel, with the buttons its state calls for. */
+  function renderReceipt(record: WorkerOperation) {
+    const label = workerReceiptLabel(record);
+    const state = RECEIPT_STATES[record.state] ?? RECEIPT_STATES.review;
+    return <li key={record.id} className="space-y-1 rounded border p-3 text-sm" data-testid={`worker-receipt-${record.id}`}
+      data-kind={label.kind ?? undefined} data-receipt-state={record.state}
+      data-offline-draft={label.offlineDraft ? "true" : undefined}>
+      {/* duties-11: the duty's name, Done or Skip, its due date and when it
+       * was recorded, instead of 'Duty 4821'. */}
+      <ReceiptSummary record={record} lineTestId={`worker-receipt-line-${record.id}`}
+        metaTestId={`worker-receipt-meta-${record.id}`} />
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Wraps instead of clipping: the Telugu state words are long. */}
+        <StatusBadge status={state.status} className={RECEIPT_BADGE}>{t(state.label)}</StatusBadge>
+        {label.offlineDraft &&
+          <StatusBadge status={record.state === "review" ? "PENDING_REVIEW" : "PROCESSING"}
+            className={RECEIPT_BADGE} data-testid={`worker-receipt-offline-${record.id}`}>
+            {t("worker.receipts.recordedOffline")}
+          </StatusBadge>}
+      </div>
+      {/* frontend-02: the board's toast said "tell the manager (E409)"; the
+       * receipt keeps that code and the server's own words for the manager. */}
+      {record.state === "review" && typeof record.status === "number" && record.detail &&
+        <p className="break-words text-xs text-muted-foreground"
+          data-testid={`worker-receipt-detail-${record.id}`}>
+          E{record.status} · <span lang="en">{record.detail}</span>
+        </p>}
+      {record.state === "review" && record.reason === "offline-untrusted" &&
+        <div className="mt-2 space-y-2">
+          {/* duties-11: anyone holding the tablet during the shift could have
+           * recorded it, so the worker confirms only their own. */}
+          <p className="text-muted-foreground">{t("worker.receipts.offlineHelp")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11"
+              data-testid={`worker-confirm-offline-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void approveOfflineDraft(record)}>
+              {t("worker.receipts.confirmOffline")}
+            </Button>
+            <Button variant="ghost" className="h-11"
+              data-testid={`worker-discard-offline-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void discardOfflineDraft(record)}>
+              {t("worker.receipts.discardOffline")}
+            </Button>
+          </div>
+        </div>}
+      {record.state === "review" && record.reason !== "offline-untrusted" &&
+        <div className="mt-2 space-y-2">
+          <p className="text-muted-foreground">{t("worker.receipts.reviewHelp")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11"
+              data-testid={`worker-retry-review-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => void retryReviewReceipt(record)}>
+              {t("worker.receipts.retry")}
+            </Button>
+            <Button variant="ghost" className="h-11"
+              data-testid={`worker-dismiss-review-${record.id}`}
+              disabled={draftApprovalBusy.has(record.id)}
+              onClick={() => requestReviewDismissal(record)}>
+              {t("worker.receipts.dismiss")}
+            </Button>
+          </div>
+        </div>}
+    </li>;
+  }
+
   return (
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-10 border-b bg-card px-4 py-3">
@@ -482,8 +695,9 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             {/* h-11: the worker surface's ≥44px touch floor — the default
              * h-9 left End shift at 36px. A non-empty
              * queue routes through the confirm dialog: the badge promised
-             * "will send when online", so silently discarding those writes
-             * on handover must be an explicit choice. */}
+             * "will send when online", so handing over with writes still
+             * unsent must be an explicit choice. So does a queue the tablet
+             * could not read (security-10): it asks, then signs out anyway. */}
             <Button
               variant="destructive"
               className="h-11"
@@ -509,56 +723,62 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         )}
       </header>
       <main id="main-content" className="mx-auto max-w-3xl space-y-6 p-4">
-        {storageError && <p role="alert" className="text-destructive">{t("worker.queueFull")}</p>}
-        {receipts.length > 0 && <details className="rounded-lg border bg-card p-4">
-          <summary className="min-h-11 cursor-pointer font-semibold">{t("worker.receipts.title")}</summary>
+        {/* Set only when the tablet's storage failed under the shell's own
+         * reads of the saved duties or the background send, never by a full
+         * queue (security-10): the board says that one when a save fails. */}
+        {storageError && <p role="alert" className="text-destructive">{t("worker.outboxUnreadable")}</p>}
+        {/* duties-10: every saved duty still waiting to send or needing review
+         * is listed first, oldest first, with its buttons; only the accepted
+         * history is capped (the newest 20, then 'Show all'). The panel opens
+         * by itself when a saved duty comes to need review. */}
+        {receipts.length > 0 && <details
+          className="rounded-lg border bg-card p-4"
+          data-testid="worker-receipts-panel"
+          open={receiptsPanel.open}
+          onToggle={(event) => {
+            // Take back into state only an opening or closing React did not
+            // make, such as the browser's find-in-page opening the panel.
+            const open = event.currentTarget.open;
+            if (open !== receiptsPanel.open) {
+              setReceiptsPanel((previous) => toggledWorkerReceiptsPanel(previous, scopeKey, open));
+            }
+          }}
+        >
+          <summary
+            className="min-h-11 cursor-pointer font-semibold"
+            onClick={(event) => {
+              // The tap opens or closes the panel through its state, so the
+              // element never differs from it.
+              event.preventDefault();
+              setReceiptsPanel((previous) => toggledWorkerReceiptsPanel(previous, scopeKey, !previous.open));
+            }}
+          >{t("worker.receipts.title")}</summary>
           <p className="my-2 text-sm text-muted-foreground">{t("worker.receipts.description")}</p>
-          <ul className="space-y-2" data-testid="worker-receipts">
-            {receipts.slice(-20).reverse().map((record) => <li key={record.id} className="rounded border p-3 text-sm">
-              <p>{t("worker.receipts.task", { id: record.path.match(/\/tasks\/(\d+)/)?.[1] ?? record.id })} · {t(`worker.receipts.${record.state}`)}</p>
-              <p className="text-muted-foreground">{formatFarmDateTime(new Date(record.queuedAt).toISOString())}</p>
-              {/* frontend-02: the board's toast said "tell the manager (E409)"; the
-               * receipt keeps that code and the server's own words for the manager. */}
-              {record.state === "review" && typeof record.status === "number" && record.detail &&
-                <p className="break-words text-xs text-muted-foreground"
-                  data-testid={`worker-receipt-detail-${record.id}`}>
-                  E{record.status} · <span lang="en">{record.detail}</span>
-                </p>}
-              {record.state === "review" && record.reason === "offline-untrusted" &&
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button variant="outline" className="h-11"
-                    data-testid={`worker-confirm-offline-${record.id}`}
-                    disabled={draftApprovalBusy.has(record.id)}
-                    onClick={() => void approveOfflineDraft(record)}>
-                    {t("worker.receipts.confirmOffline")}
-                  </Button>
-                  <Button variant="ghost" className="h-11"
-                    data-testid={`worker-discard-offline-${record.id}`}
-                    disabled={draftApprovalBusy.has(record.id)}
-                    onClick={() => void discardOfflineDraft(record)}>
-                    {t("worker.receipts.discardOffline")}
-                  </Button>
-                </div>}
-              {record.state === "review" && record.reason !== "offline-untrusted" &&
-                <div className="mt-2 space-y-2">
-                  <p className="text-muted-foreground">{t("worker.receipts.reviewHelp")}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" className="h-11"
-                      data-testid={`worker-retry-review-${record.id}`}
-                      disabled={draftApprovalBusy.has(record.id)}
-                      onClick={() => void retryReviewReceipt(record)}>
-                      {t("worker.receipts.retry")}
-                    </Button>
-                    <Button variant="ghost" className="h-11"
-                      data-testid={`worker-dismiss-review-${record.id}`}
-                      disabled={draftApprovalBusy.has(record.id)}
-                      onClick={() => requestReviewDismissal(record)}>
-                      {t("worker.receipts.dismiss")}
-                    </Button>
-                  </div>
-                </div>}
-            </li>)}
-          </ul>
+          <div className="space-y-4" data-testid="worker-receipts">
+            {receiptsList.needsAction.length > 0 && <div className="space-y-2">
+              <p id="worker-receipts-needs-action-label" className="font-semibold">
+                {t("worker.receipts.needsAction")}
+              </p>
+              <ul className="space-y-2" data-testid="worker-receipts-needs-action"
+                aria-labelledby="worker-receipts-needs-action-label">
+                {receiptsList.needsAction.map(renderReceipt)}
+              </ul>
+            </div>}
+            {receiptsList.accepted.length > 0 && <div className="space-y-2">
+              <p id="worker-receipts-accepted-label" className="font-semibold">
+                {t("worker.receipts.acceptedList")}
+              </p>
+              <ul className="space-y-2" data-testid="worker-receipts-accepted"
+                aria-labelledby="worker-receipts-accepted-label">
+                {receiptsList.accepted.map(renderReceipt)}
+              </ul>
+              {receiptsList.acceptedTotal > receiptsList.accepted.length && <Button variant="outline"
+                className="h-11" data-testid="worker-receipts-show-all-accepted"
+                onClick={() => setReceiptsPanel((previous) => allAcceptedWorkerReceiptsPanel(previous, scopeKey))}>
+                {t("worker.receipts.showAllAccepted", { count: receiptsList.acceptedTotal })}
+              </Button>}
+            </div>}
+          </div>
           <div className="mt-3 flex flex-wrap gap-3">
             <Button variant="outline" className="h-11" onClick={() => void exportReceipts()}>{t("worker.receipts.export")}</Button>
             {receipts.some((record) => record.state === "sent") && <Button variant="outline" className="h-11"
@@ -567,24 +787,33 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             </Button>}
           </div>
         </details>}
-        {children}
+        {/* duties-09: each duty card shows its saved state from these. */}
+        <WorkerOutboxContext.Provider value={outboxView}>{children}</WorkerOutboxContext.Provider>
       </main>
       <Dialog
-        open={endShiftPendingCount !== null}
+        open={endShiftDialog !== null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setEndShiftConfirmation(null);
         }}
       >
         <DialogContent role="alertdialog">
           <DialogHeader>
-            <DialogTitle>{t("worker.endShiftConfirm.title")}</DialogTitle>
+            {/* security-10: a count the tablet could not read is never shown
+             * as a number, and the title does not claim unsent duties. */}
+            <DialogTitle>
+              {t(endShiftDialog?.count === null
+                ? "worker.endShiftConfirm.title_unknown"
+                : "worker.endShiftConfirm.title")}
+            </DialogTitle>
             <DialogDescription>
-              {t(
-                endShiftPendingCount === 1
-                  ? "worker.endShiftConfirm.description_one"
-                  : "worker.endShiftConfirm.description_many",
-                { count: endShiftPendingCount ?? 0 },
-              )}
+              {endShiftDialog?.count === null
+                ? t("worker.endShiftConfirm.description_unknown")
+                : t(
+                  endShiftDialog?.count === 1
+                    ? "worker.endShiftConfirm.description_one"
+                    : "worker.endShiftConfirm.description_many",
+                  { count: endShiftDialog?.count ?? 0 },
+                )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -600,9 +829,8 @@ export function WorkerShell({ children }: { children: ReactNode }) {
               variant="destructive"
               className="h-11"
               onClick={() => {
-                const scope = currentRequestScope();
-                if (scope?.sessionEpoch === endShiftConfirmation?.scope.sessionEpoch &&
-                  scope?.farmEpoch === endShiftConfirmation?.scope.farmEpoch) void endShift();
+                if (endShiftConfirmation !== null &&
+                  sameShift(liveShiftEpochs(), endShiftConfirmation.scope)) void endShift();
                 setEndShiftConfirmation(null);
               }}
               data-testid="end-shift-confirm"
@@ -635,10 +863,18 @@ export function WorkerShell({ children }: { children: ReactNode }) {
         <DialogContent role="alertdialog">
           <DialogHeader>
             <DialogTitle>{t("worker.receipts.dismissTitle")}</DialogTitle>
-            <DialogDescription>{t("worker.receipts.dismissDescription", {
-              id: dismissalConfirmation?.record.path.match(/\/tasks\/(\d+)/)?.[1] ??
-                dismissalConfirmation?.record.id ?? "",
-            })}</DialogDescription>
+            {/* duties-11: the question names the duty as the panel does (it
+             * used to say 'Duty 4821'), and a screen reader hears it with the
+             * question. */}
+            <DialogDescription render={<div />} className="space-y-2">
+              {dismissalConfirmation !== null &&
+                <div className="space-y-1 rounded border p-3 text-sm text-foreground"
+                  data-testid="worker-dismiss-review-duty">
+                  <ReceiptSummary record={dismissalConfirmation.record}
+                    lineTestId="worker-dismiss-review-duty-line" metaTestId="worker-dismiss-review-duty-meta" />
+                </div>}
+              <p>{t("worker.receipts.dismissDescription")}</p>
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" className="h-11"
@@ -663,5 +899,3 @@ export default function WorkerLayout({ children }: { children: ReactNode }) {
   // shell's session chrome hides itself when signed out.
   return <WorkerShell>{children}</WorkerShell>;
 }
-
-export { readTabletFarmId };

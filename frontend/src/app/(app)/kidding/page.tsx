@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Baby, CalendarClock, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { toast } from "@/lib/toast";
 import { z } from "zod";
@@ -19,10 +19,12 @@ import {
   useKiddingListApiKiddingGet,
 } from "@/api/generated/endpoints";
 import type { BreedingRecordOut, KiddingRecordOut } from "@/api/generated/models";
+import { BackLink } from "@/components/back-link";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PermissionGate } from "@/components/permission-gate";
+import { CoccidiosisConfirmationDialog } from "@/components/coccidiosis-confirmation-dialog";
 import { PregnancyLossDialog } from "@/components/pregnancy-loss-dialog";
 import {
   RemotePicker,
@@ -64,6 +66,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError} from "@/lib/api-client";
+import { useBackLinkLabel } from "@/lib/back-link";
 import { enumLabel } from "@/lib/enum-labels";
 import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
@@ -71,6 +74,7 @@ import { useMutationError } from "@/lib/mutations";
 import { addDays, daysBetween, farmToday, formatDate } from "@/lib/format";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { invalidateFarmData } from "@/lib/query-invalidation";
+import { permittedAppPath } from "@/lib/permission-navigation";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
 
@@ -404,10 +408,15 @@ function RecordKiddingDialog({
   breeding,
   onClose,
   onSaved,
+  onRecordLoss,
 }: {
   breeding: BreedingRecordOut;
   onClose: () => void;
   onSaved: () => void;
+  /** duties-06: the form a duty link opened leaves the page when it closes,
+   * so it offers the pregnancy's loss itself (she aborted unseen): this
+   * hands over to the loss dialog without leaving. */
+  onRecordLoss?: () => void;
 }) {
   const mutation = useCreateKiddingApiKiddingPost();
   const createFlight = useSingleFlight();
@@ -1051,6 +1060,11 @@ function RecordKiddingDialog({
                 breeding.kid_count_detected !== fields.length &&
                 t("kidding.dialog.detectedMismatch", { count: breeding.kid_count_detected })}
             </p>
+            {/* kidding-litter-and-colostrum (register Q6): what the colostrum
+                answer decides for each kid's ET. */}
+            <p className="text-xs text-muted-foreground" data-testid="kidding-colostrum-hint">
+              {t("kidding.dialog.colostrumHint")}
+            </p>
           </fieldset>
 
           <p
@@ -1061,6 +1075,18 @@ function RecordKiddingDialog({
             {kiddingOutcomeNote(t, vocabulary, breeding)}
           </p>
           <DialogFooter>
+            {onRecordLoss && (
+              <Button
+                variant="destructive"
+                type="button"
+                className="sm:mr-auto"
+                data-testid="kidding-record-loss"
+                onClick={onRecordLoss}
+                disabled={isSubmitting || createFlight.pending}
+              >
+                {t("kidding.row.recordLoss")}
+              </Button>
+            )}
             <Button
               variant="outline"
               type="button"
@@ -1126,6 +1152,13 @@ function KidsCell({
               ? null
               : t(kid.navel_dipped ? "kidding.history.navelYes" : "kidding.history.navelNo"),
             kid.dam_rejected ? t("kidding.history.damRejected") : null,
+            // kidding-litter-and-colostrum: the kid's colostral ET protection
+            // as the kidding stored it (none for a stillborn kid).
+            kid.colostral_et_protected === true
+              ? t("kidding.history.etProtected")
+              : kid.colostral_et_protected === false
+                ? t("kidding.history.etUnprotected")
+                : null,
           ]
             .filter(Boolean)
             .join(", ")}
@@ -1145,6 +1178,23 @@ function kiddingCareFacts(kidding: KiddingRecordOut, t: TFn): string | null {
       ? null
       : t(kidding.placenta_passed ? "kidding.history.placentaYes" : "kidding.history.placentaNo"),
     kidding.mastitis_suspected ? t("kidding.history.mastitisFact") : null,
+    // kidding-litter-and-colostrum (register Q4, H06-PARTIAL): the dam's ET
+    // and tetanus status at this kidding, and a confirmed coccidiosis case.
+    kidding.dam_et_status === "BOOSTED"
+      ? t("kidding.history.damEtBoosted")
+      : kidding.dam_et_status === "NOT_BOOSTED"
+        ? t("kidding.history.damEtNotBoosted")
+        : null,
+    kidding.dam_tt_status === "BOOSTED"
+      ? t("kidding.history.damTtBoosted")
+      : kidding.dam_tt_status === "NOT_BOOSTED"
+        ? t("kidding.history.damTtNotBoosted")
+        : null,
+    kidding.coccidiosis_confirmed_on
+      ? t("kidding.history.coccidiosisConfirmed", {
+          date: formatDate(kidding.coccidiosis_confirmed_on),
+        })
+      : null,
   ].filter(Boolean);
   return facts.length > 0 ? facts.join(" · ") : null;
 }
@@ -1226,6 +1276,10 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   // POST /api/breeding/{id}/abort is guarded by breeding.manage, not a
   // kidding permission: only offer the loss where it can be saved.
   const canRecordLoss = can("breeding.manage");
+  // kidding-litter-and-colostrum: a litter's confirmed coccidiosis is a
+  // clinical fact, POST /api/kidding/{id}/coccidiosis needs health.manage.
+  const canConfirmCoccidiosis = can("health.manage");
+  const [coccidiosisFor, setCoccidiosisFor] = useState<KiddingRecordOut | null>(null);
   const canViewAnimals = can("animals.view");
   const canViewBreeding = can("breeding.view");
   const [recordFor, setRecordFor] = useState<BreedingRecordOut | null>(null);
@@ -1238,6 +1292,31 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   // an insertion effect, after this component has already rendered.
   const searchParams = useSearchParams();
   const requestedBreedingId = parsePositiveId(searchParams.get("breeding_id"));
+  // duties-06 (fe-livestock-3, product-ux-gaps-2): a duty link (the tablet
+  // board, the duty board, the dashboard's Record) names the page it came
+  // from. As on the health page, only an app path this operator may open is
+  // honoured; anything else is ignored, never followed.
+  const returnTo = permittedAppPath(searchParams.get("returnTo"), can);
+  const backLabel = useBackLinkLabel(returnTo);
+  const backLink =
+    returnTo !== null && backLabel !== null ? <BackLink href={returnTo} label={backLabel} /> : null;
+  // The header picker reuses ?breeding_id= to open its choice. A doe chosen
+  // there is a dialog opened by hand: it never leaves the page.
+  const [pickedBreedingId, setPickedBreedingId] = useState<number | null>(null);
+  /** The pregnancy the duty link opened, whose form goes back to returnTo
+   * when it is saved or closed; null when there is nowhere to go back to. */
+  const returnsFromRecord =
+    returnTo !== null && requestedBreedingId !== null && requestedBreedingId !== pickedBreedingId
+      ? requestedBreedingId
+      : null;
+  // The pregnancy the page last went back for. Its dialog reports a save by
+  // closing and then saving, and one visit must navigate once.
+  const leftForRecord = useRef<number | null>(null);
+  function leaveDeepLink(recordId: number) {
+    if (returnTo === null || leftForRecord.current === recordId) return;
+    leftForRecord.current = recordId;
+    router.push(returnTo);
+  }
   const [historyOffset, setHistoryOffset] = useState(0);
   const [upcomingOffset, setUpcomingOffset] = useState(0);
   const [overdueOffset, setOverdueOffset] = useState(0);
@@ -1310,7 +1389,12 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- URL intent teardown
       setDismissedPrefillId(null);
     }
-  }, [dismissedPrefillId, requestedBreedingId]);
+    if (requestedBreedingId === null && pickedBreedingId !== null) {
+      setPickedBreedingId(null);
+    }
+    // A later link to the same pregnancy is a new visit, with its own way back.
+    if (requestedBreedingId === null) leftForRecord.current = null;
+  }, [dismissedPrefillId, pickedBreedingId, requestedBreedingId]);
 
   useEffect(() => {
     if (!payload) return;
@@ -1344,6 +1428,9 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
     // not change, so lift the dismissal. Another doe's id is a new intent and
     // leaves it alone (clearing it first would flash the old doe's dialog).
     if (breedingId === dismissedPrefillId) setDismissedPrefillId(null);
+    // duties-06: a doe chosen here keeps the way back (the back link) but
+    // never takes the operator away when her form is saved or closed.
+    setPickedBreedingId(breedingId);
     const params = new URLSearchParams(searchParams.toString());
     params.set("breeding_id", String(breedingId));
     router.replace(`/kidding?${params.toString()}`, { scroll: false });
@@ -1352,24 +1439,30 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   if (query.isLoading || !payload) {
     if (query.isError) {
       return (
-        <div className="space-y-3" role="alert">
-          <p className="text-sm text-destructive">
-            {query.error instanceof ApiError
-              ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
-              : t("kidding.error.loadFailed", { parturition: t("kidding.noun.parturition") })}
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            {t("kidding.error.retry", { parturition: t("kidding.noun.parturition") })}
-          </Button>
+        <div className="space-y-3">
+          {backLink}
+          <div className="space-y-3" role="alert">
+            <p className="text-sm text-destructive">
+              {query.error instanceof ApiError
+                ? mapServerError(t, query.error.detail, query.error.status, query.error.code)
+                : t("kidding.error.loadFailed", { parturition: t("kidding.noun.parturition") })}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void query.refetch()}>
+              {t("kidding.error.retry", { parturition: t("kidding.noun.parturition") })}
+            </Button>
+          </div>
         </div>
       );
     }
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={t("kidding.title")}
-          description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
-        />
+        <div>
+          {backLink}
+          <PageHeader
+            title={t("kidding.title")}
+            description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
+          />
+        </div>
         <div role="status" aria-live="polite">
           <span className="sr-only">
             {t("kidding.loading", { parturition: t("kidding.noun.parturition") })}
@@ -1432,11 +1525,14 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
   return (
     <div className="space-y-6">
       {query.isError && <StaleDataNotice onRetry={() => void query.refetch()} />}
-      <PageHeader
-        title={t("kidding.title")}
-        description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
-        actions={canManage ? <RecordKiddingPicker onChoose={openPregnancy} /> : undefined}
-      />
+      <div>
+        {backLink}
+        <PageHeader
+          title={t("kidding.title")}
+          description={t("kidding.description", { parturition: t("kidding.noun.parturition") })}
+          actions={canManage ? <RecordKiddingPicker onChoose={openPregnancy} /> : undefined}
+        />
+      </div>
 
       {queuesSettling && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -1728,6 +1824,17 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                   <KidsCell kidding={k} canViewAnimals={canViewAnimals} />
                 </p>
                 {k.notes && <p className="text-xs text-muted-foreground">{k.notes}</p>}
+                {canConfirmCoccidiosis && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid={`kidding-coccidiosis-card-${k.id}`}
+                    onClick={() => setCoccidiosisFor(k)}
+                  >
+                    {t("kidding.coccidiosis.open")}
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -1740,6 +1847,7 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                 <TableHead>{t("kidding.form.ease")}</TableHead>
                 <TableHead>{t("kidding.noun.youngPluralCap")}</TableHead>
                 <TableHead>{t("kidding.form.notes")}</TableHead>
+                {canConfirmCoccidiosis && <TableHead className="text-right" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1770,6 +1878,19 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
                     <KidsCell kidding={k} canViewAnimals={canViewAnimals} />
                   </TableCell>
                   <TableCell>{k.notes ?? ""}</TableCell>
+                  {canConfirmCoccidiosis && (
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid={`kidding-coccidiosis-${k.id}`}
+                        onClick={() => setCoccidiosisFor(k)}
+                      >
+                        {t("kidding.coccidiosis.open")}
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -1801,9 +1922,23 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
             if (activeRecord.id === requestedBreedingId) {
               setDismissedPrefillId(requestedBreedingId);
             }
+            // duties-06: the dialog closes before it reports a save, so this
+            // takes the operator back after a save as well as a dismissal.
+            if (activeRecord.id === returnsFromRecord) leaveDeepLink(returnsFromRecord);
             setRecordFor(null);
           }}
           onSaved={refresh}
+          onRecordLoss={
+            canRecordLoss && activeRecord.id === returnsFromRecord
+              ? () => {
+                  // Neither a dismissal nor a save: the kidding form steps
+                  // aside for the loss and comes back if the loss is
+                  // cancelled (the deep link waits while lossFor is set).
+                  setRecordFor(null);
+                  setLossFor(activeRecord);
+                }
+              : undefined
+          }
         />
       )}
       {lossFor && (
@@ -1811,6 +1946,22 @@ function KiddingPageContent({ perms }: { perms: PermissionsState }) {
           key={lossFor.id}
           record={lossFor}
           onClose={() => setLossFor(null)}
+          onSaved={() => {
+            refresh();
+            // duties-06: the loss settles the pregnancy the duty link named,
+            // so the operator goes back where the link came from.
+            if (lossFor.id === returnsFromRecord) {
+              setDismissedPrefillId(returnsFromRecord);
+              leaveDeepLink(returnsFromRecord);
+            }
+          }}
+        />
+      )}
+      {coccidiosisFor && (
+        <CoccidiosisConfirmationDialog
+          key={coccidiosisFor.id}
+          kidding={coccidiosisFor}
+          onClose={() => setCoccidiosisFor(null)}
           onSaved={refresh}
         />
       )}

@@ -2,9 +2,10 @@
 
 The vaccination/deworming schedule computed from ``VaccineTemplates`` is an
 animal-level read model; the recurring husbandry calendar (annual PPR, FMD rounds,
-pre-monsoon ET+HS, deworming sweeps, hoof trimming, spraying, shed
-disinfection, weighing, feed-room routine, water checks and buck rotation)
-is farm-level operational work. This module turns that calendar into actual
+pre-monsoon ET+HS, worm checks and kid-pen worm counts, FAMACHA scoring,
+external-parasite checks, hoof trimming, shed disinfection, weighing,
+feed-room routine, water checks and buck rotation) is farm-level operational
+work. This module turns that calendar into actual
 duties the morning of the day they are due, idempotently, from a
 short-interval background sweep (``cadence_materialization_*`` settings) —
 never from a request path: GET /api/tasks is read-only.
@@ -17,43 +18,64 @@ after the whole-herd rounds of the same sweep (see ensure_cadence_tasks).
 
 import calendar
 import logging
+from collections.abc import Callable
 from datetime import date, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
     GOAT_PROFILE,
+    MAX_BATCH_COUNT,
     Animal,
     AnimalStatus,
+    Bucket,
     Farm,
+    HealthRoundTarget,
     PurchaseBatch,
     Sex,
     Task,
     TaskCategory,
+    TaskStatus,
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
+from .bakrid_guard import BAKRID_CATCH_UP_DAYS, guarded_bakrid
 from .feed_reorder import sync_feed_reorder_duty
 from .health import (
+    OWED_DOSE_SESSION_ROUND_KEY,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
 )
 from .health_rounds import (
+    DEWORM_GAP_PROGRAMMES,
+    KID_PEN_WORM_COUNT_KEY,
+    PREKIDDING_WORM_CHECK_KEY,
+    WORM_CHECK_PENS,
+    WORM_CHECK_ROUND_KEY,
+    WORM_CHECK_ROUND_KEYS,
     ensure_round_snapshot,
     farm_has_round_eligible_animals,
+    list_owed_session_candidates,
+    owed_session_title,
+    refresh_round_deferrals,
     round_cohort_for_task,
     round_cohort_has_members,
+    round_eligibility_clause,
     round_is_complete,
 )
 from .tasks import complete_task, lock_manual_task_queue
+from .vaccine_course import VACCINATION_SESSION_DAYS
+from .vaccine_deferrals import FMD_CLOSTRIDIAL_PROGRAMMES
 from .young_stock import (
     CourseStep,
     course_steps,
     load_course,
     month_anchor,
+    next_month_round_takes,
+    with_early_courses,
     young_stock_round_identity,
 )
 
@@ -115,6 +137,44 @@ _MONTH_NAMES = (
 # (and, for the twice-yearly rounds, the month) for readers, but it is
 # display text only — never the dedupe key. The title key + args let clients
 # localize the duty while ``title`` stays the English fallback.
+#
+# The calendar has no January round (cadence-jan27, the owner's research
+# register of 18 December 2026). The 1 January CCPP round is gone (CAL-CCPP,
+# Q5): no CCPP vaccine is licensed in India, and the round listed every
+# animal, newborns included; its key stays a herd series for history
+# (RETIRED_HERD_ROUND_KEYS). The 1 January whole-herd drench is gone too
+# (Q8, CAL-DEWORMING): no goat is drenched because a date has come.
+#
+# health-08-worm-checks (Q8, CAL-DEWORMING): worm checks, not calendar
+# drenches. On 1 June, 1 August and 1 October every pen (the June round's
+# old key, deworming_round, kept for its history and dedupe), and on
+# 1 February the pre-kidding check of the late-pregnant, kidding, nursing and
+# kid pens (health_rounds.WORM_CHECK_PENS): FAMACHA and the Five Point Check
+# for every listed goat (2 months and older), one pooled dung sample per pen,
+# and a drench only for the goats and pens the rules pick (the herd-round
+# panel's worm-check guide gives the pen egg limits). From June to October a
+# worm check is also that fortnight's FAMACHA scoring of every goat from
+# 1 month (Q8, CAL-FAMACHA; _ensure_famacha_rounds): the kids under 2 months
+# and the goats in purchase-batch quarantine it does not list are scored
+# too, as its title, the guide and the round panel say, while it lists and
+# pen-drenches goats from 2 months only. Each is worked by the 5th (kid pens
+# by the 3rd), 24 or more days before the 1 March and 1 September FMD rounds
+# and 27 before the 1 November Goat Pox round (DEWORM_TO_VACCINE_PLAN_DAYS,
+# 15). A worm check is issued only in its own month (WORM_CHECK_ROUND_KEYS
+# in _ensure_calendar_rounds): a check of a month already past is history,
+# never an overdue duty. The every-pen title fits MAX_TASK_TITLE_LENGTH with
+# every month name (196 characters for September), so no future check month
+# can overflow the title column and roll back the farm's sweep.
+_WORM_CHECK_TITLE = (
+    "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month "
+    "(list: 2 months+); one pooled dung sample per pen; deworm only by the rules: "
+    "kid pens by the 3rd, all by the 5th"
+)
+_PREKIDDING_WORM_CHECK_TITLE = (
+    "Pre-kidding worm check ({month} {year}) — late-pregnant, kidding, nursing and kid pens: "
+    "FAMACHA, one pooled dung sample per pen; deworm at 200 eggs/g (kid pens 400): "
+    "kid pens by the 3rd, all by the 5th"
+)
 _CalendarRound = tuple[int, TaskCategory, str, str]
 _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
     (
@@ -141,24 +201,106 @@ _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
         "(kids too young for ET get it in the kids' rounds)",
     ),
     (11, TaskCategory.VACCINE, "goat_pox_round", "Goat Pox round ({year})"),
-    (1, TaskCategory.VACCINE, "ccpp_round", "CCPP round ({year})"),
-    (
-        1,
-        TaskCategory.DEWORMING,
-        "deworming_round",
-        "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
-    ),
-    (
-        6,
-        TaskCategory.DEWORMING,
-        "deworming_round",
-        "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
-    ),
+    (2, TaskCategory.DEWORMING, PREKIDDING_WORM_CHECK_KEY, _PREKIDDING_WORM_CHECK_TITLE),
+    (6, TaskCategory.DEWORMING, WORM_CHECK_ROUND_KEY, _WORM_CHECK_TITLE),
+    (8, TaskCategory.DEWORMING, WORM_CHECK_ROUND_KEY, _WORM_CHECK_TITLE),
+    (10, TaskCategory.DEWORMING, WORM_CHECK_ROUND_KEY, _WORM_CHECK_TITLE),
+)
+
+# health-08-worm-checks (CAL-ECTOPARASITE): the external-parasite check on
+# 1 February (end of winter, before the heat) and 1 October (end of the
+# monsoon's tick season, before winter's lice and mange), in place of the
+# 182-day spray round of every goat ("ectoparasite_spray_round", which named
+# Butox). Every goat is looked over; only infested goats and their pen-mates
+# are treated, with a synthetic pyrethroid (deltamethrin, cypermethrin,
+# flumethrin), never an organophosphate (levamisole's toxicity rises with
+# them), on a dry, mild morning; a late-pregnant doe is only spot-treated.
+# The title is the sprayer's only text on this plain duty, so it keeps the
+# label cautions: ICAR-CIRG's 9-11 am, and IIL Tikkil's 'Do not treat ill,
+# weak, exhausted or thirsty animals' (at most 199 characters for any
+# month). The test dip, the organophosphate caution and the acaricide's
+# withdrawal live in the medicine register (models/medicine_reference.py,
+# services/medicines.py: a treatment record naming an acaricide shows the
+# procedure and, for a pen, the test dip; an organophosphate or amitraz is
+# cautioned; cypermethrin holds 3 days, others by the label rule). The duty
+# carries a 'Record a treatment' link (api/_shared.task_treatment_record_url).
+# A plain duty, not a herd round: no programme, no list. Issued in its own
+# month only, like the worm checks it shares a handling with.
+#
+# medicine-fu-01 (OD-7, pa-27 part 2): a pen's treatment for ticks counts 5
+# goats' ticks before treating and leaves a recheck duty for days 5 to 7
+# (services/tick_checks); a recorded failure moves the farm's tick drug from
+# the pyrethroids to amitraz, then to the drug the vet names. The title then
+# names that drug ('amitraz only', 'vet's drug only'): the sweep stores the
+# variant (title_args.acaricide) when it issues the duty, reading the tick
+# state only then, and task_out shows the current variant on every PENDING
+# check (ectoparasite_check_display; no refresh pass). The withdrawal floors
+# of the acaricides and tick fever medicines live in the medicine register.
+ECTOPARASITE_CHECK_ROUND_KEY = "ectoparasite_check_round"
+_ECTOPARASITE_CHECK_TITLE = (
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
+    "pyrethroid only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
+    "late-pregnant does: spot only"
+)
+# The weather, health and spot-only clauses are the register's rules for any
+# acaricide (CAL-ECTOPARASITE; ICAR-CIRG 9-11 am); amitraz's own label limits
+# are in the acaricide procedure ('by its label').
+_ECTOPARASITE_CHECK_TITLE_AMITRAZ = (
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
+    "amitraz only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
+    "late-pregnant does: spot only"
+)
+_ECTOPARASITE_CHECK_TITLE_VET = (
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; "
+    "vet's drug only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; "
+    "late-pregnant does: spot only"
+)
+
+
+def ectoparasite_check_title(drug: str) -> tuple[str, str | None]:
+    """The external-parasite check's title template for the farm's tick drug
+    (PYRETHROID: the register's base title, byte for byte) and the
+    title_args.acaricide it stores (None for the base)."""
+    if drug == "AMITRAZ":
+        return _ECTOPARASITE_CHECK_TITLE_AMITRAZ, "AMITRAZ"
+    if drug == "VET":
+        return _ECTOPARASITE_CHECK_TITLE_VET, "VET"
+    return _ECTOPARASITE_CHECK_TITLE, None
+
+
+def ectoparasite_check_display(
+    task: Task, drug: str | None
+) -> tuple[str, dict[str, object]] | None:
+    """The title and args a PENDING external-parasite check shows in the
+    farm's current tick state (``drug``; None: not read), or None to show the
+    stored ones (another duty, a closed check, a row without its month)."""
+    if (
+        drug is None
+        or task.title_key != ECTOPARASITE_CHECK_ROUND_KEY
+        or task.status != TaskStatus.PENDING.value
+    ):
+        return None
+    month = task.title_args.get("month")
+    year = task.title_args.get("year")
+    if month is None or year is None:
+        return None
+    template, acaricide = ectoparasite_check_title(drug)
+    args = {key: value for key, value in task.title_args.items() if key != "acaricide"}
+    if acaricide is not None:
+        args["acaricide"] = acaricide
+    return template.format(month=month, year=year), args
+
+
+_CALENDAR_CHECKS: tuple[_CalendarRound, ...] = (
+    (2, TaskCategory.SPRAYING, ECTOPARASITE_CHECK_ROUND_KEY, _ECTOPARASITE_CHECK_TITLE),
+    (10, TaskCategory.SPRAYING, ECTOPARASITE_CHECK_ROUND_KEY, _ECTOPARASITE_CHECK_TITLE),
 )
 
 # (task category, lookback days, title key, title). Interval rounds fire when
 # the farm has no duty of that category due inside the window (lookback days
-# behind today through _INTERVAL_FORWARD_DEDUPE_DAYS ahead of it).
+# behind today through _INTERVAL_FORWARD_DEDUPE_DAYS ahead of it). The
+# 182-day spray round became the external-parasite check above and the
+# 30-day FAMACHA round the seasonal one below (health-08-worm-checks).
 _IntervalRound = tuple[TaskCategory, int, str, str]
 _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
     (
@@ -166,12 +308,6 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
         182,
         "hoof_trimming_round",
         "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
-    ),
-    (
-        TaskCategory.SPRAYING,
-        182,
-        "ectoparasite_spray_round",
-        "Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does",
     ),
     (
         TaskCategory.DISINFECTION,
@@ -185,16 +321,99 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
         "monthly_weighing_round",
         "Monthly weighing round — record weights; grow-out buckets first",
     ),
-    (
-        TaskCategory.FAMACHA,
-        30,
-        "famacha_round",
-        (
-            "FAMACHA scoring round — check eyelid conjunctiva color (anemia); "
-            "score and treat scores 4-5"
-        ),
-    ),
 )
+
+# health-08-worm-checks (CAL-FAMACHA, decided 18 December 2026): FAMACHA and
+# the Five Point Check (eyelid, jaw, body score, tail and nose) every
+# FAMACHA_ROUND_DAYS. From 1 June to 31 October (FAMACHA_WET_SEASON_MONTHS,
+# Nizamabad's rains and the barber's pole worm season) every goat from 1
+# month of age; from 1 November to 31 May the late-pregnant, kidding and
+# nursing pens (FAMACHA_DOE_PENS) every 14 days and every pen every
+# FAMACHA_ALL_PENS_DRY_SEASON_DAYS, from 2 months. A worm check that was not
+# skipped is that fortnight's scoring (a skipped one scored nobody):
+# deworming_round for every pen, from June to October every goat from
+# 1 month, the ones it does not list too; the pre-kidding check for the doe
+# pens. ACSRPC/WormX: every 2 weeks in the peak season, 3-4 weeks outside
+# it, and does around kidding more often. The titles carry the drench rules,
+# the doe pens' levamisole ban and the nose rule (a FAMACHA duty's title is
+# the only text the scorer sees on the tablet); stored scores, the weekly
+# rescore of a pen with more than 10% at 4-5, the cull list and the Bakrid
+# males' last routine scoring 28 days before Bakrid are tst-scores'. The VET
+# preset gets the duty (permissions.TASK_CATEGORY_ROLE_MAP), as before.
+FAMACHA_ROUND_DAYS = 14
+FAMACHA_ALL_PENS_DRY_SEASON_DAYS = 28
+FAMACHA_WET_SEASON_MONTHS: frozenset[int] = frozenset({6, 7, 8, 9, 10})
+FAMACHA_DOE_PENS: tuple[str, ...] = (
+    Bucket.PREGNANCY_LATE.value,
+    Bucket.DELIVERY.value,
+    Bucket.RECOVERY.value,
+)
+# A scoring already due within this many days ahead (a restored or
+# hand-moved row) stands for today's: FAMACHA duties are never created by
+# hand (the manual-duty endpoint takes FEED, CLEANING and OTHER only).
+_FAMACHA_FORWARD_DAYS = 7
+FAMACHA_ROUND_KEY = "famacha_round"
+FAMACHA_WET_SEASON_ROUND_KEY = "famacha_wet_season_round"
+FAMACHA_DOE_PENS_ROUND_KEY = "famacha_doe_pens_round"
+# CAL-FAMACHA: a runny nose with fever may be PPR, a scheduled disease
+# under the PCICDA Act 2009, reported the same day: isolate the goat and tell
+# the owner at once. Every FAMACHA title ends with it, and the worm-check
+# guide gives the full rule (temperature, mouth sores, scours). Never write
+# PPR in a FAMACHA title: health.template_names_for_task would then map the
+# duty to the PPR programme.
+FAMACHA_NOSE_RULE = "runny nose + fever: isolate, report"
+_FAMACHA_TITLES: dict[str, str] = {
+    # From 1 June to 31 October: every goat from 1 month. A kid under 2
+    # months is drenched only at 4-5 or with bottle jaw (CAL-FAMACHA).
+    FAMACHA_WET_SEASON_ROUND_KEY: (
+        "FAMACHA and Five Point Check, from 1 month: deworm 4-5, bottle jaw; 2 months+: "
+        "body score under 2, 3 if under 18 months, buck, near kidding/nursing, thin, "
+        f"scouring; {FAMACHA_NOSE_RULE}"
+    ),
+    # From 1 November to 31 May, every 28 days: every goat from 2 months.
+    FAMACHA_ROUND_KEY: (
+        "FAMACHA and Five Point Check, from 2 months: deworm 4-5, bottle jaw or body score "
+        "under 2; 3 only if under 18 months, a buck, near kidding/nursing, thin, scouring; "
+        f"{FAMACHA_NOSE_RULE}"
+    ),
+    # From 1 November to 31 May, between the all-pen rounds: the does' pens,
+    # every goat of which is in a class drenched at 3. 'near kidding' is the
+    # late-pregnant and kidding does, from day 100 (the register: no
+    # levamisole for PREGNANCY_LATE or DELIVERY does); a nursing doe may still
+    # have levamisole.
+    FAMACHA_DOE_PENS_ROUND_KEY: (
+        "FAMACHA and Five Point Check, late-pregnant, kidding and nursing pens, 2 months+: "
+        "deworm 3-5, bottle jaw or body score under 2, no levamisole near kidding; "
+        f"{FAMACHA_NOSE_RULE}"
+    ),
+}
+
+
+def _famacha_title(title_key: str) -> str:
+    """The English title of one of the FAMACHA rounds."""
+    return _FAMACHA_TITLES[title_key]
+
+
+# health-08-worm-checks (LITTER-CHECKS, Q6): kid-pen counts in place of a
+# per-litter day-100 check. On the 15th of a month whose next month's kids'
+# round gives a kid in a kid pen its 4-month vaccines (the course's first-dose
+# step with FMD, PPR and Goat Pox), when the kid pens were last counted (a
+# worm check, of any kind, that listed a goat now in a kid pen) more than
+# KID_PEN_COUNT_MAX_AGE_DAYS before that 15th: one pooled dung sample per kid
+# pen, so a pen at its 400 eggs per gram is drenched at least 7 days before
+# the live vaccines (H08-GAP). A herd round of the kid pens' goats from 2
+# months, credited with nothing earlier, like every worm check.
+KID_PEN_COUNT_DAY = 15
+KID_PEN_COUNT_MAX_AGE_DAYS = 75
+_KID_PEN_WORM_COUNT_TITLE = (
+    "Kid-pen worm count ({month} {year}) — FAMACHA and one pooled dung sample per kid pen; "
+    "deworm a pen at 400 eggs/g or more, at least 7 days before next month's 4-month vaccines"
+)
+
+
+def _kid_pen_worm_count_title(month_name: str, year: int) -> str:
+    return _KID_PEN_WORM_COUNT_TITLE.format(month=month_name, year=year)
+
 
 # Programme identities of the herd-level vaccination/deworming rounds this
 # module issues. Retention keeps herd-level rows with these keys (and their
@@ -209,11 +428,35 @@ _INTERVAL_ROUNDS: tuple[_IntervalRound, ...] = (
 # the record that its catch-up was issued, so it is kept the same way, and
 # so is the catch-up round a voided health record issues (hfu-09,
 # services/health_void.py): it is the evidence of the dose asked again.
+#
+# A series the cadence no longer issues stays registered, by name, in
+# RETIRED_HERD_ROUND_KEYS: its rows on a farm's board are still the record
+# of the rounds that ran and of the animals dosed or excluded in them.
+# ccpp_round is the January CCPP round removed by cadence-jan27 (register
+# CAL-CCPP: "key kept for history").
+RETIRED_HERD_ROUND_KEYS: frozenset[str] = frozenset({"ccpp_round"})
 CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
     {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS}
     | {_PPR_TITLE_KEY}
+    # health-08-worm-checks: the kid-pen count is a herd worm-check series
+    # too (its targets and the drenches or exclusions recorded on them).
+    | {KID_PEN_WORM_COUNT_KEY}
+    | RETIRED_HERD_ROUND_KEYS
     | YOUNG_STOCK_ROUND_KEYS
     | {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+    # herd-round-deferrals-and-spacing: the owed-dose rounds are a cadence
+    # herd series too (their targets, doses and exclusions are the record of
+    # who was owed what).
+    | {OWED_DOSE_SESSION_ROUND_KEY}
+)
+# herd-round-deferrals-and-spacing (R27): the worm-check months (the
+# DEWORMING calendar rounds': February, June, August and October). On the 1st
+# of one of them the owed PPR, Goat Pox, FMD, HS and CCPP doses wait for the
+# 15th, at least 10 days after the drench-by-the-5th (register H08-GAP).
+WORM_CHECK_MONTHS: frozenset[int] = frozenset(
+    month
+    for month, category, _key, _title in _CALENDAR_ROUNDS
+    if category == TaskCategory.DEWORMING
 )
 
 _DAILY_MORNING_FEED_TITLE_KEY = "morning_feed_routine"
@@ -386,8 +629,15 @@ async def _materialize_herd_round(
     booster programme (the protocol's FMD, ET+TT or Goat Pox) is credited
     only while its booster date is still ahead; from that date the round's
     dose is that animal's booster. A vet-set next-due date on the animal's
-    latest dose likewise ends its credit on that date, as on the schedule
-    (see precredit_recent_coverage).
+    latest dose likewise ends its credit on that date, as on the schedule,
+    and on a completed course lengthens it only up to the programme's next
+    whole-herd round less 28 days: no duty asks a dated repeat on its date
+    yet, so a date short of that round is asked now (hfu-08 verification
+    round 1; see precredit_recent_coverage). A dose dated on the snapshot
+    day itself is the round's own dose and counts whatever its date, and so
+    does one given while the round is open (credit_open_rounds; round 2);
+    a juvenile PPR or Goat Pox dose's date counts while it is after the
+    snapshot day, until the animal is 7 months old.
     """
     # The cohort rule reads only the duty's server-owned identity, so an
     # unsaved row describes it exactly (the same rule the snapshot applies).
@@ -451,6 +701,13 @@ async def _ensure_calendar_rounds(
     on the next load. The probe reads only task rows, so these rows must
     outlive their cycle: retention keeps CADENCE_HERD_ROUND_KEYS herd rows
     until ``retention_cadence_round_days`` (docs/data-retention.md).
+
+    A worm check (WORM_CHECK_ROUND_KEYS, health-08-worm-checks) is issued in
+    its own month only, never late: it is a check of the pens as they stand
+    before a kidding window or in the rains, and a check of a month already
+    past (a June check found in September) is history, not an overdue duty.
+    The month's check still comes on the first sweep that finds someone to
+    list, so a new farm gets it the day it records its first goats.
     """
     if not round_eligible:
         return False
@@ -462,7 +719,9 @@ async def _ensure_calendar_rounds(
             reference.month,
         )
         _month_start, month_end = _month_bounds(occurrence)
-        if not is_current_month and month_end < backfill_floor:
+        if not is_current_month and (
+            month_end < backfill_floor or title_key in WORM_CHECK_ROUND_KEYS
+        ):
             continue
         if await _herd_round_occurrence_exists(
             db, farm_id, category=category, title_key=title_key, occurrence=occurrence
@@ -519,6 +778,272 @@ async def _ensure_interval_rounds(db: AsyncSession, farm_id: int, reference: dat
         )
         created = True
     return created
+
+
+async def _ensure_calendar_checks(db: AsyncSession, farm_id: int, reference: date) -> bool:
+    """The calendar's plain checks due in ``reference``'s month (_CALENDAR_CHECKS:
+    the external-parasite check on 1 February and 1 October).
+
+    One herd-level duty per (title key, month, year), in any status: the same
+    server-owned identity as a herd round's (_herd_round_occurrence_exists),
+    so no other spraying duty stands in for it and a skipped check is not
+    issued again. Issued in its own month only, due on the sweep's day; a
+    month already past is never issued late.
+    """
+    created = False
+    for round_month, category, title_key, title_template in _CALENDAR_CHECKS:
+        if round_month != reference.month:
+            continue
+        occurrence = reference.replace(day=1)
+        if await _herd_round_occurrence_exists(
+            db, farm_id, category=category, title_key=title_key, occurrence=occurrence
+        ):
+            continue
+        month_name = _MONTH_NAMES[reference.month - 1]
+        args: dict[str, object] = {
+            "month": month_name,
+            "year": reference.year,
+            "due_date": reference.isoformat(),
+        }
+        if title_key == ECTOPARASITE_CHECK_ROUND_KEY:
+            # medicine-fu-01: the farm's tick drug, read only when the check
+            # is issued (a sweep that issues nothing reads no tick state).
+            from .tick_checks import farm_tick_drug_for
+
+            title_template, acaricide = ectoparasite_check_title(
+                await farm_tick_drug_for(db, farm_id)
+            )
+            if acaricide is not None:
+                args["acaricide"] = acaricide
+        await _add_task(
+            db,
+            farm_id,
+            title_template.format(month=month_name, year=reference.year),
+            reference,
+            category,
+            title_key=title_key,
+            title_args=args,
+        )
+        created = True
+    return created
+
+
+def _herd_worm_check_clause(title_keys: frozenset[str]) -> ColumnElement[bool]:
+    """A herd-level worm-check round of one of ``title_keys``."""
+    return and_(
+        Task.category == TaskCategory.DEWORMING.value,
+        Task.animal_id.is_(None),
+        Task.purchase_batch_id.is_(None),
+        Task.title_key.in_(sorted(title_keys)),
+    )
+
+
+async def _kid_pens_last_counted(db: AsyncSession, farm_id: int, upto: date) -> date | None:
+    """The due date of the latest worm check of any kind, not skipped and due
+    on or before ``upto`` (the sweep's day), that listed a goat now in a kid
+    pen: the last time the kid pens gave a pooled sample. A check that listed
+    no kid-pen goat (every kid under 2 months then) did not count them."""
+    kid_pens = list(WORM_CHECK_PENS[KID_PEN_WORM_COUNT_KEY])
+    return (
+        await db.execute(
+            select(func.max(Task.due_date)).where(
+                Task.farm_id == farm_id,
+                _herd_worm_check_clause(WORM_CHECK_ROUND_KEYS),
+                Task.status != TaskStatus.SKIPPED.value,
+                Task.due_date <= upto,
+                exists(
+                    select(HealthRoundTarget.task_id)
+                    .join(Animal, Animal.id == HealthRoundTarget.animal_id)
+                    .where(
+                        HealthRoundTarget.task_id == Task.id,
+                        Animal.current_bucket.in_(kid_pens),
+                    )
+                ),
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _kid_due_live_vaccines_next_month(
+    db: AsyncSession, farm_id: int, reference: date
+) -> bool:
+    """Next month's kids' round would give a round-eligible goat in a kid pen
+    its first dose of FMD, PPR or Goat Pox (the course's 4-month step: its
+    programmes among DEWORM_GAP_PROGRAMMES), as next_month_round_takes
+    decides it on ``reference``."""
+    course = await load_course(db)
+    names = sorted(
+        {
+            programme.name
+            for step in course_steps(course)
+            if step.kind == "first_dose"
+            for programme in step.programmes
+            if programme.name in DEWORM_GAP_PROGRAMMES
+        }
+    )
+    if not names:
+        return False
+    loaded = await with_early_courses(db, farm_id, course, names=names)
+    takes = [
+        next_month_round_takes(programme, "first_dose", reference)
+        for programme in loaded
+        if programme.name in names
+    ]
+    probe = (
+        await db.execute(
+            select(Animal.id)
+            .where(
+                round_eligibility_clause(farm_id),
+                Animal.current_bucket.in_(list(WORM_CHECK_PENS[KID_PEN_WORM_COUNT_KEY])),
+                or_(*takes),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
+
+
+async def _ensure_kid_pen_worm_count(
+    db: AsyncSession, farm_id: int, reference: date, *, round_eligible: bool = True
+) -> bool:
+    """The kid-pen count (KID_PEN_WORM_COUNT_KEY; register LITTER-CHECKS, Q6).
+
+    From the KID_PEN_COUNT_DAY of a month, once per month (the server-owned
+    identity, in any status): when the kid pens were last counted more than
+    KID_PEN_COUNT_MAX_AGE_DAYS before that day (never, on a new farm) and
+    next month's kids' round would give a goat in a kid pen its 4-month
+    vaccines. Measured on the 15th, so a later sweep that month does not
+    issue the count once a check turns 76 days old. The checks read are
+    those due up to the sweep's day: a worm check due after the 15th (a new
+    farm's first August check, say) counted the kid pens this month, so no
+    count asks them for a second pooled sample. A herd round of the kid pens'
+    goats from 2 months, due on the sweep's day; no earlier drench is
+    credited. Deferred, like every herd round, while no animal is
+    round-eligible.
+    """
+    if not round_eligible or reference.day < KID_PEN_COUNT_DAY:
+        return False
+    if await _herd_round_occurrence_exists(
+        db,
+        farm_id,
+        category=TaskCategory.DEWORMING,
+        title_key=KID_PEN_WORM_COUNT_KEY,
+        occurrence=reference.replace(day=1),
+    ):
+        return False
+    counted_on = reference.replace(day=KID_PEN_COUNT_DAY)
+    last = await _kid_pens_last_counted(db, farm_id, reference)
+    if last is not None and (counted_on - last).days <= KID_PEN_COUNT_MAX_AGE_DAYS:
+        return False
+    if not await _kid_due_live_vaccines_next_month(db, farm_id, reference):
+        return False
+    month_name = _MONTH_NAMES[reference.month - 1]
+    materialized = await _materialize_herd_round(
+        db,
+        farm_id,
+        _kid_pen_worm_count_title(month_name, reference.year),
+        reference,
+        TaskCategory.DEWORMING,
+        title_key=KID_PEN_WORM_COUNT_KEY,
+        title_args={"month": month_name, "year": reference.year, "due_date": reference.isoformat()},
+        snapshot_day=reference,
+    )
+    return materialized is not None
+
+
+async def _latest_scoring(
+    db: AsyncSession, farm_id: int, scoring: ColumnElement[bool], upto: date
+) -> date | None:
+    return (
+        await db.execute(
+            select(func.max(Task.due_date)).where(
+                Task.farm_id == farm_id, scoring, Task.due_date <= upto
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _doe_pens_occupied(db: AsyncSession, farm_id: int) -> bool:
+    probe = (
+        await db.execute(
+            select(Animal.id)
+            .where(
+                Animal.farm_id == farm_id,
+                Animal.status == AnimalStatus.ACTIVE.value,
+                Animal.current_bucket.in_(list(FAMACHA_DOE_PENS)),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
+
+
+async def _ensure_famacha_rounds(db: AsyncSession, farm_id: int, reference: date) -> bool:
+    """The seasonal FAMACHA round (CAL-FAMACHA), at most one per sweep.
+
+    A scoring is a FAMACHA duty in any status (a skipped round still stands
+    for its fortnight, as every interval round's does) or a worm check that
+    was not skipped (a skipped check scored nobody), due on or before
+    ``reference`` plus _FAMACHA_FORWARD_DAYS. Every pen is scored by an
+    all-pen FAMACHA round (a key-less legacy one too) and by the worm check
+    of every pen, which from June to October scores every goat from 1 month,
+    the young kids and the goats in purchase-batch quarantine it does not
+    list too, as its title, the worm-check guide and the round panel say; the
+    doe pens also by a doe-pen round and the pre-kidding check. From June to
+    October an all-pen round from 1 month comes FAMACHA_ROUND_DAYS after
+    every pen was last scored; from November to May an all-pen round from
+    2 months comes FAMACHA_ALL_PENS_DRY_SEASON_DAYS after it, and in between
+    a doe-pen round FAMACHA_ROUND_DAYS after the doe pens were last scored,
+    while a goat stands in one of them. Issued in the worm checks' sweep
+    after them, so a worm check declared today is today's scoring.
+    """
+    horizon = reference + timedelta(days=_FAMACHA_FORWARD_DAYS)
+    famacha = Task.category == TaskCategory.FAMACHA.value
+    every_pen = or_(
+        and_(
+            famacha,
+            or_(Task.title_key.is_(None), Task.title_key != FAMACHA_DOE_PENS_ROUND_KEY),
+        ),
+        and_(
+            _herd_worm_check_clause(frozenset({WORM_CHECK_ROUND_KEY})),
+            Task.status != TaskStatus.SKIPPED.value,
+        ),
+    )
+    last_every_pen = await _latest_scoring(db, farm_id, every_pen, horizon)
+    since_every_pen = (reference - last_every_pen).days if last_every_pen is not None else None
+    due_key: str | None = None
+    if reference.month in FAMACHA_WET_SEASON_MONTHS:
+        if since_every_pen is None or since_every_pen >= FAMACHA_ROUND_DAYS:
+            due_key = FAMACHA_WET_SEASON_ROUND_KEY
+    elif since_every_pen is None or since_every_pen >= FAMACHA_ALL_PENS_DRY_SEASON_DAYS:
+        due_key = FAMACHA_ROUND_KEY
+    else:
+        doe_pens = or_(
+            famacha,
+            and_(
+                _herd_worm_check_clause(
+                    frozenset({WORM_CHECK_ROUND_KEY, PREKIDDING_WORM_CHECK_KEY})
+                ),
+                Task.status != TaskStatus.SKIPPED.value,
+            ),
+        )
+        last_doe_pens = await _latest_scoring(db, farm_id, doe_pens, horizon)
+        if (
+            last_doe_pens is None or (reference - last_doe_pens).days >= FAMACHA_ROUND_DAYS
+        ) and await _doe_pens_occupied(db, farm_id):
+            due_key = FAMACHA_DOE_PENS_ROUND_KEY
+    if due_key is None:
+        return False
+    await _add_task(
+        db,
+        farm_id,
+        _famacha_title(due_key),
+        reference,
+        TaskCategory.FAMACHA,
+        title_key=due_key,
+        title_args={"due_date": reference.isoformat()},
+    )
+    return True
 
 
 async def _ensure_ppr_round(
@@ -783,6 +1308,113 @@ async def _ensure_buck_rotations(db: AsyncSession, farm_id: int, reference: date
     return created
 
 
+async def _owed_session_exists(
+    db: AsyncSession, farm_id: int, session: date, components: list[str]
+) -> bool:
+    """Whether an owed round of this session day and vaccines exists, in any
+    status (its server-owned identity: the key, the session, the
+    components). A SKIPPED one still stands for its session."""
+    return await _task_exists(
+        db,
+        farm_id,
+        Task.category == TaskCategory.VACCINE.value,
+        Task.animal_id.is_(None),
+        Task.purchase_batch_id.is_(None),
+        Task.title_key == OWED_DOSE_SESSION_ROUND_KEY,
+        Task.title_args["session"].as_string() == session.isoformat(),
+        Task.title_args["components"] == components,
+    )
+
+
+def _catch_up_festival(today: date) -> date | None:
+    """The Bakrid whose catch-up day ``today`` is (Bakrid + 7), or None."""
+    festival = guarded_bakrid(today - timedelta(days=1))
+    if festival is not None and festival + timedelta(days=BAKRID_CATCH_UP_DAYS) == today:
+        return festival
+    return None
+
+
+async def _ensure_owed_dose_sessions(db: AsyncSession, farm_id: int, today: date) -> bool:
+    """The owed-dose rounds of ``today`` (herd-round-deferrals-and-spacing, R27).
+
+    Issued only on a session day (VACCINATION_SESSION_DAYS: the 1st and the
+    15th) or a Bakrid catch-up day, judged that day with every fact and every
+    ask (health_rounds.list_owed_session_candidates), so no owed round is
+    ever issued mid-half-month: a goat that becomes listable later waits for
+    the next session. On the 1st of a worm-check month (WORM_CHECK_MONTHS)
+    the groups of DEWORM_GAP_PROGRAMMES wait for the 15th. A catch-up day
+    lists only the doses the Bakrid guard held for that festival, unless it
+    is a session day too (then one key, the union). One round per (session,
+    group, part), in any status; the clostridial groups are issued first, so
+    an FMD dose is judged against the ET or tetanus dose listed the same day
+    (FMD_CLOSTRIDIAL_SPACING), then the others, then FMD.
+    """
+    session_day = today.day in VACCINATION_SESSION_DAYS
+    festival = _catch_up_festival(today)
+    if not session_day and festival is None:
+        return False
+    worm_first = today.day == VACCINATION_SESSION_DAYS[0] and today.month in WORM_CHECK_MONTHS
+    clostridial = set(FMD_CLOSTRIDIAL_PROGRAMMES)
+
+    def worm_allowed(group: tuple[str, ...]) -> bool:
+        return not (worm_first and set(group) & set(DEWORM_GAP_PROGRAMMES))
+
+    def clostridial_stage(group: tuple[str, ...]) -> bool:
+        return bool(set(group) & clostridial) and worm_allowed(group)
+
+    def other_stage(group: tuple[str, ...]) -> bool:
+        return not set(group) & clostridial and "FMD" not in group and worm_allowed(group)
+
+    def fmd_stage(group: tuple[str, ...]) -> bool:
+        return "FMD" in group and worm_allowed(group)
+
+    stages: tuple[Callable[[tuple[str, ...]], bool], ...] = (
+        clostridial_stage,
+        other_stage,
+        fmd_stage,
+    )
+    created = False
+    for stage in stages:
+        groups = await list_owed_session_candidates(
+            db,
+            farm_id,
+            today,
+            group_filter=stage,
+            festival=festival,
+            festival_only=not session_day,
+        )
+        for group in groups:
+            components = list(group.components)
+            if await _owed_session_exists(db, farm_id, today, components):
+                continue
+            ids = list(group.animal_ids)
+            chunks = [ids[at : at + MAX_BATCH_COUNT] for at in range(0, len(ids), MAX_BATCH_COUNT)]
+            for part, chunk in enumerate(chunks, start=1):
+                title_args: dict[str, object] = {
+                    "session": today.isoformat(),
+                    "components": components,
+                    "animal_ids": chunk,
+                    "part": part,
+                    "parts": len(chunks),
+                    "due_date": today.isoformat(),
+                }
+                if festival is not None:
+                    title_args["festival"] = festival.isoformat()
+                materialized = await _materialize_herd_round(
+                    db,
+                    farm_id,
+                    owed_session_title(components, today, part, len(chunks)),
+                    today,
+                    TaskCategory.VACCINE,
+                    title_key=OWED_DOSE_SESSION_ROUND_KEY,
+                    title_args=title_args,
+                    snapshot_day=today,
+                )
+                created |= materialized is not None
+        await db.flush()
+    return created
+
+
 async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     """Bring the farm's recurring husbandry calendar onto the task board.
 
@@ -839,7 +1471,18 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     created |= await _ensure_young_stock_rounds(
         db, farm.id, business_today, round_eligible=round_eligible
     )
+    # herd-round-deferrals-and-spacing: the owed-dose rounds of a session day
+    # or a Bakrid catch-up day (the refresh of the open rounds' rows runs
+    # last, below).
+    created |= await _ensure_owed_dose_sessions(db, farm.id, business_today)
+    # health-08-worm-checks: the kid-pen count, the external-parasite check
+    # and, after every worm check of the sweep, the seasonal FAMACHA round.
+    created |= await _ensure_kid_pen_worm_count(
+        db, farm.id, business_today, round_eligible=round_eligible
+    )
+    created |= await _ensure_calendar_checks(db, farm.id, business_today)
     created |= await _ensure_interval_rounds(db, farm.id, business_today)
+    created |= await _ensure_famacha_rounds(db, farm.id, business_today)
     created |= await _ensure_daily_feed_routine(db, farm.id, business_today)
     created |= await _ensure_daily_water_check(db, farm.id, business_today)
     # feeding-05: one grouped reorder duty for the Farm Manager, closed when
@@ -849,6 +1492,18 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
         db, farm.id, business_today, timezone_name=farm.timezone
     )
     created |= await _ensure_buck_rotations(db, farm.id, business_today)
+    # herd-round-deferrals-and-spacing (RI11): rows for the reasons that began
+    # after an open vaccine round took its goats in (a hold placed mid-round,
+    # a doe entering her quiet period, a mark on another list), committed with
+    # the sweep (MC1). It is the sweep's last lock-taking step: its task locks
+    # are SKIP LOCKED, and nothing after it waits on another lock while it
+    # holds a round task. The owed listing above judges each goat live and
+    # skips goats another open list asks, so running this last changes no
+    # listing; the rounds it completes close DONE, attributed to nobody.
+    inserted, completed_rounds = await refresh_round_deferrals(db, farm.id, business_today)
+    for finished in completed_rounds:
+        await complete_task(db, finished, None)
+    created |= inserted > 0 or bool(completed_rounds)
     if created:
         await db.flush()
         await db.commit()

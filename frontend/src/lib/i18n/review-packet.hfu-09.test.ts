@@ -10,11 +10,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import en, { type MessageKey } from "./en";
-import { NATIVE_REVIEW_FLAGS, NATIVE_REVIEW_REFUSAL_KEYS, REVIEW_PACKET_PATH } from "./review-packet";
+import {
+  MEDICINE_FU_01_NEW_KEYS,
+  NATIVE_REVIEW_FLAGS,
+  NATIVE_REVIEW_REFUSAL_KEYS,
+  REVIEW_PACKET_PATH,
+} from "./review-packet";
 
+// medicine-fu-01 added void lines of its own (flagged as new there).
+const LATER = new Set<string>(MEDICINE_FU_01_NEW_KEYS);
 const NEW_KEYS = (Object.keys(en) as MessageKey[]).filter(
   (key) =>
-    key.startsWith("health.void.") ||
+    (key.startsWith("health.void.") && !LATER.has(key)) ||
     key === "health.round.combinedHint" ||
     key === "health.table.actions" ||
     key === "taskGen.health_record_void_catch_up_round" ||

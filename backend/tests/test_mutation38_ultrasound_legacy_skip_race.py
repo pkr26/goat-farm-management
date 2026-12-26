@@ -61,10 +61,16 @@ async def test_scan_preserves_a_real_concurrent_skip_of_a_retained_unlinked_appo
     original_skip = skip_task
 
     async def pause_prepared_skip(
-        db: AsyncSession, task: Task, user: User, reason: str | None = None
+        db: AsyncSession,
+        task: Task,
+        user: User,
+        reason: str | None = None,
+        *,
+        performed_at: datetime | None = None,
     ) -> Task:
         nonlocal skip_pid, first_skipped_at, first_actor
-        result = await original_skip(db, task, user, reason)
+        # The route passes the device's time for the skip (duties-02).
+        result = await original_skip(db, task, user, reason, performed_at=performed_at)
         if task.id == appointment_id:
             assert task.status == "SKIPPED" and task.completed_at is None
             pid = await db.scalar(text("SELECT pg_backend_pid()"))

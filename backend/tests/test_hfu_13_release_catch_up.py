@@ -258,7 +258,8 @@ async def test_batch_bought_while_the_round_was_open_is_caught_up_when_it_closed
     assert catch_up.title_args == {
         "batch_id": scenario.batch_id,
         "components": ["CCPP"],
-        "min_age_months": None,
+        # health-07: CCPP's own first-dose age (its placeholder 3 months).
+        "min_age_months": 3,
         "source_task_ids": [scenario.ccpp],
         "due_date": RELEASED.isoformat(),
     }
@@ -588,7 +589,8 @@ async def test_an_open_round_settles_no_component_of_a_merged_catch_up(
     assert catch_up.title_args is not None
     assert catch_up.title_args["components"] == ["CCPP", HS]
     assert catch_up.title_args["source_task_ids"] == sorted([seasons.this_year, et_hs])
-    assert catch_up.title_args["min_age_months"] is None
+    # health-07: the oldest gate of the merged sources (HS's 4 months).
+    assert catch_up.title_args["min_age_months"] == 4
     assert await required_components(catch_up.id) == ["CCPP", HS]
     assert set(await targets(catch_up.id)) == set(seasons.arrivals)
     assert set(seasons.arrivals) <= set(await targets(seasons.last_year))

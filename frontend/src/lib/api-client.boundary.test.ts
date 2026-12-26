@@ -260,10 +260,11 @@ describe("single-flight refresh", () => {
 });
 
 describe("request timeout budgets", () => {
-  it("aborts a wedged refresh fetch at exactly 10 s", async () => {
+  it("answers a wedged refresh's caller at exactly 10 s, and ends its requests at 20 s and 30 s", async () => {
     vi.useFakeTimers();
     setAccessToken("t");
-    fetchMock.mockImplementationOnce(
+    // security-12: every refresh request hangs until aborted.
+    fetchMock.mockImplementation(
       (_input: RequestInfo | URL, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -282,23 +283,43 @@ describe("request timeout budgets", () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await outcome).toEqual({ kind: "unavailable" });
+    const request = fetchMock.mock.calls[0][1]?.signal as AbortSignal;
+    // The caller's deadline does not abandon the request: a rotated cookie
+    // may still be on its way.
+    expect(request.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(request.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request.aborted).toBe(true);
+    // Never answered: presented once more, with a 10 s cap of its own.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const represent = fetchMock.mock.calls[1][1]?.signal as AbortSignal;
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(represent.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(represent.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Let the flight release the cookie lock and its single-flight slot.
+    await vi.advanceTimersByTimeAsync(1);
   });
 
   it("fails a queued refresh waiting on a stuck cookie lock at exactly 62 s", async () => {
     vi.useFakeTimers();
     setAccessToken(jwtWithClaims({ sub: 1 }));
-    // The first refresh holds the origin-wide cookie lock forever (wedged
-    // proxy); a second, same-actor refresh must give up at the lock budget.
+    // A sign-in holds the origin-wide cookie lock forever (a wedged proxy and
+    // a fetch that ignores its abort); a refresh must give up at the lock
+    // budget. (A refresh holder can no longer wedge it: security-12 caps
+    // its requests at 20 s and 10 s even when fetch ignores the abort.)
     fetchMock.mockImplementationOnce(
       () => new Promise<Response>(() => {}),
     );
-    const first = refreshSessionDetailed();
+    const signIn = apiFetch("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: "a@b.test", password: "x" }),
+    }).catch(() => undefined);
     // A 0 ms advance flushes the microtask hops up to the fetch call.
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    // A new sign-in supersedes the epoch so the second refresh is a NEW
-    // single-flight entry that must queue behind the wedged holder.
-    setAccessToken(jwtWithClaims({ sub: 2 }));
     let secondSettled = false;
     const second = refreshSessionDetailed().then((value) => {
       secondSettled = true;
@@ -313,7 +334,7 @@ describe("request timeout budgets", () => {
     vi.useRealTimers();
     // The holder stays wedged on purpose; nothing else in this file needs
     // the cookie lock afterwards.
-    void first;
+    void signIn;
   });
 
   it("aborts an ordinary request at exactly 60 s", async () => {

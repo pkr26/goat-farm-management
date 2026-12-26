@@ -44,7 +44,7 @@ from app.api.health import NEXT_DUE_SHORT_GAP_DETAIL
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, Transaction
 from app.schemas.health import GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL
-from app.services.young_stock import lacks_valid_dose, load_course
+from app.services.young_stock import lacks_valid_dose, load_course, with_early_courses
 
 from .conftest import owner_with_farm
 from .test_cadence import (
@@ -181,7 +181,10 @@ async def schedule_row(
 
 async def lacks(animal_id: int, programme_name: str, snapshot_day: date) -> bool:
     async with get_sessionmaker()() as db:
-        (programme,) = [item for item in await load_course(db) if item.name == programme_name]
+        animal = await db.get(Animal, animal_id)
+        assert animal is not None
+        course = await with_early_courses(db, animal.farm_id, await load_course(db))
+        (programme,) = [item for item in course if item.name == programme_name]
         found = (
             await db.execute(
                 select(Animal.id).where(
@@ -192,7 +195,7 @@ async def lacks(animal_id: int, programme_name: str, snapshot_day: date) -> bool
     return found is not None
 
 
-async def three_month_round(farm_id: int) -> int:
+async def four_month_round(farm_id: int) -> int:
     (found,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
@@ -266,11 +269,12 @@ async def test_a_plausible_vet_date_and_a_three_week_drench_need_no_confirmation
 @pytest.mark.parametrize(
     ("template", "event_type", "threshold", "booster_round"),
     [
-        ("FMD", "VACCINE", 18, True),
-        ("Goat Pox", "VACCINE", 18, True),
-        ("Enterotoxaemia (ET)", "VACCINE", 18, True),
+        ("FMD", "VACCINE", 21, True),
+        # health-07: live Goat Pox has no booster, so the 14-day floor.
+        ("Goat Pox", "VACCINE", 14, False),
+        ("Enterotoxaemia (ET)", "VACCINE", 21, True),
         # HS has a booster interval but no young-stock booster round.
-        ("Haemorrhagic Septicaemia (HS)", "VACCINE", 18, False),
+        ("Haemorrhagic Septicaemia (HS)", "VACCINE", 21, False),
         ("PPR", "VACCINE", 14, False),
         ("ET + TT pre-kidding", "VACCINE", 14, False),
         ("Deworming", "DEWORMING", 14, False),
@@ -284,8 +288,8 @@ async def test_the_threshold_is_the_booster_less_the_lead_or_fourteen_days(
     booster_round: bool,
 ) -> None:
     """A gap one day under the threshold is refused, the threshold itself
-    records. A booster programme's threshold is its 25-day booster less the
-    7-day cohort lead; a programme without a booster interval takes 14 days
+    records. A booster programme's threshold is its 28-day booster less the
+    7-day cohort lead (health-07); a programme without a booster interval takes 14 days
     (the pre-kidding ET + TT course's second dose 15 days later passes). The
     schedule-templates list carries the same number for the health form."""
     headers, _farm_id = await new_farm(client)
@@ -381,6 +385,9 @@ async def test_a_short_follow_up_on_a_treatment_is_not_checked(
             "next_due_date": "2026-11-23",
             "schedule_template_name": "Vet treatment plan",
             "next_due_authority": VET,
+            # medicine-fu-01 (pa-22): the antibiotic's prescription.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
     )
     assert resp.status_code == 201, resp.text
@@ -393,13 +400,14 @@ async def test_a_sellers_dose_before_the_purchase_date_needs_the_flag_and_then_c
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The spec's grower: purchase 10 Nov 2026, estimated birth 10 Jun 2026,
-    PPR on 15 Sep 2026 by the seller's card. Without the flag the chronology
-    refusal is unchanged; with it the dose is recorded, the course counts it
-    as a valid PPR dose and December's 3-month kids' round credits it, so it
-    asks him only for FMD and Goat Pox."""
+    PPR on 15 Oct 2026 by the seller's card (at 4 months; since health-07 a
+    live dose counts from 7 days before the 4-month age). Without the flag
+    the chronology refusal is unchanged; with it the dose is recorded, the
+    course counts it as a valid PPR dose and December's 4-month kids' round
+    credits it, so it asks him only for FMD and Goat Pox."""
     headers, farm_id = await new_farm(client)
     animal = await grower(client, headers)
-    seller_ppr = dose(animal, "PPR", date(2026, 9, 15), notes="Seller's vaccination card")
+    seller_ppr = dose(animal, "PPR", date(2026, 10, 15), notes="Seller's vaccination card")
 
     refused = await post(client, headers, seller_ppr)
     assert refused.status_code == 422, refused.text
@@ -410,13 +418,13 @@ async def test_a_sellers_dose_before_the_purchase_date_needs_the_flag_and_then_c
     recorded = await post(client, headers, seller_ppr | {"given_before_purchase": True})
     assert recorded.status_code == 201, recorded.text
     (event,) = json_objects(recorded.json())
-    assert event["date"] == "2026-09-15"
+    assert event["date"] == "2026-10-15"
     assert not await lacks(animal, "PPR", date(2026, 12, 1))
     assert await lacks(animal, "FMD", date(2026, 12, 1))
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
     await run_ensure(farm_id)
-    december = await three_month_round(farm_id)
+    december = await four_month_round(farm_id)
     assert animal in await round_target_ids(december)
     assert [
         (row.animal_id, row.component, row.health_event_id)
@@ -424,7 +432,7 @@ async def test_a_sellers_dose_before_the_purchase_date_needs_the_flag_and_then_c
     ] == [(animal, "PPR", event["id"])]
 
     row = await schedule_row(client, headers, animal, "PPR")
-    assert row["last_done"] == "2026-09-15"
+    assert row["last_done"] == "2026-10-15"
     assert row["status"] == "DONE"
 
 
@@ -439,7 +447,7 @@ async def test_a_sellers_doses_recorded_after_the_round_opened_are_credited_to_i
     animal = await grower(client, headers)
     freeze_business_date(monkeypatch, date(2026, 12, 1))
     await run_ensure(farm_id)
-    december = await three_month_round(farm_id)
+    december = await four_month_round(farm_id)
     assert await round_target_ids(december) == [animal]
     assert await round_coverage(december) == []
 
@@ -447,7 +455,7 @@ async def test_a_sellers_doses_recorded_after_the_round_opened_are_credited_to_i
         recorded = await post(
             client,
             headers,
-            dose(animal, name, date(2026, 9, 15), given_before_purchase=True),
+            dose(animal, name, date(2026, 10, 15), given_before_purchase=True),
         )
         assert recorded.status_code == 201, recorded.text
     assert sorted(row.component for row in await round_coverage(december)) == [
@@ -579,12 +587,12 @@ async def test_the_schedule_shows_the_vets_date_as_the_booster_date_of_a_lone_do
     client: httpx.AsyncClient,
 ) -> None:
     """FMD on 5 Nov 2025 with the vet's date of 15 Jan 2026: Booster due and
-    Next due both read 15 Jan (before: Booster due 30 Nov, the computed
-    25 days). A dose without the vet's date keeps the computed booster date,
+    Next due both read 15 Jan (before: Booster due 3 Dec, the computed
+    28 days). A dose without the vet's date keeps the computed booster date,
     and PPR (no booster interval) has no booster date even with a vet date."""
     headers, _farm_id = await new_farm(client)
-    vet = await kid(client, headers, "VET-15JAN", born=date(2025, 8, 1))
-    plain = await kid(client, headers, "PLAIN", born=date(2025, 8, 1))
+    vet = await kid(client, headers, "VET-15JAN", born=date(2025, 7, 1))
+    plain = await kid(client, headers, "PLAIN", born=date(2025, 7, 1))
     recorded = await post(
         client, headers, dose(vet, "FMD", date(2025, 11, 5), vet_next_due=date(2026, 1, 15))
     )
@@ -599,8 +607,8 @@ async def test_the_schedule_shows_the_vets_date_as_the_booster_date_of_a_lone_do
     assert row["booster_due"] == "2026-01-15"
     assert row["next_due"] == "2026-01-15"
     plain_row = await schedule_row(client, headers, plain, "FMD")
-    assert plain_row["booster_due"] == "2025-11-30"
-    assert plain_row["next_due"] == "2025-11-30"
+    assert plain_row["booster_due"] == "2025-12-03"
+    assert plain_row["next_due"] == "2025-12-03"
     ppr_row = await schedule_row(client, headers, vet, "PPR")
     assert ppr_row["booster_due"] is None
     assert ppr_row["next_due"] == "2026-11-05"
@@ -667,12 +675,19 @@ def test_the_checklist_records_a_sellers_dose_on_the_new_release() -> None:
         "As soon as the dose is recorded, each open round that lists the animal credits it by "
         "that rule: a kids' round stops asking for it",
         "tell the crew not to dose that animal in those rounds",
-        # health-fu-05 D2: the reason names only the claimed vaccine, after the
-        # round's other vaccines are recorded (an exclusion stops them all).
+        # hfu-08 re-baseline (register Q2: undocumented claims are vaccinated,
+        # not excluded): health-fu-05 D2's exclusion over a seller's dose with
+        # no card, naming only the claimed vaccine, is gone from step 1.
+        "A seller's dose with no card or no reliable date is not recorded, and the animal is "
+        "vaccinated, not excluded",
+        "whose seller says he gave PPR but has no card gets all three vaccines through the round",
+    ):
+        assert sentence in seller, sentence
+    for gone in (
         "exclude it with a reason naming only the claimed vaccine",
         'with the reason "PPR given by the seller on <date>, no card"',
     ):
-        assert sentence in seller, sentence
+        assert gone not in seller, gone
     # The on-farm doses still go in before the upgrade, in their own paragraph.
     assert "Do it before the upgrade, on the release still serving" not in seller
     assert "Do it before the upgrade, on the release still serving" in _squash(step_one)

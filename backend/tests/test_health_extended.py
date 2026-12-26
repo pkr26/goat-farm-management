@@ -27,6 +27,7 @@ from app.db import get_sessionmaker
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm, provisioned_worker_login
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_tasks_extended import add_worker, make_custom_role, worker_headers
 from .type_helpers import Headers, JsonObject, json_object, json_objects
 
@@ -139,6 +140,16 @@ async def complete_quarantine_prerequisites(
         if task["category"] == "BUCKET_MOVE":
             continue
         if task["category"] in {"VACCINE", "DEWORMING"}:
+            # herd-round-deferrals-and-spacing: the duty's own (linked) review,
+            # which leaves out the goats the one deferral rule defers today
+            # (the default all-female batch of unknown age gets no goat pox:
+            # its day-30 duty closes on an empty set).
+            reviewed = await client.post(
+                "/api/health/events/preview",
+                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task["id"]},
+                headers=headers,
+            )
+            assert reviewed.status_code == 200, reviewed.text
             response = await post_event(
                 client,
                 headers,
@@ -146,6 +157,7 @@ async def complete_quarantine_prerequisites(
                 purchase_batch_id=batch_id,
                 type=task["category"],
                 task_id=task["id"],
+                expected_animal_ids=reviewed.json()["target_animal_ids"],
             )
         else:
             response = await client.post(f"/api/tasks/{task['id']}/complete", headers=headers)
@@ -242,13 +254,15 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     animal = await make_animal(client, headers)
     past = today() - timedelta(days=10)
     future = today() + timedelta(days=180)
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         animal_id=animal["id"],
         type="DEWORMING",
         date=iso(past),
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         disease_target="Deworming",
         dose="5 ml",
         route="ORAL",
@@ -261,7 +275,7 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     )
     event = events[0]
     assert event["date"] == iso(past)
-    assert event["product_name"] == "Albendazole"
+    assert event["product_name"] == "Fenbendazole"
     assert event["disease_target"] == "Deworming"
     assert event["dose"] == "5 ml"
     assert event["route"] == "ORAL"
@@ -271,7 +285,7 @@ async def test_record_event_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     assert event["notes"] == "first round"
     # round-trips through the list endpoint unchanged
     listed = await list_events(client, headers)
-    assert listed[0]["product_name"] == "Albendazole"
+    assert listed[0]["product_name"] == "Fenbendazole"
     assert listed[0]["animal_tag"] == animal["tag_number"]
 
 
@@ -635,13 +649,15 @@ async def test_batch_scope_targets_batch_animals_and_links_batch(
     batch = await make_batch(client, headers, count=3)
     detail = await get_batch(client, headers, batch["id"])
     batch_animal_ids = {a["id"] for a in detail["animals"]}
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=batch["id"],
         type="DEWORMING",
-        product_name="Albendazole + Ivermectin",
+        product_name="Fenbendazole + Ivermectin",
     )
     assert len(events) == 3
     assert {e["animal_id"] for e in events} == batch_animal_ids
@@ -669,10 +685,31 @@ async def test_batch_scope_ends_with_quarantine_release(
         client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
     )
     assert resp.status_code == 400, resp.text
-    events = await record_event(
-        client, headers, scope="bucket", bucket="FOUNDATION", type="VACCINE"
+    # herd-round-deferrals-and-spacing repair 1 (RI9): the released does were
+    # bought 50 days ago, so the one deferral rule's bought-doe clause (may be
+    # in kid for 213 days) leaves them out of an unnamed vaccine: their
+    # protocol PPR dose is an adult PPR dose, so the first reason that reads
+    # one is PPR_POSSIBLE_PREGNANCY; the record names exactly those goats as
+    # already given it.
+    preview = await client.post(
+        "/api/health/events/preview",
+        json={"scope": "bucket", "bucket": "FOUNDATION"},
+        headers=headers,
     )
-    assert len(events) == 2
+    assert preview.status_code == 200, preview.text
+    saved = await post_vaccine_answering(
+        client,
+        headers,
+        {
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "type": "VACCINE",
+            "expected_animal_ids": preview.json()["target_animal_ids"],
+        },
+        given_anyway={animal["id"]: {"PPR_POSSIBLE_PREGNANCY"} for animal in detail["animals"]},
+    )
+    assert saved.status_code == 201, saved.text
+    assert len(saved.json()) == 2
 
 
 async def test_scope_excludes_dead_animals(client: httpx.AsyncClient) -> None:
@@ -1089,6 +1126,9 @@ async def test_withdrawal_until_on_the_event_date_is_accepted(client: httpx.Asyn
         animal_id=animal["id"],
         type="TREATMENT",
         withdrawal_until=iso(today()),
+        # medicine-register (CAL-BAKRID): a treatment naming no medicine holds
+        # 28 days, so a shorter typed date needs the vet's authority.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
     assert events[0]["withdrawal_until"] == iso(today())
 
@@ -1161,13 +1201,15 @@ async def test_event_completes_linked_deworming_task(client: httpx.AsyncClient) 
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     deworm_task = next(t for t in detail["tasks"] if t["category"] == "DEWORMING")
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm_task["id"],
     )
     batch = await list_batches(client, headers)
@@ -1198,13 +1240,15 @@ async def test_linked_deworming_duty_validates_target_and_files_the_deworming_te
     assert wrong.status_code == 422, wrong.text
     assert wrong.json()["detail"] == "Disease target does not match the linked task"
 
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm["id"],
     )
     assert events[0]["schedule_template_name"] == "Deworming"
@@ -1224,13 +1268,15 @@ async def test_deworming_duty_canonicalises_a_blank_disease_target(
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     deworm_task = next(t for t in detail["tasks"] if t["category"] == "DEWORMING")
+    # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+    # from 6 months, or one of unknown age, so this drench is fenbendazole.
     events = await record_event(
         client,
         headers,
         scope="batch",
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
-        product_name="Albendazole",
+        product_name="Fenbendazole",
         task_id=deworm_task["id"],
     )
     assert [event["disease_target"] for event in events] == ["Deworming", "Deworming"]
@@ -1504,6 +1550,9 @@ async def test_sale_and_cull_blocked_during_medicine_withdrawal(
         type="TREATMENT",
         product_name="Antibiotic",
         withdrawal_until=iso(today() + timedelta(days=7)),
+        # medicine-register (CAL-BAKRID): a product the register cannot read
+        # holds at least 28 days, so the typed 7-day hold needs the vet's word.
+        withdrawal_authority="Dr. Rao, Rx 12",
     )
     for status in ("SOLD", "CULLED"):
         response = await client.post(
@@ -1742,7 +1791,8 @@ async def test_schedule_row_shape(client: httpx.AsyncClient) -> None:
     for row in schedule["rows"]:
         assert isinstance(row["template_id"], int)
         assert row["template_name"]
-        assert row["status"] in {"DONE", "OVERDUE", "UPCOMING", "UNKNOWN"}
+        assert row["status"] in {"DONE", "OVERDUE", "UPCOMING", "UNKNOWN", "NOT_APPLICABLE"}
+        assert row["programme_tier"] in {"CORE", "CONDITIONAL", "TRIGGERED", "ADVISORY"}
         assert set(row) == {
             "template_id",
             "template_name",
@@ -1752,6 +1802,9 @@ async def test_schedule_row_shape(client: httpx.AsyncClient) -> None:
             "last_done",
             "next_due",
             "status",
+            # health-07 (register H07-TIERS, H07-VALUES).
+            "programme_tier",
+            "below_min_age_dose",
         }
 
 
@@ -1761,11 +1814,11 @@ async def test_schedule_young_animal_upcoming(client: httpx.AsyncClient) -> None
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
     fmd = row_by_name(schedule, "FMD")
-    expected_first = add_months(dob, 3)
+    # health-07 (register H07-VALUES): FMD first at 4 months, booster 4 weeks.
+    expected_first = add_months(dob, 4)
     assert fmd["first_due"] == iso(expected_first)
     assert fmd["status"] == "UPCOMING"
-    # FMD booster is 3.5 weeks (24.5 days, rounded half-up to 25) after the first dose
-    assert fmd["booster_due"] == iso(expected_first + timedelta(days=25))
+    assert fmd["booster_due"] == iso(expected_first + timedelta(days=28))
     assert fmd["last_done"] is None
     assert fmd["next_due"] is None
 
@@ -1775,9 +1828,15 @@ async def test_schedule_old_animal_without_events_is_overdue(client: httpx.Async
     dob = today() - timedelta(days=400)
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
-    for name in ["FMD", "PPR", "Goat Pox", "CCPP", "Deworming"]:
+    for name in ["FMD", "PPR", "Goat Pox", "Enterotoxaemia (ET)"]:
         row = row_by_name(schedule, name)
         assert row["status"] == "OVERDUE", name
+        assert row["last_done"] is None
+    # health-07 (register H07-TIERS): only CORE programmes are ever OVERDUE;
+    # a CONDITIONAL or TRIGGERED one with no dose is not needed.
+    for name in ["CCPP", "Deworming"]:
+        row = row_by_name(schedule, name)
+        assert row["status"] == "NOT_APPLICABLE", name
         assert row["last_done"] is None
 
 
@@ -1788,8 +1847,9 @@ async def test_schedule_unknown_dob_gives_unknown_status(client: httpx.AsyncClie
     fmd = row_by_name(schedule, "FMD")
     assert fmd["status"] == "UNKNOWN"
     assert fmd["first_due"] is None
-    # Deworming is herd-wide recurring with no age-based first dose → due now
-    assert row_by_name(schedule, "Deworming")["status"] == "OVERDUE"
+    # Deworming is TRIGGERED since health-07 (by a worm check, never by the
+    # calendar): with no dose recorded it is not needed.
+    assert row_by_name(schedule, "Deworming")["status"] == "NOT_APPLICABLE"
 
 
 async def test_schedule_uses_estimated_dob_for_purchased_stub(
@@ -1803,9 +1863,9 @@ async def test_schedule_uses_estimated_dob_for_purchased_stub(
     assert stub["estimated_dob"] == iso(add_months(batch_date, -7))
     schedule = await get_schedule(client, headers, stub["id"])
     fmd = row_by_name(schedule, "FMD")
-    expected_first = add_months(add_months(batch_date, -7), 3)
+    expected_first = add_months(add_months(batch_date, -7), 4)
     assert fmd["first_due"] == iso(expected_first)
-    assert fmd["status"] == "OVERDUE"  # ~4 months old at arrival, 10 months now
+    assert fmd["status"] == "OVERDUE"  # 7 months old at arrival, 9 months now
 
 
 async def test_schedule_done_after_matching_vaccine_event(client: httpx.AsyncClient) -> None:
@@ -1817,14 +1877,29 @@ async def test_schedule_done_after_matching_vaccine_event(client: httpx.AsyncCli
     schedule = await get_schedule(client, headers, animal["id"])
     ppr = row_by_name(schedule, "PPR")
     assert ppr["last_done"] == iso(today())
-    assert ppr["next_due"] == iso(add_months(today(), 12))  # annual field-convention revaccination
+    # Every 3 years since health-07 (register H07-VALUES).
+    assert ppr["next_due"] == iso(add_months(today(), 36))
     assert ppr["status"] == "DONE"
 
 
 async def test_schedule_overdue_when_repeat_window_lapsed(client: httpx.AsyncClient) -> None:
+    """A boosted FMD course whose last dose is 7 months old is OVERDUE (FMD
+    repeats every 6 months). Deworming has no calendar repeat since health-07
+    (TRIGGERED, register H07-VALUES): a drench 7 months ago reads DONE with
+    no next date, never OVERDUE."""
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=700)))
     done_date = today() - timedelta(days=210)  # 7 months ago
+    for given in (done_date - timedelta(days=28), done_date):
+        await record_event(
+            client,
+            headers,
+            animal_id=animal["id"],
+            type="VACCINE",
+            date=iso(given),
+            disease_target="FMD",
+            product_name="FMD vaccine",
+        )
     await record_event(
         client,
         headers,
@@ -1832,13 +1907,18 @@ async def test_schedule_overdue_when_repeat_window_lapsed(client: httpx.AsyncCli
         type="DEWORMING",
         date=iso(done_date),
         disease_target="Deworming",
-        product_name="Albendazole",
+        # medicine-register (CAL-DEWORMING): albendazole is cautioned for a doe
+        # from 6 months, so this drench is fenbendazole.
+        product_name="Fenbendazole",
     )
     schedule = await get_schedule(client, headers, animal["id"])
+    fmd = row_by_name(schedule, "FMD")
+    assert fmd["last_done"] == iso(done_date)
+    assert fmd["next_due"] == iso(add_months(done_date, 6))
+    assert fmd["status"] == "OVERDUE"  # the 6-month window has lapsed
     deworm = row_by_name(schedule, "Deworming")
     assert deworm["last_done"] == iso(done_date)
-    assert deworm["next_due"] == iso(add_months(done_date, 6))  # SPEC: every 6 months
-    assert deworm["status"] == "OVERDUE"  # the 6-month window has lapsed
+    assert (deworm["next_due"], deworm["status"]) == (None, "DONE")
 
 
 async def test_schedule_et_tt_abbreviation_matches_et_template(client: httpx.AsyncClient) -> None:
@@ -1907,11 +1987,14 @@ async def test_schedule_tetanus_product_files_under_standalone_tt_template(
 async def test_schedule_done_without_repeat_has_no_next_due(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, date_of_birth=iso(today() - timedelta(days=200)))
+    # medicine-register (I28): a vaccination is never the drench; the drench
+    # is a treatment filed under its programme.
     await record_event(
         client,
         headers,
         animal_id=animal["id"],
-        type="VACCINE",
+        type="TREATMENT",
+        schedule_template_name="Anti-coccidial drench",
         product_name="Anti-coccidial drench",
     )
     schedule = await get_schedule(client, headers, animal["id"])
@@ -2298,6 +2381,10 @@ async def test_movement_hold_blocks_sale_until_referenced_clearance(
         type="TREATMENT",
         disease_target="Reportable-condition concern",
         suspected_scheduled_disease=True,
+        # medicine-register (CAL-BAKRID): a treatment naming no medicine holds
+        # 28 days unless it says no medicine was given; this report gave none,
+        # so only the movement hold stands between her and the sale.
+        no_medicine_given=True,
     )
     assert held.status_code == 201, held.text
 
@@ -2915,6 +3002,10 @@ async def test_quarantine_deworming_via_linked_batch_scope(client: httpx.AsyncCl
         purchase_batch_id=detail["batch"]["id"],
         type="DEWORMING",
         product_name="Albendazole/Closantel oral + Ivermectin SC",
+        # medicine-register (Q18): the v1 day-4 text names albendazole or
+        # closantel, so the record says which was given (closantel: albendazole
+        # is cautioned for these does, CAL-DEWORMING).
+        alternatives_given=["closantel"],
         task_id=deworm_task["id"],
         cost=300,
     )
@@ -2929,7 +3020,11 @@ async def test_batch_events_visible_in_health_log_with_batch_link(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
-    batch = await make_batch(client, headers, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
+    batch = await make_batch(client, headers, count=2, sex="M")
     await record_event(
         client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
     )
@@ -3042,13 +3137,13 @@ async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncCl
 
 
 async def test_schedule_ppr_has_no_booster(client: httpx.AsyncClient) -> None:
-    """SPEC: PPR first dose at 3 months, no booster, repeat every 3 years."""
+    """SPEC: PPR first dose at 4 months (health-07), no booster, repeat every 3 years."""
     headers = await owner_with_farm(client)
     dob = today() - timedelta(days=30)
     animal = await make_animal(client, headers, date_of_birth=iso(dob))
     schedule = await get_schedule(client, headers, animal["id"])
     ppr = row_by_name(schedule, "PPR")
-    assert ppr["first_due"] == iso(add_months(dob, 3))
+    assert ppr["first_due"] == iso(add_months(dob, 4))
     assert ppr["booster_due"] is None
     assert ppr["status"] == "UPCOMING"
 
@@ -3058,7 +3153,8 @@ async def test_schedule_timing_notes_seeded(client: httpx.AsyncClient) -> None:
     animal = await make_animal(client, headers)
     schedule = await get_schedule(client, headers, animal["id"])
     assert "September" in row_by_name(schedule, "FMD")["timing_note"]
-    assert "June" in row_by_name(schedule, "Deworming")["timing_note"]
+    # health-07 (register H07-VALUES): deworming is by a worm check.
+    assert "FAMACHA" in row_by_name(schedule, "Deworming")["timing_note"]
 
 
 async def test_schedule_last_done_uses_latest_matching_event(client: httpx.AsyncClient) -> None:
@@ -3079,7 +3175,11 @@ async def test_schedule_last_done_uses_latest_matching_event(client: httpx.Async
 async def test_health_log_orders_across_mixed_scopes(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, tag="SOLO-1")
-    batch = await make_batch(client, headers, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
+    batch = await make_batch(client, headers, count=2, sex="M")
     old = today() - timedelta(days=5)
     await record_event(
         client, headers, animal_id=animal["id"], type="TREATMENT", date=iso(old), notes="old"
@@ -3170,6 +3270,10 @@ async def test_health_event_with_cost_creates_expense_transaction(
         type="TREATMENT",
         product_name="Meloxicam",
         cost=150.0,
+        # medicine-fu-01 (pa-22): a pain and fever medicine needs the vet's
+        # prescription.
+        vet_name="Dr Rao",
+        prescription_ref="Rx 1",
     )
     fin = (await client.get("/api/finance", headers=headers)).json()
     vet_txns = [t for t in fin["transactions"] if t["category"] == "VET" and t["amount"] == 150.0]
@@ -3208,12 +3312,17 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
     supplier named after a disease used to decide which programme item a
     quarantine duty belonged to."""
     headers = await owner_with_farm(client)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
     batch = await make_batch(
         client,
         headers,
         count=1,
         supplier="PPR Traders",
         date=iso(today() - timedelta(days=50)),
+        sex="M",
     )
     detail = await get_batch(client, headers, batch["id"])
     et_task = next(t for t in detail["tasks"] if "ET + Tetanus" in t["title"])
@@ -3236,6 +3345,9 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
     assert half.json()["detail"] == "Disease target does not match the linked task"
 
     # The correct entry is accepted and filed under the real programme item.
+    # herd-round-deferrals-and-spacing re-baseline: given 30 days ago, so the
+    # FMD dose below is not within the week after it (the one deferral rule
+    # holds FMD 7 days after an ET or tetanus dose, register CAL-FMD).
     events = await record_event(
         client,
         headers,
@@ -3245,6 +3357,7 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
         product_name="Raksha-ET",
         disease_target="ET + TT",
         task_id=et_task["id"],
+        date=iso(today() - timedelta(days=30)),
     )
     assert events[0]["schedule_template_name"] == "Enterotoxaemia (ET)"
 
@@ -3356,12 +3469,14 @@ async def test_tag_number_cannot_hijack_the_pre_kidding_vaccine_template(
         task_id=pre_kidding["id"],
     )
     assert recorded[0]["schedule_template_name"] == "ET + TT pre-kidding"
-    # ...and it is filed under THAT template id: the pre-kidding duty is not the
-    # annual ET programme item, whose schedule row must stay untouched.
+    # ...and it is filed under THAT template id, not the annual ET one. hfu-08
+    # re-baseline (register Q4: the pre-kidding dose counts as ET and TT
+    # everywhere): the annual ET row now shows it as her ET dose (before,
+    # it stayed untouched).
     schedule = await get_schedule(client, headers, doe["id"])
     annual_et = row_by_name(schedule, "Enterotoxaemia (ET)")
-    assert annual_et["last_done"] is None
-    assert annual_et["status"] != "DONE"
+    assert annual_et["last_done"] == recorded[0]["date"]
+    assert annual_et["status"] == "DONE"
 
 
 async def test_event_type_must_match_the_linked_task(client: httpx.AsyncClient) -> None:
@@ -3611,6 +3726,9 @@ async def test_treatment_follow_up_date_is_recordable(client: httpx.AsyncClient)
         next_due_date=iso(today() + timedelta(days=14)),
         schedule_template_name="Recheck course",
         next_due_authority="Dr. Rao",
+        # medicine-fu-01 (pa-22): the antibiotic's prescription.
+        vet_name="Dr. Rao",
+        prescription_ref="Rx 1",
     )
     assert events[0]["next_due_date"] == iso(today() + timedelta(days=14))
     assert events[0]["schedule_template_name"] == "Recheck course"
@@ -3678,8 +3796,12 @@ async def test_schedule_templates_lists_the_only_names_events_accept(
     assert "Deworming" in names
     by_name = {item["name"]: item for item in templates}
     assert by_name["Deworming"]["event_type"] == "DEWORMING"
+    # health-07: the coccidiosis drench is a TREATMENT programme.
+    assert by_name["Anti-coccidial drench"]["event_type"] == "TREATMENT"
     assert all(
-        item["event_type"] == "VACCINE" for name, item in by_name.items() if name != "Deworming"
+        item["event_type"] == "VACCINE"
+        for name, item in by_name.items()
+        if name not in ("Deworming", "Anti-coccidial drench")
     )
 
     # Every advertised name must actually be accepted by the write path.
@@ -3687,7 +3809,10 @@ async def test_schedule_templates_lists_the_only_names_events_accept(
         "/api/animals",
         json={
             "tag_number": "TPL-1",
-            "sex": "F",
+            # herd-round-deferrals-and-spacing re-baseline: a buck, since a doe
+            # in BREEDING or just bought may be in kid, and the one deferral
+            # rule leaves her out of a live vaccine such as the first template.
+            "sex": "M",
             "source": "PURCHASED",
             "current_bucket": "BREEDING",
         },

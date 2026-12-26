@@ -4,7 +4,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Baby, GitBranch, HeartPulse, Scale } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -21,6 +21,7 @@ import {
   useMovementRestrictionHistoryApiHealthRestrictionsAnimalIdGet,
   useMoveBucketApiAnimalsAnimalIdMovePost,
   useRecordWeightApiAnimalsAnimalIdWeightPost,
+  useSaleCheckApiAnimalsAnimalIdSaleCheckGet,
 } from "@/api/generated/endpoints";
 import {
   MoveInToBucket,
@@ -30,6 +31,7 @@ import {
   type AnimalProfileOut,
   type HealthEventOut,
 } from "@/api/generated/models";
+import { BackLink } from "@/components/back-link";
 import { DataTableCard } from "@/components/data-table-card";
 import { EmptyState } from "@/components/empty-state";
 import { HealthEventVoidDialog } from "@/components/health-event-void-dialog";
@@ -68,6 +70,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api-client";
+import { useBackLinkLabel } from "@/lib/back-link";
 import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { bucketAllowsSex } from "@/lib/bucket-sex";
 import { enumLabel } from "@/lib/enum-labels";
@@ -1001,6 +1004,30 @@ function StatusDialog({
   });
   const necropsyDone = useWatch({ control, name: "necropsy_done" });
   const saleWeight = useWatch({ control, name: "sale_weight_kg" });
+  const statusDate = useWatch({ control, name: "date" });
+  // medicine-register: the sale facts for the chosen date (the withdrawal
+  // the sale is refused through, an FMD dose's 60-day carcass-blemish
+  // caution). Shown only; Sell is never disabled for them.
+  const saleCheckQuery = useSaleCheckApiAnimalsAnimalIdSaleCheckGet(
+    animalId,
+    statusDate ? { on: statusDate } : undefined,
+    // Round-6 repair: no cached answer. Each date is read afresh (gcTime 0),
+    // and so is each opening of the dialog, whose query stays mounted with
+    // the same date between openings (staleTime 0: enabling it reads again).
+    { query: { enabled: open && statusCanRecordSale(newStatus), retry: false, gcTime: 0, staleTime: 0 } },
+  );
+  /** The sale facts' state for the date chosen now: "loading" while they are
+   *  read (none of an earlier date's or opening's answer is shown), "error"
+   *  when they could not be read (the server still refuses a held sale). */
+  const saleCheckState: "none" | "loading" | "error" | "ready" = !statusCanRecordSale(newStatus)
+    ? "none"
+    : saleCheckQuery.isFetching || saleCheckQuery.isPending
+      ? "loading"
+      : saleCheckQuery.isError || saleCheckQuery.data?.status !== 200
+        ? "error"
+        : "ready";
+  const saleCheck =
+    saleCheckState === "ready" && saleCheckQuery.data?.status === 200 ? saleCheckQuery.data.data : undefined;
   /** value → label map for the root `items` prop, in the active language:
    * without it, Base UI's Select.Value renders the raw status code in the
    * closed trigger. */
@@ -1206,6 +1233,49 @@ function StatusDialog({
             />
             {errors.date && <p id="status-date-error" role="alert" className="text-sm text-destructive">{errors.date.message}</p>}
           </div>
+          {saleCheckState === "loading" ? (
+            <div data-testid="sale-check-loading">
+              <InlineLoading>{t("animalDetail.statusDialog.saleCheckLoading")}</InlineLoading>
+            </div>
+          ) : saleCheckState === "error" ? (
+            <p className="text-sm text-muted-foreground" data-tone="warning" data-testid="sale-check-failed">
+              {t("animalDetail.statusDialog.saleCheckFailed")}
+            </p>
+          ) : null}
+          {saleCheck?.withdrawal_until ? (
+            <p className="text-sm text-destructive" data-tone="destructive" data-testid="sale-check-withdrawal">
+              {t("animalDetail.statusDialog.withdrawalHold", { date: formatDate(saleCheck.withdrawal_until) })}
+            </p>
+          ) : null}
+          {saleCheck?.fmd_dose_date && saleCheck.fmd_caution_until ? (
+            <p
+              className="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+              data-tone="warning"
+              data-testid="sale-check-fmd"
+            >
+              {t("animalDetail.statusDialog.fmdBlemish", {
+                dose: formatDate(saleCheck.fmd_dose_date),
+                until: formatDate(saleCheck.fmd_caution_until),
+              })}
+            </p>
+          ) : null}
+          {statusCanRecordSale(newStatus) ? (
+            <details className="text-xs" data-testid="sale-holds-procedure">
+              <summary className="cursor-pointer">{t("animalDetail.statusDialog.saleHoldsTitle")}</summary>
+              <ol className="list-decimal space-y-1 pl-5">
+                {(
+                  [
+                    "animalDetail.statusDialog.saleHolds.step1",
+                    "animalDetail.statusDialog.saleHolds.step2",
+                    "animalDetail.statusDialog.saleHolds.step3",
+                    "animalDetail.statusDialog.saleHolds.step4",
+                  ] as const
+                ).map((key) => (
+                  <li key={key}>{t(key)}</li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
           {statusCanRecordSale(newStatus) && (
             <>
               {newStatus === StatusChangeInNewStatus.SOLD && (
@@ -1894,13 +1964,7 @@ function ProfileBody({
   return (
     <div className="space-y-6">
       <div>
-        <Link
-          href={backHref}
-          className="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          {backLabel}
-        </Link>
+        <BackLink href={backHref} label={backLabel} />
         <PageHeader
           title={
             <span className="inline-flex flex-wrap items-center gap-2">
@@ -2190,8 +2254,9 @@ function ProfileBody({
             )}
             {a.dam_id != null && (
               <Detail label={t("animalDetail.detail.dam")}>
+                {/* duties-06 (UI-030): the parent's back link names this animal. */}
                 <Link
-                  href={`/animals/${a.dam_id}`}
+                  href={withReturnTo(`/animals/${a.dam_id}`, `/animals/${a.id}`)}
                   className="font-medium text-primary hover:underline"
                 >
                   #{a.dam_id}
@@ -2201,7 +2266,7 @@ function ProfileBody({
             {a.sire_id != null && (
               <Detail label={t("animalDetail.detail.sire")}>
                 <Link
-                  href={`/animals/${a.sire_id}`}
+                  href={withReturnTo(`/animals/${a.sire_id}`, `/animals/${a.id}`)}
                   className="font-medium text-primary hover:underline"
                 >
                   #{a.sire_id}
@@ -2436,8 +2501,9 @@ function ProfileBody({
                   {profile.kids.map((k) => (
                     <TableRow key={k.id}>
                       <TableCell>
+                        {/* duties-06 (UI-030): the kid's back link names this parent. */}
                         <Link
-                          href={`/animals/${k.id}`}
+                          href={withReturnTo(`/animals/${k.id}`, `/animals/${a.id}`)}
                           className="font-medium text-foreground hover:text-primary"
                         >
                           {k.tag_number}
@@ -2568,13 +2634,9 @@ function AnimalProfilePageContent({ perms }: { perms: PermissionsState }) {
   const profile = query.data?.status === 200 ? query.data.data : undefined;
   const refresh = useProfileRefresh(animalId);
   const backHref = permittedAppPath(searchParams.get("returnTo"), can) ?? "/animals";
-  const backLabel = backHref.startsWith("/dashboard")
-    ? t("animalDetail.back.dashboard")
-    : backHref.startsWith("/tasks")
-      ? t("animalDetail.back.tasks")
-      : backHref.startsWith("/health")
-        ? t("animalDetail.back.health")
-        : t("animalDetail.back.animals");
+  // duties-06 (UI-030): the shared back-link words (lib/back-link.ts) also
+  // name the pens board, a purchase batch, another animal and the duty board.
+  const backLabel = useBackLinkLabel(backHref) ?? t("animalDetail.back.animals");
 
   if (!validAnimalId) {
     return (

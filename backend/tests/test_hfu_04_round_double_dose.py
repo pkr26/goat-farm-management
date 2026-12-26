@@ -5,7 +5,7 @@ three cases: the last month of its catch-up (a kid the kids' round asks and
 the herd round must not leave to it), a round left open past its month, and a
 round declared before the deploy. The evidence reconciles them, but only once
 a dose is recorded (credit_open_rounds). The September scenario: KID-MAY is on
-the September PPR herd round and the September 3-month kids' round. The vet
+the September PPR herd round and the September 4-month kids' round. The vet
 doses from the herd list in the morning; the record is entered at night. In
 the afternoon the kids' round's PPR pen review still lists KID-MAY, and it
 gets a second live PPR dose. With FMD, two doses days apart also count as the
@@ -98,17 +98,18 @@ async def pen_review(
 async def september_overlap(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Headers, int, int, int, Task, Task, Task]:
-    """The health-03 round-3 farm on 1 Sep 2025: KID-MAY (3 months on 15 May,
+    """The health-03 round-3 farm on 1 Sep 2025: KID-MAY (4 months on 15 Jan,
     in the last month of its catch-up) is on the PPR and FMD herd rounds and
-    on the 3-month kids' round; KID-AUG (3 months on 20 Aug) only on the
-    kids' round."""
+    on the 4-month kids' round; KID-AUG (4 months on 20 Aug) only on the
+    kids' round. (hfu-08 re-baseline, register Q2: the catch-up is 240 days,
+    so KID-MAY, the tag kept, is born 15 Sep 2024, not 15 Jan 2025.)"""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     older = json_int(
-        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2025, 2, 15)))["id"]
+        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2024, 9, 15)))["id"]
     )
     younger = json_int(
-        (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 5, 20)))["id"]
+        (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]
     )
     freeze_panel_date(monkeypatch, SEPTEMBER_1)
     await run_ensure(farm_id)
@@ -457,9 +458,10 @@ async def test_a_herd_round_due_in_the_future_cannot_be_started(
 async def test_the_et_hs_round_reports_hs_as_the_young_stock_gap(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ET + HS round leaves out kids under 4 months (ET's first-dose
-    age): the kids' rounds give them ET, but nothing gives them HS before
-    next May. The FMD round's kids get FMD from the kids' rounds: no gap."""
+    """The ET + HS round leaves out kids under 4 months (HS's first-dose
+    age since health-07; ET's is 2): the kids' rounds give them ET, but
+    nothing gives them HS before next May. The FMD round's kids get FMD from
+    the kids' rounds: no gap."""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     await make_kid(client, headers, "KID-MAR", sex="F", born=date(2025, 3, 10))
@@ -479,7 +481,7 @@ async def test_the_et_hs_round_reports_hs_as_the_young_stock_gap(
     fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
     fmd_body = (await client.get(f"/api/health/rounds/{fmd.id}", headers=headers)).json()
     assert fmd_body["young_stock_gap_components"] == []
-    assert fmd_body["young_stock_min_age_months"] == 3
+    assert fmd_body["young_stock_min_age_months"] == 4
 
     kids = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "September")
     kids_body = (await client.get(f"/api/health/rounds/{kids.id}", headers=headers)).json()
@@ -487,14 +489,19 @@ async def test_the_et_hs_round_reports_hs_as_the_young_stock_gap(
     assert kids_body["young_stock_min_age_months"] is None
 
 
-async def test_a_ccpp_round_has_no_age_gate_and_no_gap(client: httpx.AsyncClient) -> None:
+async def test_a_ccpp_round_is_gated_at_its_own_age_and_names_ccpp_as_the_gap(
+    client: httpx.AsyncClient,
+) -> None:
+    """health-07: every round is gated at its programmes' first-dose age,
+    CCPP's placeholder 3 months included; the kids' course gives no CCPP, so
+    a kid it leaves out has nothing else to get it from."""
     headers = await owner_with_farm(client)
     await make_herd_animal(client, headers, tag="HERD-1")
     task_id = await _seed_herd_round_task(headers, "CCPP round (2025)")
     body = (await client.get(f"/api/health/rounds/{task_id}", headers=headers)).json()
     assert body["required_components"] == ["CCPP"]
-    assert body["young_stock_gap_components"] == []
-    assert body["young_stock_min_age_months"] is None
+    assert body["young_stock_gap_components"] == ["CCPP"]
+    assert body["young_stock_min_age_months"] == 3
 
 
 SERVER_ERROR_PHRASES_TS = (

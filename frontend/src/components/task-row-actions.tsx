@@ -48,12 +48,15 @@ import { isWeighingNeedsWeightsRefusal } from "@/lib/server-error-phrases";
 import {
   permittedTaskActionPath,
   taskFormNotDueYet,
+  taskRequiresForm,
   taskSkipUnavailable,
   type PermissionCheck,
 } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
+import { treatmentHintKey } from "@/lib/task-treatment";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { safeAppPath } from "@/lib/utils";
+import { vaccineSkipHintKey } from "@/lib/vaccine-deferrals";
 
 export function RowActions({
   task,
@@ -105,6 +108,16 @@ export function RowActions({
   const dialogAttempt = useRef(0);
   const safeAction = safeAppPath(task.action_url);
   const permittedAction = permittedTaskActionPath(task.action_url, can);
+  // medicine-register: a FAMACHA, external-parasite, litter-check or
+  // liver-tonic duty treats goats with no record form of its own; its
+  // 'Record a treatment' link opens the health record with the type preset
+  // (only for a health.manage holder, as the record needs it).
+  const permittedTreatment =
+    task.status === "PENDING" ? permittedTaskActionPath(task.treatment_record_url, can) : null;
+  // herd-round-deferrals-and-spacing (verification round 2, P2 step 4): a
+  // vaccine list's skip dialog says what the skip does to the goats it left
+  // out, so an owner putting a round off (no vaccine in stock) leaves it open.
+  const vaccineSkipHint = vaccineSkipHintKey(task);
   const actionButtonClass = touch ? "h-11 px-4" : undefined;
   /** Completing a recurring duty immediately schedules its successor, for
    * every category (duties-01) — a one-tap destructive-ish action requires a
@@ -275,6 +288,24 @@ export function RowActions({
               {t("tasks.openStock")}
             </Link>
           )}
+          {permittedTreatment ? (
+            <>
+              <Link
+                href={withReturnTo(permittedTreatment, returnTo)}
+                data-testid={`treat-${task.id}`}
+                className={buttonVariants({
+                  variant: "outline",
+                  size: "sm",
+                  className: touch ? "h-11 px-4" : undefined,
+                })}
+              >
+                {t("tasks.recordTreatment")}
+              </Link>
+              <span className="text-xs text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
+                {t(treatmentHintKey(task))}
+              </span>
+            </>
+          ) : null}
           {permittedAction ? (
             // The linked health form rejects an event before the duty's due
             // date, so offering the link early only walks the user into a
@@ -300,6 +331,15 @@ export function RowActions({
           ) : safeAction ? (
             <span className="text-xs text-muted-foreground">
               {t("tasks.formUnavailable")}
+            </span>
+          ) : taskRequiresForm(task) ? (
+            // duties-05: the server closes this duty only through its record
+            // form (requires_form), and its link is gone (a generated kidding
+            // or scan duty that lost its breeding record) or unusable. Complete
+            // could only be refused (409), so say why there is none; Skip with
+            // a typed reason stays below where the server allows one.
+            <span className="text-xs text-muted-foreground">
+              {t("tasks.formNoLink")}
             </span>
           ) : lockedFutureCompletion || lockedFutureRecurrence ? (
             // A future-locked duty with no permitted linked form renders
@@ -359,6 +399,14 @@ export function RowActions({
               <DialogTitle>{t("tasks.skip.title")}</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">{t("tasks.skip.body")}</p>
+            {vaccineSkipHint ? (
+              <p
+                data-testid={`skip-vaccine-hint-${task.id}`}
+                className="rounded-md border border-warning/50 bg-warning-tint p-2 text-sm text-warning-tint-foreground dark:border-warning/40"
+              >
+                {t(vaccineSkipHint)}
+              </p>
+            ) : null}
             <div className="space-y-1.5">
               <Label htmlFor={`skip-reason-${task.id}`}>{t("tasks.skip.reason")}</Label>
               <Input

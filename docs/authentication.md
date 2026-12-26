@@ -16,9 +16,12 @@ that at 12 h from the upgrade (the server checks the row's expiry, so older cook
 still say 14 days stop working); its downgrade changes nothing.
 Every refresh token is backed by a server-side **session row**: refresh consumes the
 presented token and rotates it, presenting an already-consumed or revoked token is
-treated as theft and revokes the whole token family (with a three-second idempotent
-grace for simultaneous tabs), and logout / password change / owner-initiated worker
-password reset revoke the user's sessions server-side. Farm-membership deactivation is
+treated as theft and revokes the whole token family (with a thirty-second idempotent
+grace, security-12: a consumed token presented again within 30 s of its rotation, while
+its successor is still unused, gets that same successor back, for simultaneous tabs and
+for a browser whose refresh answer was lost on a slow link;
+`GOATFARM_REFRESH_REUSE_GRACE_SECONDS`, at most 30), and logout / password change /
+owner-initiated worker password reset revoke the user's sessions server-side. Farm-membership deactivation is
 tenant-local: it immediately removes that farm's access without logging the same account
 out of unrelated farms. It also ends that farm's tablet sessions for good: it revokes the
 membership's PIN refresh families, so reactivating the worker (say the day after a shed
@@ -67,7 +70,63 @@ the API client clears it while it still holds the auth-cookie lock, as soon as t
 sign-in's token answer arrives, so a revocation queued behind the sign-in (in any tab) or
 fired by `online` before the form finishes never presents the new session's cookie. The
 cookie-free tablet setup (its password step and its TOTP exchange) and a login answered
-with a TOTP challenge set no cookie and leave the marker in place.
+with a TOTP challenge set no cookie and leave the marker in place. The worker tablet's
+End shift reaches this sign-out even when the tablet cannot read its saved duties, or
+that read has not answered within five seconds (security-10): it asks once, and
+confirming signs the worker out; see [Field workflows](field-workflows.md#worker-tablet-app).
+
+A refresh in the SPA survives a slow link (security-12). Its caller still hears
+"unavailable" (a transient error; the session is kept) 10 seconds after the request goes
+out, but the request itself keeps running under the auth-cookie lock until it is answered
+or 20 seconds pass, so a rotated cookie that arrives late is stored before a retry in this
+tab or a request from another tab can present the consumed one (a reload abandons the
+request and frees the lock; then only the server's grace keeps the session). Its token is
+installed only into the same signed-in session and account that asked, never once a
+sign-out is pending, and a late refusal is left to the next refresh to hear. A request
+that was never answered (that 20-second cap, or a network error; a 5xx is an answer) is
+sent again at once, once, still under the lock, with 10 seconds of its own: inside the
+server's grace it receives the same successor instead of setting off the stolen-session
+alarm (`auth.refresh.family_revoked`). A refresh asked for in the same tab meanwhile (a
+query retry, or the launch's second try 750 ms later) waits for that answer instead of
+sending its own; other tabs wait on the lock, which a refresh holds for about 30 seconds
+at most, inside their 62-second wait. Before this, a refresh answered after 10 seconds
+lost its rotated cookie, and the next refresh signed every tab out, deleted the worker's
+offline duty list and raised a false theft alarm.
+
+A sign-out made meanwhile (End shift, or Sign out in any tab of the same browser) signs
+the device out at once. Its logout waits for the lock too and goes out as soon as the
+refresh lets it go, presenting whatever cookie the jar holds then: the rotated one if it
+arrived, otherwise the consumed one (the server's logout ends the whole session from
+either), or the cookie of a sign-in that another tab started before the sign-out and
+finished after it, whose session that sign-out ends too. A refresh never sends again once
+a sign-out is pending, so on a dead link the server hears the sign-out at most about 20
+seconds after the refresh began (30 if the refresh was already being sent again, or for a
+sign-out in another tab while site storage is blocked). Every auth request's own time
+limit (15 seconds for a logout, 60 for a sign-in) starts only once it holds the lock; the
+wait for the lock has its own 62-second limit. The next worker's PIN sign-in first gives
+the pending sign-out one more cookie-only try (security-07), so on a dead link it waits
+for the refresh, the sign-out and that try: up to about 35 seconds after the PIN is
+entered in the same window, and up to about 55 seconds when the refresh was running in
+another tab of the same browser. With still more sign-ins or sign-outs queued from other
+tabs its 62-second wait can run out; the PIN pad then shows an error and the PIN can be
+entered again. Another tab of the same browser can show the back-online note until the
+sign-out reaches the server.
+
+After a sign-in or a reload the SPA reads the account's farms (`GET /api/auth/farms`, two
+tries 750 ms apart). A read that fails for a reason a retry can fix (no connection, a
+timeout, a 5xx during a restart or a rolling deploy, 408, or a 429 from the edge's shared
+`/api/auth` limit, a captive portal's page where the list was due) keeps the session
+(security-11): the person stays signed in with no farm selected, and the farm picker, the
+tablet's board and its PIN door say the farms could not load, with Retry and Sign out (End
+shift on the tablet). Nothing is revoked, so a recovery code the server spent on that TOTP
+sign-in is not wasted, and nothing shared is touched: the selected farm
+(`goatfarm.farmId`, whose removal every other tab reads as a sign-out), the retry keys of
+ambiguous money and stock saves, the worker's offline shift and the outbox backoff all
+stay, and Retry returns to the farm that was selected. Any other answer is the server's
+refusal: an interactive sign-in revokes the session it just minted and reports the
+failure, as before; a reload, which revoked nothing, forgets the session in that tab
+only; and a session the server rejects (a 401 whose refresh is refused) is still ended in
+every tab.
 
 Shared farm tablets carry a device credential of their own (security-02), separate from
 any session. "Set up this tablet" enrols the tablet with `POST /api/team/tablets` (the
@@ -75,7 +134,12 @@ farm owner or a `team.manage` holder; a tablet PIN session gets 403), which sets
 256-bit token in an httpOnly `SameSite=Strict` cookie (`GOATFARM_TABLET_COOKIE_NAME`,
 `__Host-herdly_tablet` in production; it must differ from the refresh cookie's name).
 Only its SHA-256 is stored, in `tablet_devices` (revision `e7b9d1f3a5c8`). The token
-authorizes nothing but the tablet's own budget on the unauthenticated worker roster: a
+authorizes nothing but budgets of the tablet's own: on the unauthenticated worker roster,
+and for PIN sign-in on that tablet (`POST /api/auth/worker-login`, tab-fu-01), which is
+charged device-keyed budgets of the anonymous ones' sizes, so wrong PINs sent from
+elsewhere never lock its workers out; its budget refusals are counted under the
+`worker-pin-device-account` scope (the throttle summary log and
+`goatfarm_auth_rate_limit_rejections_total`). It unlocks nothing without the PIN, and a
 request carrying it without a bearer is anonymous everywhere else. `GET /api/team/tablets`
 lists the farm's live tablets (`this_device` marks the caller's own) and
 `DELETE /api/team/tablets/{id}` or `DELETE /api/team/tablets` revokes one or all, with the

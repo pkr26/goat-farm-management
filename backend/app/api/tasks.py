@@ -11,15 +11,19 @@ except on the tablet board (view=worker), which stays their own. A duty
 created by anyone but the owner names a role or a worker that can complete
 it; an unassigned duty is the owner's own to-do. Duties whose completion
 means recording data (ULTRASOUND, KIDDING_DUE, VACCINE, DEWORMING) must be
-closed through their linked form, not the bare complete endpoint. The
+closed through their linked form, not the bare complete endpoint;
+TaskOut.requires_form says so for each duty (duties-05). The
 generated monthly weighing round closes only once a weight has been recorded
-for it (or is skipped with a reason).
+for it (or is skipped with a reason). Complete and skip take the device's own
+time for the action (performed_at, duties-02): a tablet's saved action may
+reach the server a day or more after the work, and is dated when it was done
+within the bounds services/tasks.py resolve_work_time sets.
 """
 
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,10 +62,12 @@ from ..schemas.tasks import (
     TaskAssigneeRoleOut,
     TaskAssigneesOut,
     TaskCompleteIn,
+    TaskCompletionIn,
     TaskCreateIn,
     TaskOut,
     TaskRejectIn,
     TaskSkipIn,
+    TaskSkipReasonIn,
     TaskTabsOut,
 )
 from ..services import (
@@ -84,15 +90,17 @@ from ..services.animals import (
     AwaitsQuarantineReleaseError,
     awaits_batch_release,
     quarantine_kids_of_batch_clause,
+    quarantine_occupancy_clause,
 )
 from ..services.kidding import DEPENDENT_KID_BUCKETS
 from ..utils import today
 from ._shared import (
     TASK_LOADS,
     assignee_label,
+    display_tick_drug,
     release_displays,
-    task_action_url,
     task_out,
+    task_requires_form,
     tasks_out,
     visible_to,
 )
@@ -104,21 +112,6 @@ CREATE = Annotated[set[str], Depends(require_perm("tasks.create"))]
 COMPLETE = Annotated[set[str], Depends(require_perm("tasks.complete"))]
 VERIFY = Annotated[set[str], Depends(require_perm("tasks.verify"))]
 TaskListView = Literal["all", "today", "overdue", "upcoming", "awaiting", "completed", "worker"]
-
-# The categories whose completion means recording clinical/reproductive data —
-# the exact mapping ``task_action_url`` in `._shared` builds form links for.
-# Every auto-generated duty in one of these categories must close through its
-# linked form, whether or not its linkage columns are populated: the generators
-# that create them always populate the linkage, so a linkage-less row is legacy
-# or out-of-process damage, and completing it bare would record zero data.
-FORM_LINKED_TASK_CATEGORIES = frozenset(
-    {
-        TaskCategory.ULTRASOUND.value,
-        TaskCategory.KIDDING_DUE.value,
-        TaskCategory.VACCINE.value,
-        TaskCategory.DEWORMING.value,
-    }
-)
 
 # The monthly herd weighing round (services/cadence.py
 # ``monthly_weighing_round``), and since duties-fu-03 any manual herd-level
@@ -156,8 +149,8 @@ def role_can_complete_duties(role: Role) -> bool:
     return role.permission_set() >= DUTY_ASSIGNEE_PERMISSIONS
 
 
-# Display enrichment loads (TASK_LOADS), task_action_url, task_out and
-# visible_to live in `._shared` — single source of truth shared
+# Display enrichment loads (TASK_LOADS), task_action_url, task_requires_form,
+# task_out and visible_to live in `._shared` — single source of truth shared
 # with the dashboard/breeding/kidding/health routers.
 
 
@@ -362,14 +355,15 @@ async def _lock_completion_animals(
         by_id.update({kid.id: kid for kid in late_kids})
         locked_animals = [by_id[animal_id] for animal_id in sorted(by_id)]
 
-    # Serialize against skip_pending_tasks_for_empty_batch, which locks
+    # Serialize against close_quarantine_protocol_if_unoccupied, which locks
     # animal -> batch -> tasks (ascending id). This path then locks the
     # release duty — always the HIGHEST id in the protocol series — before
     # _guard_quarantine_release locks its siblings ascending, i.e. the exact
     # inverse. The paths normally serialize on the batch's ACTIVE animals
-    # first, but the empty-batch sweep exists precisely when that set is empty,
-    # so no animal row can order the pair. Taking the batch row here supplies
-    # the stable shared animal -> batch -> task order even at zero occupancy.
+    # first, but the closure runs precisely when nobody is left in quarantine
+    # (or in the herd), so no animal row can order the pair. Taking the batch
+    # row here supplies the stable shared animal -> batch -> task order even
+    # at zero occupancy.
     if batch_lock_id is not None:
         await db.execute(
             select(PurchaseBatch.id)
@@ -380,23 +374,51 @@ async def _lock_completion_animals(
     return locked_animals
 
 
-async def _batch_has_active_animal(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
-    """Does the purchase batch still hold at least one ACTIVE animal, or a
-    kid born in quarantine to one of its animals that only the batch's
-    release can move on (breeding-01)?"""
+async def _share_lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> int | None:
+    """Hold a batch duty's purchase batch row before the duty's own row.
+
+    health-09: whether a batch's protocol can be skipped depends on who is in
+    QUARANTINE, and bucket membership is not monotonic: an owner's
+    correction can bring a batch animal back in. Every write that moves a
+    batch animal across the quarantine fence or closes the protocol (the
+    correction and its re-entry, the release, close_quarantine_protocol_if_
+    unoccupied) holds this row FOR UPDATE, so the skip guard reads occupancy
+    under it, taken before the Task as Animal -> Batch -> Task orders it.
+
+    FOR SHARE, not FOR UPDATE: a linked dose holds its duty, then inserts its
+    record against this row, and the foreign key check takes FOR KEY SHARE on
+    it. A share lock does not block that insert, so a skip waiting for the
+    duty cannot deadlock the dose. The batch link is immutable, so the
+    lock-free discovery read is safe. Returns the locked batch's id.
+    """
+    if not 1 <= task_id <= MAX_INT32_ID:
+        return None
+    batch_id = (
+        await db.execute(
+            select(Task.purchase_batch_id).where(Task.id == task_id, Task.farm_id == farm.id)
+        )
+    ).scalar_one_or_none()
+    if batch_id is None:
+        return None
+    return (
+        await db.execute(
+            select(PurchaseBatch.id)
+            .where(PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm.id)
+            .with_for_update(read=True)
+        )
+    ).scalar_one_or_none()
+
+
+async def _batch_quarantine_occupied(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
+    """Does anyone still sit out the purchase batch's quarantine: one of its
+    ACTIVE animals in QUARANTINE, or a kid born there to one of them that
+    only the batch's release can move on (breeding-01)? health-09: a batch
+    animal the owner's correction took out of quarantine no longer counts.
+    The caller holds the batch row (_share_lock_task_batch)."""
     remaining = (
         await db.execute(
             select(Animal.id)
-            .where(
-                Animal.farm_id == farm.id,
-                or_(
-                    and_(
-                        Animal.purchase_batch_id == purchase_batch_id,
-                        Animal.status == AnimalStatus.ACTIVE.value,
-                    ),
-                    quarantine_kids_of_batch_clause(purchase_batch_id),
-                ),
-            )
+            .where(Animal.farm_id == farm.id, quarantine_occupancy_clause(purchase_batch_id))
             .limit(1)
         )
     ).scalar_one_or_none()
@@ -657,10 +679,13 @@ async def list_tasks(
     # animals-fu-01: the pending release duties on these pages name their
     # pens and exceptions from one batched read of their batches.
     releases = await release_displays(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
+    # medicine-fu-01: a PENDING external-parasite check names the farm's
+    # current tick drug (read once, only when one is on these pages).
+    tick_drug = await display_tick_drug(db, farm, [*today_rows, *overdue_rows, *upcoming_rows])
     return TaskTabsOut(
-        today=[task_out(t, releases.get(t.id)) for t in today_rows],
-        overdue=[task_out(t, releases.get(t.id)) for t in overdue_rows],
-        upcoming=[task_out(t, releases.get(t.id)) for t in upcoming_rows],
+        today=[task_out(t, releases.get(t.id), tick_drug) for t in today_rows],
+        overdue=[task_out(t, releases.get(t.id), tick_drug) for t in overdue_rows],
+        upcoming=[task_out(t, releases.get(t.id), tick_drug) for t in upcoming_rows],
         awaiting=[task_out(t) for t in awaiting],
         completed=[task_out(t) for t in completed],
         today_total=today_total,
@@ -974,10 +999,16 @@ async def complete(
     farm: CurrentFarm,
     membership: CurrentMembership,
     perms: COMPLETE,
+    payload: Annotated[TaskCompletionIn | None, Body()] = None,
     idempotency_key: IdempotencyKey = None,
 ) -> TaskOut:
     # The tablet's offline queue retries this mutation; an optional Idempotency-Key turns a retry
     # into the original response instead of a fresh 409 "not pending".
+    # duties-02: the optional body carries when the work was done on the
+    # device (performed_at). The server bounds it (resolve_work_time); the
+    # "not due yet" fence and the weighing round's evidence window below keep
+    # the server's own today.
+    performed_at = payload.performed_at if payload is not None else None
 
     async def mutate() -> TaskOut:
         # A recurrence inserts another Task and therefore starts with FARM. The
@@ -1001,15 +1032,14 @@ async def complete(
         # recorded as the one who did it, as the owner is.
         if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
-        # Form-linked duties (see task_action_url) must be closed via their
-        # form — a bare call would skip recording the ultrasound/kidding/health
-        # data. The linkage-derived fence (action URL present) covers every
-        # well-formed row; the category fence below is the data-invariant
-        # belt-and-braces for legacy/unlinked generated rows, whose bare
+        # Form-linked duties must be closed via their form — a bare call would
+        # skip recording the ultrasound/kidding/health data. task_requires_form
+        # (api/_shared.py) is the one rule: TaskOut.requires_form publishes the
+        # same answer, so the boards never offer a Done this refuses
+        # (duties-05). It covers every well-formed row through its form link
+        # and, by category, a generated row that lost its link, whose bare
         # completion would silently close a data-capture duty with no data.
-        if task_action_url(task) is not None or (
-            task.auto_generated and task.category in FORM_LINKED_TASK_CATEGORIES
-        ):
+        if task_requires_form(task):
             raise lifecycle_conflict(detail="Use the linked form to complete this duty")
         # Auto-generated duties (quarantine release, weaning, ...) and every
         # recurring occurrence unlock on their due date. A one-off manual duty may
@@ -1034,6 +1064,7 @@ async def complete(
                 user,
                 locked_animals=locked_animals,
                 reference_date=today(farm.timezone),
+                performed_at=performed_at,
             )
         except AwaitsQuarantineReleaseError as exc:
             # breeding-fu-02: the dam's weaning waits for her batch's release;
@@ -1055,7 +1086,11 @@ async def complete(
         farm_id=farm.id,
         actor_id=user.id,
         operation="POST /api/tasks/{task_id}/complete",
-        payload=TaskCompleteIn(),
+        # A completion without a device time keeps the empty fingerprint it
+        # had before duties-02, so an outbox replay saved by an older tablet
+        # build still matches its committed result. With one, the time is
+        # part of the request: the same key with another time is refused.
+        payload=payload if payload is not None and performed_at is not None else TaskCompleteIn(),
         path_identity={"task_id": task_id},
         success_status=200,
         response_type=TaskOut,
@@ -1084,6 +1119,7 @@ async def skip(
         # this request holds Task while waiting to insert against Animal.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
+        locked_batch_id = await _share_lock_task_batch(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:
             raise lifecycle_conflict(detail="Task is not pending")
@@ -1099,19 +1135,25 @@ async def skip(
             raise HTTPException(status_code=403, detail="This duty is not assigned to you")
         if task.recur_days is not None and task.due_date > today(farm.timezone):
             raise lifecycle_conflict(detail="This duty is not due yet")
-        # Every batch-linked generated row is an auditable quarantine gate.
-        # The final release accepts only DONE/VERIFIED prerequisites and there
-        # is intentionally no "reopen skipped health work" shortcut, so
-        # allowing SKIPPED here would permanently deadlock a safe release.
-        # Once the batch has no ACTIVE animal left there is nothing to release
-        # and no health record can be written for it (a linked bulk event needs
-        # a non-empty ACTIVE+QUARANTINE snapshot), so the gate would instead
-        # stay permanently overdue. An animal never returns to ACTIVE, making
-        # this lock-free read safe in the only direction it can move.
+        # Every batch-linked generated row is an auditable quarantine gate
+        # (only services._common._add_protocol_task links a duty to its batch).
+        # The final release accepts only DONE/VERIFIED prerequisites (or the
+        # system's own closures) and the only reopening is the owner's
+        # correction of an untouched protocol, so allowing a skip here would
+        # permanently deadlock a safe release. Once nobody of the batch is
+        # left in quarantine there is nothing to release and no health record
+        # can be written for it (a linked bulk event needs a non-empty
+        # ACTIVE+QUARANTINE snapshot), so the gate would instead stay
+        # permanently overdue. health-09: occupancy is ACTIVE *in QUARANTINE*,
+        # which an owner's correction can raise again, so it is read under the
+        # batch row taken above (never lock-free).
         if (
             task.auto_generated
             and task.purchase_batch_id is not None
-            and await _batch_has_active_animal(db, farm, task.purchase_batch_id)
+            and (
+                locked_batch_id != task.purchase_batch_id
+                or await _batch_quarantine_occupied(db, farm, task.purchase_batch_id)
+            )
         ):
             raise lifecycle_conflict(
                 detail=(
@@ -1192,8 +1234,9 @@ async def skip(
                     )
         try:
             # A recurring series continues from the skip day: skip_task
-            # anchors on the farm's business date when no date is passed.
-            await skip_task(db, task, user, payload.reason)
+            # anchors on the farm's business date when no date is passed, or
+            # on the day the device skipped it (duties-02, bounded there).
+            await skip_task(db, task, user, payload.reason, performed_at=payload.performed_at)
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
@@ -1207,7 +1250,11 @@ async def skip(
         farm_id=farm.id,
         actor_id=user.id,
         operation="POST /api/tasks/{task_id}/skip",
-        payload=payload,
+        # The reason alone without a device time: the fingerprint a skip had
+        # before duties-02 (see complete above).
+        payload=(
+            payload if payload.performed_at is not None else TaskSkipReasonIn(reason=payload.reason)
+        ),
         path_identity={"task_id": task_id},
         success_status=200,
         response_type=TaskOut,
@@ -1331,7 +1378,7 @@ async def reject(
         if not task.auto_generated:
             await _guard_manual_task_capacity_locked(db, farm)
         await reject_task(db, task, user, payload.note)
-        return task_out(task)
+        return task_out(task, None, await display_tick_drug(db, farm, [task]))
 
     return await execute_idempotent(
         db,

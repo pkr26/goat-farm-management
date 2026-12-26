@@ -99,8 +99,11 @@ describe("a pregnant doe on a herd deworming round (health-fu-03)", () => {
   it("marks her row, and not the open doe's", async () => {
     renderPanel(dewormingRound);
     const mark = await screen.findByTestId("round-target-pregnancy-5-NO_BENZIMIDAZOLE");
+    // health-07 (register H07-VALUES): the register's substitute, never a
+    // bare "ask the vet".
     expect(mark).toHaveTextContent(
-      "Pregnant (day 40): no albendazole. Use the closantel option, or ask the vet.",
+      "Pregnant (day 40): no albendazole for this doe. Give fenbendazole in its place, always "
+        + "with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
     );
     expect(mark).toHaveAttribute("data-tone", "warning");
     expect(screen.queryByTestId(/^round-target-pregnancy-6-/)).not.toBeInTheDocument();

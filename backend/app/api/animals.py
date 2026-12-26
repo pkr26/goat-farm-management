@@ -1,6 +1,5 @@
 """Animals module: list/filters, create, profile, bucket moves, weights, status."""
 
-import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal, TypedDict, cast
@@ -25,16 +24,11 @@ from ..models import (
     KiddingRecord,
     KidEntry,
     KidStatus,
-    PurchaseBatch,
-    Task,
-    TaskStatus,
     Transaction,
     TransactionCategory,
     TransactionType,
     WeightRecord,
     live_health_event,
-    quarantine_release_step,
-    quarantine_schedule,
 )
 from ..models.species import GOAT_PROFILE
 from ..schemas.animals import (
@@ -43,6 +37,7 @@ from ..schemas.animals import (
     AnimalOffspringOut,
     AnimalOut,
     AnimalProfileOut,
+    AnimalSaleCheckOut,
     AnimalStatusStr,
     AnimalUpdateIn,
     BucketMoveOut,
@@ -98,15 +93,24 @@ from ..services import (
 # close a never-scanned service.
 from ..services.animals import (
     awaits_batch_release,
+    batch_protocol_state,
     bucket_transition_refusal,
     canonicalize_breed,
+    close_quarantine_protocol_if_unoccupied,
+    lock_batch_protocol,
     pending_batch_release_clause,
     pending_batch_release_date,
     quarantine_kids_of_batch_clause,
-    skip_pending_tasks_for_empty_batch,
+    reopen_untouched_protocol,
 )
 from ..services.breeding import mark_unassessed
 from ..services.health_rounds import departure_may_close_recurring_round, leave_open_rounds
+from ..services.medicines import (
+    FMD_SALE_ADVISORY,
+    fmd_blemish_dose,
+    fmd_caution_until,
+    sale_withdrawal_until,
+)
 from ..utils import MONEY_QUANTUM, money, today
 from ._shared import (
     AnimalComputedFacts,
@@ -114,6 +118,7 @@ from ._shared import (
     animal_out,
     sms_safe_text,
     unique_constraint_name,
+    with_event_products,
 )
 
 router = APIRouter(prefix="/api/animals", tags=["animals"], responses=COMMON_ERROR_RESPONSES)
@@ -186,112 +191,52 @@ async def _animal_out(
     )
 
 
-_QUARANTINE_TITLE_PREFIX = re.compile(r"\A\[[^\]]*\]\s*")
-
-
-def _quarantine_title_phrase(title: str) -> str:
-    """Title without its bracketed batch/supplier prefix or release pens.
-
-    The pristine-protocol shape check compares expected schedule titles with
-    stored rows; titles built since RT-HIJ-3 carry ``[Batch #id]`` while
-    legacy rows may still carry ``[<supplier> #id]``. Comparing the phrase
-    (everything after the first bracketed prefix — mirroring the frontend
-    task-prefill parser) keeps the check meaningful for both generations
-    without weakening it: due dates, categories, count and all completion
-    metadata must still match exactly. Likewise the day-45 release is
-    compared up to its step, not the pens it names (animals-01): the pens
-    are display, named at read time from the batch's quarantined animals,
-    so a male batch's pending release written before release by sex that
-    still names FOUNDATION leaves its batch just as pristine.
-    """
-    # ``\A`` holds only at the absolute string start under every flag, and the
-    # pattern is at least two characters wide, so scanning resumes past the
-    # replacement where it can never hold again: at most one match per title.
-    return quarantine_release_step(_QUARANTINE_TITLE_PREFIX.sub("", title))
-
-
 async def _lock_pristine_batch_protocol_for_quarantine_reentry(
-    db: AsyncSession, farm_id: int, purchase_batch_id: int
+    db: AsyncSession,
+    farm_id: int,
+    purchase_batch_id: int,
+    *,
+    reopen_untouched: bool = False,
 ) -> None:
-    """Allow a batch animal to re-enter quarantine only before work starts.
+    """Allow a batch animal to cross the quarantine fence only before work starts.
 
     The caller already holds the Animal row.  Locking Batch and then its Tasks
     preserves the status/removal/release order ``Animal -> Batch -> Task`` and
     makes a concurrent protocol completion choose one deterministic outcome:
-    either the re-entry commits first and is part of that later protocol fact,
-    or the fact commits first and the re-entry is refused.
+    either the move commits first and is part of that later protocol fact,
+    or the fact commits first and the move is refused.
 
-    A valid purchase owns exactly the generated quarantine schedule.  Fetch
-    only ``expected + 1`` rows so corrupt legacy data cannot turn this guard
-    into an unbounded request; the extra row is enough to prove overflow.
-    Rejected verification work is PENDING again but has already recorded a
-    fact, so completion/rejection metadata must also remain pristine.
+    The protocol must be exactly the generated schedule with nothing
+    recorded on it (services.animals.batch_protocol_state; only
+    ``expected + 1`` rows are fetched, so corrupt legacy data cannot turn this
+    guard into an unbounded request). Rejected verification work is PENDING
+    again but has already recorded a fact, so completion/rejection metadata
+    must also remain pristine.
+
+    health-09: with ``reopen_untouched`` (an owner's correction moving the
+    animal back into QUARANTINE) a protocol the system closed while it was
+    untouched, when the correction took the batch's last animal out of
+    quarantine, is accepted too and its closed rows are reopened here, in
+    the same transaction. Nothing else is reopened: a row skipped by a user,
+    closed for another reason or once work had started keeps the animal out.
     """
-    batch = (
-        await db.execute(
-            select(PurchaseBatch)
-            .where(
-                PurchaseBatch.id == purchase_batch_id,
-                PurchaseBatch.farm_id == farm_id,
-            )
-            .execution_options(populate_existing=True)
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
+    batch, tasks = await lock_batch_protocol(db, farm_id, purchase_batch_id)
     if batch is None:
         raise lifecycle_conflict(
             detail="This animal's purchase-batch quarantine protocol is unavailable.",
         )
-
-    expected = quarantine_schedule(batch)
-    tasks = list(
-        (
-            await db.execute(
-                select(Task)
-                .where(
-                    Task.farm_id == farm_id,
-                    Task.purchase_batch_id == batch.id,
-                )
-                .order_by(Task.id)
-                .limit(len(expected) + 1)
-                .execution_options(populate_existing=True)
-                .with_for_update()
-            )
-        ).scalars()
+    state = batch_protocol_state(batch, tasks)
+    if state == "pristine":
+        return
+    if reopen_untouched and state == "closed_untouched":
+        reopen_untouched_protocol(tasks)
+        return
+    raise lifecycle_conflict(
+        detail=(
+            "This animal cannot leave quarantine by override because its "
+            "purchase-batch protocol has started, ended, or is incomplete."
+        ),
     )
-    expected_shape = sorted(
-        (item["due_date"], item["category"], _quarantine_title_phrase(item["title"]))
-        for item in expected
-    )
-    actual_shape = sorted(
-        (task.due_date, task.category, _quarantine_title_phrase(task.title)) for task in tasks
-    )
-    pristine = actual_shape == expected_shape and all(
-        task.auto_generated
-        and task.animal_id is None
-        and task.breeding_record_id is None
-        and task.recur_days is None
-        and task.recurring_series_id is None
-        and task.status == TaskStatus.PENDING.value
-        and task.completed_by_id is None
-        and task.completed_at is None
-        and task.verified_by_id is None
-        and task.verified_at is None
-        and task.skipped_by_id is None
-        and task.skipped_at is None
-        and task.skip_reason is None
-        and task.rejected_by_id is None
-        and task.rejected_at is None
-        and task.verification_note is None
-        for task in tasks
-    )
-    if not pristine:
-        raise lifecycle_conflict(
-            detail=(
-                "This animal cannot leave quarantine by override because its "
-                "purchase-batch protocol has started, ended, or is incomplete."
-            ),
-        )
 
 
 @router.get("")
@@ -852,7 +797,9 @@ async def animal_profile(
             .offset(health_events_offset)
             .limit(history_limit)
         )
-        health_events = [HealthEventOut.model_validate(event) for event in health_result.scalars()]
+        health_events = await with_event_products(
+            db, farm.id, [HealthEventOut.model_validate(event) for event in health_result.scalars()]
+        )
     breeding_ids: list[int] = []
     if "breeding.view" in perms:
         breeding_ids = list(
@@ -1264,11 +1211,19 @@ async def move_bucket(
         and animal.current_bucket != Bucket.QUARANTINE.value
         and animal.purchase_batch_id is not None
     ):
+        # Only an owner's override reaches QUARANTINE (no other edge leads
+        # into it). health-09: it reopens a protocol the system closed while
+        # untouched, when a correction took the batch's last animal out.
         await _lock_pristine_batch_protocol_for_quarantine_reentry(
             db,
             farm.id,
             animal.purchase_batch_id,
+            reopen_untouched=payload.history_override,
         )
+    leaving_quarantine = (
+        animal.current_bucket == Bucket.QUARANTINE.value
+        and payload.to_bucket != Bucket.QUARANTINE.value
+    )
     left_quarantine = animal.current_bucket == Bucket.QUARANTINE.value and payload.to_bucket in {
         Bucket.PREGNANCY_EARLY.value,
         Bucket.PREGNANCY_LATE.value,
@@ -1291,8 +1246,38 @@ async def move_bucket(
         # takes her straight to a pregnancy bucket schedules the ones still
         # ahead, exactly as the release would.
         await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
+    if leaving_quarantine:
+        await _close_protocol_left_without_quarantine(db, farm.id, animal)
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
+
+
+async def _close_protocol_left_without_quarantine(
+    db: AsyncSession, farm_id: int, animal: Animal
+) -> None:
+    """health-09 (be-animals-1): close the purchase batch's protocol an
+    animal kept open, if it was the last one in quarantine.
+
+    A batch animal leaves QUARANTINE before its release only by the owner's
+    history correction (allowed while the protocol is untouched). Its
+    batch's duties dose only the batch's animals in QUARANTINE, so once none
+    is left they could never be worked: they close now, and the correction
+    that brings one back reopens them. A kid born in quarantine keeps its
+    dam's batch release open (breeding-01); taken out by a correction, it
+    closes that release when nobody else waits for it, as its death would.
+    The caller holds the animal's row: Animal -> Batch -> Task.
+    """
+    batch_id = animal.purchase_batch_id
+    if batch_id is None and animal.dam_id is not None:
+        batch_id = (
+            await db.execute(
+                select(Animal.purchase_batch_id).where(
+                    Animal.farm_id == farm_id, Animal.id == animal.dam_id
+                )
+            )
+        ).scalar_one_or_none()
+    if batch_id is not None:
+        await close_quarantine_protocol_if_unoccupied(db, farm_id, batch_id)
 
 
 @router.post("/{animal_id}/weight", status_code=201)
@@ -1517,6 +1502,17 @@ async def _change_status_mutation(
                     "sold below the "
                     f"{MEAT_SALE_WEIGHT_KG[0]:.0f}–{MEAT_SALE_WEIGHT_KG[1]:.0f} kg market window"
                 )
+    # medicine-register (register CAL-BAKRID D, CAL-FMD): a meat sale or cull
+    # within 60 days of a live FMD vaccine dose notes the carcass-blemish
+    # caution, written first so the 255-character cut never drops it. A
+    # warning, never a fence; without an FMD dose the notes are as before.
+    fmd_advisory = ""
+    if payload.new_status in SALE_CAPABLE_STATUSES:
+        fmd_dose = await fmd_blemish_dose(db, farm.id, animal.id, status_date)
+        if fmd_dose is not None:
+            fmd_advisory = FMD_SALE_ADVISORY.format(
+                dose=fmd_dose.isoformat(), until=fmd_caution_until(fmd_dose).isoformat()
+            )
     animal.status = payload.new_status
     animal.status_date = status_date
     # Advisories join the operator's own narrative with the local "—" note
@@ -1524,7 +1520,9 @@ async def _change_status_mutation(
     # like the other bounded note writers.
     animal.status_notes = (
         " — ".join(
-            part for part in ((payload.notes or "").strip(), *status_note_advisories) if part
+            part
+            for part in (fmd_advisory, (payload.notes or "").strip(), *status_note_advisories)
+            if part
         )[:255]
         or None
     )
@@ -1714,12 +1712,13 @@ async def _change_status_mutation(
         await complete_task(db, finished, user)
     if animal.purchase_batch_id is not None:
         # The batch's 45-day protocol duties carry no animal_id, so the sweep
-        # above cannot reach them; once the batch has no animals left in the
-        # herd they are stale work nobody can complete. Autoflush is disabled,
-        # so this animal's new status must reach the database before the
-        # "any active animal left?" check runs.
+        # above cannot reach them; once no animal of the batch is left in
+        # quarantine (health-09: the others may have been taken out by an
+        # owner's correction) they are stale work nobody can complete.
+        # Autoflush is disabled, so this animal's new status must reach the
+        # database before the "anyone left in quarantine?" check runs.
         await db.flush()
-        await skip_pending_tasks_for_empty_batch(db, farm.id, animal.purchase_batch_id)
+        await close_quarantine_protocol_if_unoccupied(db, farm.id, animal.purchase_batch_id)
     elif animal.dam_id is not None and animal.current_bucket == Bucket.QUARANTINE.value:
         # breeding-01: a kid born in quarantine keeps its dam's batch release
         # open (the release moves it on). If it was the last animal waiting
@@ -1733,7 +1732,7 @@ async def _change_status_mutation(
         ).scalar_one_or_none()
         if dam_batch_id is not None:
             await db.flush()
-            await skip_pending_tasks_for_empty_batch(db, farm.id, dam_batch_id)
+            await close_quarantine_protocol_if_unoccupied(db, farm.id, dam_batch_id)
 
     if payload.new_status in SALE_CAPABLE_STATUSES:
         # Sale weight is recorded at the ledger's gram-derived precision so
@@ -1810,6 +1809,33 @@ async def _change_status_mutation(
     await db.flush()
     out = await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
     return out, restriction_alert
+
+
+@router.get("/{animal_id}/sale-check")
+async def sale_check(
+    animal_id: int,
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: Annotated[set[str], Depends(require_perm("animals.status"))],
+    on: Annotated[date | None, Query()] = None,
+) -> AnimalSaleCheckOut:
+    """medicine-register: the sale facts for a sale or cull on ``on`` (the
+    farm's today when omitted), for the Change status dialog. The medicine
+    withdrawal the fence refuses a sale through, and the latest live FMD
+    vaccine dose in the 60 days before with the day its carcass-blemish
+    caution ends (a warning only). These are sale-decision facts, as the
+    sale's own refusal states them: an animals.status holder reads them
+    without health.view, and no health record is listed."""
+    if not 1 <= animal_id <= MAX_INT32_ID:
+        raise HTTPException(status_code=404, detail="Animal not found")
+    animal = await _get_animal(db, farm.id, animal_id)
+    day = on or today(farm.timezone)
+    fmd_dose = await fmd_blemish_dose(db, farm.id, animal.id, day)
+    return AnimalSaleCheckOut(
+        withdrawal_until=await sale_withdrawal_until(db, farm.id, animal.id, day),
+        fmd_dose_date=fmd_dose,
+        fmd_caution_until=fmd_caution_until(fmd_dose) if fmd_dose is not None else None,
+    )
 
 
 @router.post("/{animal_id}/status")

@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/lib/auth-context";
 import { firstPermittedPath } from "@/lib/permission-navigation";
+import { logoutDestination } from "@/lib/tablet-farm";
 import { usePermissions } from "@/lib/use-permissions";
 import { cn } from "@/lib/utils";
 import { routeTitleKey, useDocumentTitle } from "@/components/document-title-sync";
@@ -421,7 +422,8 @@ function AppLayoutContent({
               size="sm"
               className="hidden text-muted-foreground sm:inline-flex"
               aria-label={t("common.logout")}
-              onClick={() => void signOut()}
+              // duties-06: a pinned shed tablet signs out to its PIN pad.
+              onClick={() => void signOut({ redirectTo: logoutDestination() })}
             >
               <LogOut aria-hidden="true" className="size-3.5" />
               <span className="hidden sm:inline">{t("common.logout")}</span>

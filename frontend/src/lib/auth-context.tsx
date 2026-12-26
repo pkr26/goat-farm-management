@@ -26,6 +26,7 @@ import {
 
 import type { FarmOut, UserOut } from "@/api/generated/models";
 import {
+  ApiError,
   apiFetch,
   authSessionEpochValue,
   logoutCurrentSession,
@@ -65,14 +66,63 @@ export function failedSessionEstablishmentEpoch(error: unknown): number | null {
     ? failedEstablishmentEpochs.get(error) ?? null : null;
 }
 
+/** Why the signed-in person has no farm list on screen (security-11).
+ * "unavailable": the farm list read after a sign-in or a reload failed for a
+ * reason a retry can fix, so the session was kept. */
+export type FarmsError = "unavailable";
+
+/** Error names of a farm-list read that never got the server's answer: no
+ * connection (fetch's TypeError), the request's own deadline (TimeoutError,
+ * or AbortError where a browser drops the abort reason), a page that was not
+ * this API's JSON where the list was due (SyntaxError: a captive portal's
+ * sign-in page), and a busy auth-cookie lock. */
+const TRANSIENT_FARM_LIST_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "TypeError",
+  "TimeoutError",
+  "AbortError",
+  "SyntaxError",
+  "AuthCookieCoordinationError",
+]);
+
+/** security-11: did the farm-list read fail for a reason a retry can fix? A
+ * transport failure, a 5xx (a restart or a rolling deploy), 408 or 429 (the
+ * edge's shared /api/auth limit) says nothing about the session, so it is
+ * kept. Every other answer (401, 403, 404, ...) is the server's refusal. A
+ * 401 whose refresh the server rejected never gets here: the API client has
+ * already ended the session (onAuthFailure) and the epoch check comes first. */
+function isTransientFarmListFailure(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status >= 500 || error.status === 408 || error.status === 429;
+  }
+  if (error === null || typeof error !== "object" || !("name" in error)) return false;
+  const name = (error as { name?: unknown }).name;
+  return typeof name === "string" && TRANSIENT_FARM_LIST_ERROR_NAMES.has(name);
+}
+
+export interface SignOutOptions {
+  /** Revoke only this bearer's family (the cookie-free tablet setup). */
+  sessionOnly?: boolean;
+  /** The sign-in page to land on (duties-06): a pinned shed tablet's Logout
+   * goes to the PIN pad, since PIN-only workers cannot use the email form.
+   * Only the two public sign-in pages; the default is /login. */
+  redirectTo?: "/login" | "/worker/login";
+}
+
 export interface AuthState {
   user: SessionUser | null;
   farms: FarmEntry[];
   farmId: number | null;
+  /** security-11: "unavailable" while the person is signed in but the farm
+   * list could not be read after the sign-in or the reload (no connection, a
+   * timeout, a 5xx, 408 or 429). farms is then empty and farmId null, which
+   * does NOT mean the account has no farms: pages offer Retry (refreshFarms,
+   * which clears it once the list loads) and Sign out instead of creating a
+   * farm. Null otherwise. */
+  farmsError: FarmsError | null;
   loading: boolean;
   selectFarm: (farmId: number, timezone?: string) => void;
   signIn: (accessToken: string, user: SessionUser, options?: { sessionOnly?: boolean }) => Promise<void>;
-  signOut: (options?: { sessionOnly?: boolean }) => Promise<void>;
+  signOut: (options?: SignOutOptions) => Promise<void>;
   refreshFarms: () => Promise<void>;
   /** Replace the in-memory user after a self-service change (e.g. the
    *  must-change-password flag clearing on rotation) without re-running
@@ -83,6 +133,10 @@ export interface AuthState {
    *  signIn call just committed — e.g. to skip a farmless account's doomed
    *  /api/auth/permissions request (no X-Farm-Id → 422). */
   getFarms: () => FarmEntry[];
+  /** Synchronous read of farmsError, for the same continuations: an empty
+   *  getFarms() right after signIn is either a farmless account or a list
+   *  that could not be read. */
+  getFarmsError: () => FarmsError | null;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -283,6 +337,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // a convenience and may be blocked; an in-flight membership refresh must
   // not revert a farm the operator selected while that request was running.
   const farmIdRef = useRef<number | null>(null);
+  // security-11: "signed in, farms unavailable". The ref serves getFarmsError
+  // for continuations that run before React re-renders.
+  const [farmsError, setFarmsErrorState] = useState<FarmsError | null>(null);
+  const farmsErrorRef = useRef<FarmsError | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
@@ -323,6 +381,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const commitUser = useCallback((next: SessionUser | null) => {
     userRef.current = next;
     setUserState(next);
+  }, []);
+
+  const commitFarmsError = useCallback((next: FarmsError | null) => {
+    farmsErrorRef.current = next;
+    setFarmsErrorState(next);
   }, []);
 
   useEffect(() => {
@@ -388,6 +451,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setFarms([]);
       farmIdRef.current = null;
       setFarmIdState(null);
+      commitFarmsError(null);
       // Last, so the in-memory teardown above can never be left half applied.
       clearStoredFarmId();
       // Pending actor/farm scoped writes survive every session teardown.
@@ -399,10 +463,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearWorkerOutboxBackoff();
       void endOfflineShift().catch(() => {});
     },
-    [queryClient, commitUser],
+    [queryClient, commitUser, commitFarmsError],
   );
 
-  const signOut = useCallback((options?: { sessionOnly?: boolean }): Promise<void> => {
+  /** security-11: forget a session in THIS tab only. A reload whose farm list
+   * the server refused (a 403, a tablet session whose farm is gone) revoked
+   * nothing, and the cookie it just refreshed still works, so the session's
+   * shared state is not this tab's to destroy: the farm choice (whose removal
+   * every other tab reads as a sign-out), the retry keys of ambiguous saves,
+   * the offline shift and the outbox backoff all stay, and nothing is
+   * broadcast. A session the server rejects outright is ended for every tab
+   * by the API client's auth-failure handler instead. */
+  const forgetSessionInThisTab = useCallback(() => {
+    farmRefreshGeneration.current += 1;
+    sessionEstablishmentGeneration.current += 1;
+    queryClient.cancelQueries();
+    queryClient.clear();
+    setAccessToken(null);
+    setCurrentFarmId(null);
+    setActiveFarmTimezone(null);
+    commitUser(null);
+    farmsRef.current = [];
+    setFarms([]);
+    farmIdRef.current = null;
+    setFarmIdState(null);
+    commitFarmsError(null);
+  }, [queryClient, commitUser, commitFarmsError]);
+
+  const signOut = useCallback((options?: SignOutOptions): Promise<void> => {
     if (!mounted.current) return Promise.resolve();
     const existingFlight = signOutFlight.current;
     // Coalesce duplicate requests only while the locally signed-out session
@@ -432,7 +520,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       : revokeDurably(userRef.current?.id ?? null);
     clearSession();
-    router.replace("/login");
+    // The destination changes nothing above: the revocation is the same
+    // durable one, and the tablet's farm pin is never touched (only a
+    // manager unpins a tablet, security-02).
+    router.replace(options?.redirectTo === "/worker/login" ? "/worker/login" : "/login");
     const task = (async () => {
       await revoked;
     })();
@@ -447,6 +538,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applyFarmList = useCallback((list: FarmEntry[]) => {
     if (!mounted.current) return;
+    // The list loaded: the farms are known again (security-11).
+    commitFarmsError(null);
     farmsRef.current = list;
     setFarms(list);
     const preferred = farmIdRef.current ?? readStoredFarmId();
@@ -495,7 +588,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrentFarmId(null);
     setActiveFarmTimezone(null);
     if (preferred !== null) writeStoredFarmRevoked(preferred);
-  }, [queryClient, selectFarm]);
+  }, [queryClient, selectFarm, commitFarmsError]);
 
   const refreshFarms = useCallback(async () => {
     if (!mounted.current) return;
@@ -515,11 +608,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyFarmList]);
 
   /** Stage a token only long enough to discover its farms, then commit the
-   * React session atomically. A transient farms failure must not leave the
-   * login page claiming failure while `user` is already authenticated.
+   * React session atomically.
    *
-   * `revokeOnFailure` decides whether the failure also destroys the server
-   * session, and only the login/register path may ask for that. */
+   * security-11: a farm-list read that fails for a reason a retry can fix (no
+   * connection, a timeout, a 5xx, 408 or 429; see isTransientFarmListFailure)
+   * still commits the session, with no farm and farmsError "unavailable",
+   * and resolves. Nothing is revoked and nothing shared is touched.
+   *
+   * Any other failure is the server's refusal. `revokeOnFailure` (the
+   * interactive sign-ins) then revokes the new session and tears it down; the
+   * reload's establishment (false) forgets it in this tab only. Both reject. */
   const establishSession = useCallback(
     async (accessToken: string, u: SessionUser, revokeOnFailure: boolean, sessionOnly = false) => {
       if (!mounted.current) throw providerUnmountedError();
@@ -580,6 +678,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // compare the epoch directly as well.
           throw error;
         }
+        if (isTransientFarmListFailure(error)) {
+          // security-11: the server said nothing about this session (no
+          // connection, a timeout, a 5xx while it restarts, 408, or 429 from
+          // the edge's shared /api/auth limit). Keep it: commit the person
+          // with no farm yet, and say the farms are unavailable, so the pages
+          // offer Retry and Sign out. Nothing is revoked, so a recovery code
+          // the server has already spent on this sign-in is not wasted, and
+          // nothing shared is touched: not the farm choice (its removal is
+          // every other tab's sign-out signal), not the retry keys of
+          // ambiguous saves, not the offline shift, not the outbox backoff.
+          commitUser(u);
+          // A newer explicit refresh already applied this session's list.
+          if (
+            farmGeneration !== farmRefreshGeneration.current &&
+            appliedFarmGeneration.current > farmGeneration
+          ) return;
+          // No farm is selected until the list loads, and a previous
+          // session's farm, X-Farm-Id and cached reads never carry over to
+          // this one. Only memory changes; goatfarm.farmId stays for Retry.
+          queryClient.cancelQueries();
+          queryClient.clear();
+          farmsRef.current = [];
+          setFarms([]);
+          farmIdRef.current = null;
+          setFarmIdState(null);
+          setCurrentFarmId(null);
+          setActiveFarmTimezone(null);
+          commitFarmsError("unavailable");
+          return;
+        }
         if (revokeOnFailure) {
           // Revoke the staged grant before reporting failure. Normal sign-in
           // rotated a refresh cookie; transient tablet setup instead revokes
@@ -599,18 +727,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } else {
             void revokeDurably(u.id);
           }
+          // The server refused this sign-in's farm list and the session it
+          // minted is revoked above: end it like any sign-out. Queued writes
+          // (possibly this actor's, kept by an earlier forced logout) survive,
+          // as they do every teardown.
+          clearSession();
+        } else {
+          // The reload revoked nothing and its cookie still works; only this
+          // tab lets the session go (security-11). Not a session death: the
+          // API client ends a session the server rejects for every tab.
+          forgetSessionInThisTab();
         }
-        // A failed establishment is a session death, not a handover choice: queued
-        // writes (possibly this actor's, preserved by an earlier forced logout) must
-        // survive the retry.
-        clearSession();
         if (error !== null && typeof error === "object") {
           failedEstablishmentEpochs.set(error, authSessionEpochValue());
         }
         throw error;
       }
     },
-    [applyFarmList, clearSession, commitUser],
+    [applyFarmList, clearSession, commitUser, commitFarmsError, forgetSessionInThisTab, queryClient],
   );
 
   const signIn = useCallback(
@@ -818,7 +952,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (body && mounted.current && !bootstrapSuperseded.current) {
           // A farms failure here must not revoke the refresh family this call
           // just rotated: the user is not watching an error message, so a
-          // plain reload has to be able to recover the valid session.
+          // plain reload has to be able to recover the valid session. A
+          // transient one keeps it signed in with the farms unavailable
+          // (security-11); a refusal forgets it in this tab only.
           await establishSession(body.access_token, body.user, false);
         }
       } catch {
@@ -879,12 +1015,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [commitUser]);
 
   const getFarms = useCallback(() => farmsRef.current, []);
+  const getFarmsError = useCallback(() => farmsErrorRef.current, []);
 
   const value = useMemo(
     () => ({
       user,
       farms,
       farmId,
+      farmsError,
       loading,
       selectFarm,
       signIn,
@@ -892,8 +1030,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshFarms,
       updateUser,
       getFarms,
+      getFarmsError,
     }),
-    [user, farms, farmId, loading, selectFarm, signIn, signOut, refreshFarms, updateUser, getFarms],
+    [
+      user, farms, farmId, farmsError, loading, selectFarm, signIn, signOut, refreshFarms,
+      updateUser, getFarms, getFarmsError,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

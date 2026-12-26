@@ -1,17 +1,20 @@
 """Kidding."""
 
 import secrets
-from datetime import date, timedelta
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import TypedDict
 
 from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
     HISTORY_OVERRIDE_REASON_PREFIX,
     MAX_ANIMAL_TAG_LENGTH,
+    MAX_TASK_TITLE_LENGTH,
     Animal,
     AnimalSource,
     AnimalStatus,
@@ -20,16 +23,19 @@ from ..models import (
     BreedingRecord,
     Bucket,
     BucketMove,
+    DamVaccineStatus,
     Farm,
+    HealthEventType,
     KiddingRecord,
     KidEntry,
     KidStatus,
     Task,
     TaskCategory,
     TaskStatus,
+    VaccineTemplate,
 )
 from ..models.species import GOAT_PROFILE
-from ..utils import today, utcnow
+from ..utils import add_months, today, utcnow
 from ._common import (
     _add_task,
     _clear_task_rejection,
@@ -44,7 +50,39 @@ from .animals import (
     born_in_quarantine_clause,
     is_reserved_batch_tag,
     move_animal,
+    pending_batch_release_date,
 )
+from .health import (
+    ET_TEMPLATE,
+    ET_TEMPLATES,
+    KID_EARLY_ET_BOOSTER_KEY,
+    KID_EARLY_ET_BOOSTER_TITLE,
+    KID_EARLY_ET_KEY,
+    KID_EARLY_ET_NEXT_DUE_AUTHORITY,
+    KID_EARLY_ET_TITLE,
+    POST_KIDDING_ET_TT_KEY,
+    POST_KIDDING_ET_TT_TITLE,
+    POST_KIDDING_TT_KEY,
+    POST_KIDDING_TT_TITLE,
+    TETANUS_TEMPLATE,
+    DoseRecord,
+    NextDueOverride,
+    ProgrammeEvidence,
+    load_dose_evidence,
+    programmes_given_by_task,
+    record_programme_names,
+)
+from .vaccine_course import (
+    BOOSTER_COUNT_MIN_DAYS,
+    course_complete_at_kidding,
+    dam_boosted,
+    dated_booster_in_course_range,
+    in_pre_kidding_window,
+    next_vaccination_session,
+    starts_early_course,
+    valid_dose_from,
+)
+from .young_stock import POSTPARTUM_VACCINE_DELAY_DAYS
 
 # Per-litter early-life parasite checks (health-03). Plain HEALTH_CHECK
 # duties linked to the pregnancy, not to the dam: the dam's death or sale
@@ -58,6 +96,79 @@ KID_LITTER_CHECK_KEYS = (KID_COCCIDIOSIS_CHECK_KEY, KID_WEANING_PARASITE_CHECK_K
 # kidding pen from about 3 weeks): the template catalogue's anti-coccidial
 # drench is due at 1 month. The check precedes the peak.
 KID_COCCIDIOSIS_CHECK_DAY = 28
+# LITTER-CHECKS (register, 18 December 2026; kidding-litter-and-colostrum):
+# the fixed rules the two checks state. Watery or bloody scours in a kid from
+# KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS (3 weeks) to
+# KID_SCOURS_COCCIDIOSTAT_MAX_AGE_MONTHS (6 months) old: a coccidiostat the
+# same day (toltrazuril 20 mg/kg once up to 6 weeks and 20 kg, otherwise
+# amprolium 50 mg/kg daily for 5 days) plus fluids and a same-day sample.
+# KID_OPG_RECHECK oocysts per gram or more without scours: new bedding and a
+# recount KID_OPG_RECOUNT_DAYS later, no drug. At weaning,
+# KID_WEANING_EPG_TREAT_ALL worm eggs per gram or more in the litter's pooled
+# sample: drench every kid of the litter; below it only kids at FAMACHA 3 or
+# more.
+KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS = 21
+KID_SCOURS_COCCIDIOSTAT_MAX_AGE_MONTHS = 6
+KID_OPG_RECHECK = 5000
+KID_OPG_RECOUNT_DAYS = 7
+KID_WEANING_EPG_TREAT_ALL = 400
+# LITTER-CHECKS: "toltrazuril 20 mg/kg once for kids up to 6 weeks and 20 kg;
+# otherwise amprolium" (the Toltranil label limits indoor lambs to 6 weeks and
+# 20 kg: its metabolite persists in soil). A litter older than
+# TOLTRAZURIL_MAX_AGE_DAYS on the day its day-28 check is judged gets no
+# problem-window toltrazuril; the flagged title names the weight limit and
+# amprolium for a scouring kid given no toltrazuril.
+TOLTRAZURIL_MAX_AGE_DAYS = 42
+TOLTRAZURIL_MAX_WEIGHT_KG = 20
+# LITTER-CHECKS problem window: once coccidiosis is confirmed in a litter
+# (KiddingRecord.coccidiosis_confirmed_on: scours with oocysts, or a
+# post-mortem), the window's other litters still to have their day-28 check,
+# this year and the same window next year, get toltrazuril 20 mg/kg once at
+# that check, for each kid up to 6 weeks and 20 kg not yet given a
+# coccidiosis drug, without waiting for a sample (the register's "remaining
+# litters"). The confirmed litter's own check keeps the sample rule: on
+# confirmation every kid of 3 weeks to 6 months in its pen is treated by the
+# scours rule, unless its kids were under KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS
+# old on the confirmation date (below the pen treatment's floor), when its
+# check gets the toltrazuril too (in_coccidiosis_problem_window). The app
+# keeps no kidding-window calendar: a litter kidded no more than this many
+# days from the confirmed litter's kidding date, or from that date a year
+# later, is in its window. 46 days is the longest of the farm's three kidding
+# windows (15 June-31 July, 15 October-30 November; A, 15 February-31 March,
+# is 45 in a leap year), which are about 2.5 months apart, so no window
+# reaches the next.
+COCCIDIOSIS_PROBLEM_WINDOW_DAYS = 46
+# Serialises a farm's coccidiosis confirmations against its kiddings
+# (pg_advisory_xact_lock(namespace, farm id)): a kidding judges its day-28
+# check's window, and a confirmation re-judges the pending checks, one at a
+# time, so a litter recorded while a case is being confirmed is never missed.
+COCCIDIOSIS_WINDOW_LOCK_NAMESPACE = 4721
+# kidding-litter-and-colostrum (register Q6): a kid without colostral ET
+# protection (KidEntry.colostral_et_protected False) gets ET this many days
+# after its birth, from its own duty, with a booster dated
+# KID_EARLY_ET_BOOSTER_DAYS after the dose. The record route stores that
+# booster on the kid's first ET dose below ET's valid window, or a copy of it
+# under 14 days later, however it is recorded (the duty, the kid's own page, a
+# pen record: kid_early_et_first_doses), unless a single-animal record gives
+# its own date or the record's date is 14 to 42 days after the dose. The dated
+# booster comes from the monthly ET booster round, or, while the kid is still
+# in its dam's purchase quarantine on that date, from a second duty of its own
+# (schedule_kid_early_et_booster). These kids skip the 2-month ET round: the
+# early dose and its dated booster are an early course
+# (services/vaccine_course.early_course_dose_counts).
+KID_ET_UNPROTECTED_DAM_DAY = 7
+KID_EARLY_ET_BOOSTER_DAYS = 28
+# Register Q14 and the pregnancy programme's lactation row: a dam left with no
+# live kid gets a daily udder check for this many days (drying off: heat,
+# hardness, swelling or clots mean mastitis).
+DRY_OFF_UDDER_CHECK_DAYS = 14
+DRY_OFF_UDDER_CHECK_KEY = "dry_off_udder_check"
+# The vaccine duties a kidding puts on the board for her kids and for her
+# (health.KID_EARLY_ET_KEY ...): their record closes them, and a dose of their
+# vaccine recorded any other way closes them too (close_answered_kidding_doses).
+KIDDING_VACCINE_DUTY_KEYS: frozenset[str] = frozenset(
+    {KID_EARLY_ET_KEY, KID_EARLY_ET_BOOSTER_KEY, POST_KIDDING_ET_TT_KEY, POST_KIDDING_TT_KEY}
+)
 
 
 # Where a kid lives with its dam until weaning: RECOVERY, or QUARANTINE for a
@@ -89,6 +200,36 @@ def left_dams_care_clause(
     )
 
 
+def weaned_from_recovery_clause(
+    animal: type[Animal] = Animal,
+    *,
+    on_or_before: date | None = None,
+) -> ColumnElement[bool]:
+    """``animal`` has a genuine recorded move out of RECOVERY, dated on or
+    before ``on_or_before`` when given: the weaning's proof that it no longer
+    depends on its dam.
+
+    The one rule a weaning applies to the dam's other offspring, both when it
+    decides whether she rests (services.tasks.complete_task) and when a
+    tablet-dated weaning is dated (duties-02, services.tasks
+    _dependants_left_after), so the two can never disagree. A farm-born adult
+    keeps her dam_id and returns to RECOVERY for her own kidding; her earlier
+    genuine exit shows she is no dependant of her dam. History overrides are
+    corrections, never proof of weaning. Unlike left_dams_care_clause, a move
+    out of QUARANTINE does not count: a weaning moves kids out of RECOVERY
+    only, and reads no other pen.
+    """
+    move = aliased(BucketMove)
+    genuine = select(move.id).where(
+        move.animal_id == animal.id,
+        move.from_bucket == Bucket.RECOVERY.value,
+        func.coalesce(move.reason, "").not_like(f"{HISTORY_OVERRIDE_REASON_PREFIX}%"),
+    )
+    if on_or_before is not None:
+        genuine = genuine.where(move.effective_date <= on_or_before)
+    return genuine.correlate(animal).exists()
+
+
 def _in_dams_care_clause() -> ColumnElement[bool]:
     """``Animal`` is a kid still in its dam's care, waiting for its weaning.
 
@@ -103,6 +244,108 @@ def _in_dams_care_clause() -> ColumnElement[bool]:
         and_(Animal.current_bucket == Bucket.RECOVERY.value, ~left_care.exists()),
         born_in_quarantine_clause(),
     )
+
+
+@dataclass(frozen=True)
+class DamVaccineFacts:
+    """A dam's ET and tetanus facts at her kidding (kidding-litter-and-colostrum).
+
+    ``et_status`` / ``tt_status``: DamVaccineStatus (vaccine_course
+    dam_boosted over her ET-containing, or tetanus-containing, doses up to the
+    kidding). ``et_primed``: her ET course is complete at the kidding
+    (vaccine_course.course_complete_at_kidding). ``tt_in_window``: a
+    tetanus-containing dose fell in her pre-kidding window.
+    """
+
+    et_status: str
+    tt_status: str
+    et_primed: bool
+    tt_in_window: bool
+
+    @property
+    def et_boosted(self) -> bool:
+        return self.et_status == DamVaccineStatus.BOOSTED.value
+
+
+async def dam_vaccine_facts(
+    db: AsyncSession,
+    farm_id: int,
+    doe_id: int,
+    kidding_date: date,
+    expected_kidding_date: date | None,
+) -> DamVaccineFacts:
+    """The dam's DamVaccineFacts at a kidding on ``kidding_date``.
+
+    Her doses are her live records up to the kidding as every dose reader
+    reads them (health.load_dose_evidence and record_programme_names): ET
+    and the pre-kidding ET + TT are ET-containing (an "ET + TT" vial recorded
+    under Tetanus too); Tetanus, the pre-kidding ET + TT and an ET record
+    naming tetanus (the quarantine's day-20 dose) are tetanus-containing.
+    """
+    templates = list(
+        (
+            await db.execute(
+                select(VaccineTemplate).where(
+                    VaccineTemplate.name.in_(sorted(ET_TEMPLATES | {TETANUS_TEMPLATE}))
+                )
+            )
+        ).scalars()
+    )
+    evidence = (await load_dose_evidence(db, farm_id, [doe_id], templates, upto=kidding_date)).get(
+        doe_id, {}
+    )
+
+    def dose_dates(names: Collection[str]) -> list[date]:
+        found: set[date] = set()
+        for template in templates:
+            if template.name not in names:
+                continue
+            programme = evidence.get(template.id)
+            if programme is None:
+                continue
+            primary = (programme.primary,) if programme.primary is not None else ()
+            found.update(dose.event_date for dose in (*programme.doses, *primary))
+        return sorted(found)
+
+    et_dates = dose_dates(ET_TEMPLATES)
+    tt_dates = dose_dates({TETANUS_TEMPLATE})
+
+    def status(dates: Sequence[date]) -> str:
+        boosted = dam_boosted(
+            dates, kidding_date=kidding_date, expected_kidding_date=expected_kidding_date
+        )
+        chosen = DamVaccineStatus.BOOSTED if boosted else DamVaccineStatus.NOT_BOOSTED
+        return str(chosen.value)
+
+    return DamVaccineFacts(
+        et_status=status(et_dates),
+        tt_status=status(tt_dates),
+        et_primed=course_complete_at_kidding(
+            et_dates, kidding_date=kidding_date, expected_kidding_date=expected_kidding_date
+        ),
+        tt_in_window=any(
+            in_pre_kidding_window(
+                dose, kidding_date=kidding_date, expected_kidding_date=expected_kidding_date
+            )
+            for dose in tt_dates
+        ),
+    )
+
+
+def colostral_et_protected(
+    facts: DamVaccineFacts, *, colostrum_within_2h: bool | None, dam_rejected: bool
+) -> bool:
+    """A live-born kid's colostral ET protection (register Q6, the kid
+    programme's birth row): its dam was BOOSTED, it had colostrum within 2 h
+    (recorded yes, never "not recorded") and she did not reject it."""
+    return facts.et_boosted and colostrum_within_2h is True and not dam_rejected
+
+
+def _fit_tag_title(prefix: str, tag: str, suffix: str) -> str:
+    """``prefix + tag + suffix`` within the task title column: the tag is the
+    fitted part, as services.breeding._fit_generated_title fits it."""
+    budget = MAX_TASK_TITLE_LENGTH - len(prefix) - len(suffix)
+    return f"{prefix}{tag[: max(budget, 0)]}{suffix}"
 
 
 class InputShapeError(ValueError):
@@ -152,7 +395,18 @@ async def record_kidding(
     postpartum dam check + stall cleanout at +1d (GOAT_PROFILE
     .postpartum_care_lead_days), plus a kid-support duty for a litter that
     missed colostrum or was rejected by the dam. A live litter also gets its
-    4-week coccidiosis check and its weaning-day parasite check (health-03).
+    4-week coccidiosis check and its weaning-day parasite check (health-03),
+    stating the register's rules (LITTER-CHECKS; in a coccidiosis problem
+    window, another litter's confirmed case, toltrazuril 20 mg/kg once for
+    each kid up to 6 weeks and 20 kg not yet treated, unless the litter is
+    already past 6 weeks old on the day it is recorded).
+
+    kidding-litter-and-colostrum: the record stores the dam's ET and tetanus
+    status (dam_vaccine_facts) and each kid its colostral ET protection; a
+    live kid without it gets ET at 7 days old (add_kid_early_et_duty); the
+    dam owes a dose after kidding when her ET course is not complete, or her
+    pre-kidding dose gave ET only (_add_owed_doses_after_kidding); a dam with
+    no live kid gets 14 daily udder checks (add_dry_off_udder_checks).
 
     Only a confirmed, not-yet-delivered pregnancy of an ACTIVE doe can deliver:
     a sold/dead doe must not "deliver" new stock onto the farm. The kidding
@@ -257,6 +511,10 @@ async def record_kidding(
             )
         )
     ).scalar_one()
+    # kidding-litter-and-colostrum: the dam's ET and tetanus status from her
+    # doses up to this kidding (register Q4 and H06-PARTIAL), stored on the
+    # record; each kid's colostral ET protection follows from it.
+    facts = await dam_vaccine_facts(db, farm.id, doe.id, kidding_date, br.expected_kidding_date)
     record = KiddingRecord(
         farm_id=farm.id,
         doe_id=doe.id,
@@ -268,6 +526,8 @@ async def record_kidding(
         mastitis_suspected=mastitis_suspected,
         notes=notes or None,
         created_by_id=created_by_id,
+        dam_et_status=facts.et_status,
+        dam_tt_status=facts.tt_status,
     )
     db.add(record)
     await db.flush()
@@ -320,6 +580,9 @@ async def record_kidding(
                 return candidate
         raise ValueError("Could not allocate a unique kid tag; retry the kidding request")
 
+    # Live-born kids without colostral ET protection: each gets its ET at 7
+    # days old (below, after the leftover sweep).
+    unprotected_kids: list[Animal] = []
     for kid in kids:
         if kid["tag_is_explicit"]:
             tag = kid["tag"]
@@ -346,6 +609,15 @@ async def record_kidding(
             colostrum_within_2h=kid["colostrum_within_2h"],
             navel_dipped=kid["navel_dipped"],
             dam_rejected=kid["dam_rejected"],
+            colostral_et_protected=(
+                None
+                if kid["status"] == KidStatus.STILLBORN.value
+                else colostral_et_protected(
+                    facts,
+                    colostrum_within_2h=kid["colostrum_within_2h"],
+                    dam_rejected=kid["dam_rejected"],
+                )
+            ),
         )
         db.add(entry)
         await db.flush()
@@ -394,6 +666,8 @@ async def record_kidding(
                 )
             )
             entry.animal_id = animal.id
+            if kid["status"] == KidStatus.ALIVE.value and entry.colostral_et_protected is False:
+                unprotected_kids.append(animal)
 
     # Doe goes to RECOVERY (fresh pen) whether she was in DELIVERY or still
     # in PREGNANCY_LATE. A doe still in quarantine stays there with her kids
@@ -435,9 +709,17 @@ async def record_kidding(
     # Leftover pre-kidding tasks (ET+TT vaccine, move to DELIVERY) are moot
     # once she has kidded — skip them so they don't linger as overdue noise.
     # Locked + re-checked like skip_pending_tasks_for_animal: a concurrently
-    # committed completion must survive.
+    # committed completion must survive. kidding-litter-and-colostrum: what she
+    # still owes of a pre-kidding ET + TT dose is a new duty after kidding + 14
+    # (_add_owed_doses_after_kidding, below), never the old one re-dated.
+    pre_kidding_dose_pending = False
     for task in await _pending_tasks_for(db, farm.id, for_update=True, breeding_record_id=br.id):
         if task.status == TaskStatus.PENDING.value:
+            if task.category == TaskCategory.VACCINE.value and {
+                ET_TEMPLATE,
+                TETANUS_TEMPLATE,
+            } & set(programmes_given_by_task(task.title, task.category)):
+                pre_kidding_dose_pending = True
             task.status = TaskStatus.SKIPPED.value
             task.skipped_by_id = None
             task.skipped_at = utcnow()
@@ -482,6 +764,9 @@ async def record_kidding(
                 ).isoformat(),
             },
         )
+        # Register Q14 and the lactation row: no kid suckles her, so her udder
+        # is checked every day while she dries off.
+        await add_dry_off_udder_checks(db, farm.id, doe, br.id, recovery_anchor + timedelta(days=1))
     # Husbandry standards: the fresh doe gets a next-day dam check (HEALTH_CHECK
     # auto-routes to the farm's VET preset role) and the kidding stall a
     # cleanout; a litter that missed colostrum or was rejected by the dam needs
@@ -530,35 +815,1067 @@ async def record_kidding(
             title_args={"tag": doe.tag_number, "due_date": postpartum_due.isoformat()},
         )
     if alive_count:
-        # Early-life parasite checks for the litter (health-03). Diagnosis
-        # first: the coccidiostat and the drench follow the vet plan and the
-        # sample results, never a calendar dose.
+        # Early-life parasite checks for the litter (health-03), with the
+        # register's fixed rules (LITTER-CHECKS): the day-28 check's drug is
+        # given on signs or by the problem-window rule, never by the calendar
+        # alone, and the weaning drench follows the pooled count. A new
+        # litter has no case of its own; another litter's case puts it in a
+        # problem window while it is young enough for toltrazuril today.
         coccidiosis_due = kidding_date + timedelta(days=KID_COCCIDIOSIS_CHECK_DAY)
+        await lock_coccidiosis_window(db, farm.id)
+        toltrazuril = await in_coccidiosis_problem_window(
+            db,
+            farm.id,
+            kidding_id=record.id,
+            kidding_date=kidding_date,
+            confirmed_on=None,
+            on=today(farm.timezone),
+        )
         await _add_task(
             db,
             farm.id,
-            f"Kid coccidiosis check: {doe.tag_number}'s litter at 4 weeks — look for scours, "
-            "take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+            coccidiosis_check_title(doe.tag_number, toltrazuril=toltrazuril),
             coccidiosis_due,
             TaskCategory.HEALTH_CHECK,
             breeding_record_id=br.id,
             title_key=KID_COCCIDIOSIS_CHECK_KEY,
-            title_args={"tag": doe.tag_number, "due_date": coccidiosis_due.isoformat()},
+            title_args={
+                "tag": doe.tag_number,
+                "due_date": coccidiosis_due.isoformat(),
+                **({"toltrazuril": True} if toltrazuril else {}),
+            },
         )
         weaning_due = kidding_date + timedelta(days=profile.weaning_days)
         await _add_task(
             db,
             farm.id,
-            f"Weaning parasite check: {doe.tag_number}'s kids — FAMACHA eyelid score and a "
-            "pooled dung egg count; deworm only the kids the results or the vet call for",
+            _fit_tag_title(
+                "Weaning parasite check: ",
+                doe.tag_number,
+                "'s kids — FAMACHA every kid, pooled dung sample for worm eggs and "
+                f"coccidia; {KID_WEANING_EPG_TREAT_ALL:,}+ eggs/g: deworm every kid, "
+                "else only FAMACHA 3+; coccidia as at 4 weeks",
+            ),
             weaning_due,
             TaskCategory.HEALTH_CHECK,
             breeding_record_id=br.id,
             title_key=KID_WEANING_PARASITE_CHECK_KEY,
             title_args={"tag": doe.tag_number, "due_date": weaning_due.isoformat()},
         )
+    # kidding-litter-and-colostrum (register Q6): a live kid without colostral
+    # ET protection gets ET at 7 days old, from a duty of its own.
+    for kid_animal in unprotected_kids:
+        await add_kid_early_et_duty(db, farm.id, kid_animal, doe, br.id, kidding_date)
+    # Register Q4 and H06-PARTIAL: the dose she still owes after kidding comes
+    # at the first vaccination session from kidding + 14.
+    await _add_owed_doses_after_kidding(
+        db,
+        farm,
+        doe,
+        br,
+        kidding_date,
+        facts,
+        pre_kidding_dose_pending=pre_kidding_dose_pending,
+        in_quarantine=in_quarantine,
+    )
     await db.flush()
     return record
+
+
+def coccidiosis_check_title(tag: str, *, toltrazuril: bool) -> str:
+    """The day-28 litter check's English title (LITTER-CHECKS). In a
+    coccidiosis problem window (``toltrazuril``) each kid up to 6 weeks and
+    20 kg not yet given a coccidiosis drug gets toltrazuril 20 mg/kg once at
+    the check, without waiting for the sample (the pooled sample still goes);
+    a scouring kid gets fluids, and amprolium when it was given no toltrazuril
+    (older or heavier, or a check done late): the register's "toltrazuril to
+    6 weeks/20 kg, else amprolium". The fixed suffix leaves 16 characters for
+    the tag; the board renders the full tag from the title key."""
+    if toltrazuril:
+        return _fit_tag_title(
+            "Kid coccidiosis check: ",
+            tag,
+            "'s litter at 4 weeks — problem window: toltrazuril 20 mg/kg once, kids to "
+            f"{TOLTRAZURIL_MAX_AGE_DAYS // 7} weeks/{TOLTRAZURIL_MAX_WEIGHT_KG} kg not yet "
+            "treated; pooled dung; scours: fluids, amprolium if no toltrazuril",
+        )
+    return _fit_tag_title(
+        "Kid coccidiosis check: ",
+        tag,
+        "'s litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: "
+        f"coccidiosis drug + fluids today; {KID_OPG_RECHECK:,}+/g, no scours: "
+        f"new bedding, recount in {KID_OPG_RECOUNT_DAYS} days",
+    )
+
+
+async def add_kid_early_et_duty(
+    db: AsyncSession,
+    farm_id: int,
+    kid: Animal,
+    dam: Animal,
+    breeding_record_id: int | None,
+    born: date,
+    *,
+    due: date | None = None,
+) -> Task:
+    """A kid's ET at 7 days old (register Q6): one VACCINE duty for the kid,
+    linked to its litter's pregnancy, due ``due`` (the 7th day by default;
+    a void that took away the kid's only early dose asks it again from the
+    void day: reissue_kid_early_et_duty). Its record, like any record of the
+    kid's first ET dose, is stored with its booster dated
+    KID_EARLY_ET_BOOSTER_DAYS later (kid_early_et_first_doses), which makes
+    the two doses the kid's early course."""
+    if due is None:
+        due = born + timedelta(days=KID_ET_UNPROTECTED_DAM_DAY)
+    return await _add_task(
+        db,
+        farm_id,
+        _fit_tag_title(
+            f"{KID_EARLY_ET_TITLE}: ",
+            kid.tag_number,
+            f" ({dam.tag_number[:50]}'s litter), {KID_ET_UNPROTECTED_DAM_DAY} days old — "
+            f"2 ml under the skin; booster dated {KID_EARLY_ET_BOOSTER_DAYS} days later",
+        ),
+        due,
+        TaskCategory.VACCINE,
+        animal_id=kid.id,
+        breeding_record_id=breeding_record_id,
+        title_key=KID_EARLY_ET_KEY,
+        title_args={
+            "tag": kid.tag_number,
+            "dam_tag": dam.tag_number,
+            "due_date": due.isoformat(),
+        },
+    )
+
+
+async def add_dry_off_udder_checks(
+    db: AsyncSession,
+    farm_id: int,
+    dam: Animal,
+    breeding_record_id: int | None,
+    first_day: date,
+) -> None:
+    """A daily udder check for DRY_OFF_UDDER_CHECK_DAYS days from
+    ``first_day`` for a dam left with no live kid (register Q14 and the
+    lactation row): one HEALTH_CHECK duty a day, like the kidding watch. A
+    day that already has its check for this pregnancy is not added twice."""
+    existing = set(
+        (
+            await db.execute(
+                select(Task.due_date).where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id == dam.id,
+                    Task.breeding_record_id == breeding_record_id,
+                    Task.title_key == DRY_OFF_UDDER_CHECK_KEY,
+                )
+            )
+        ).scalars()
+    )
+    for day in range(1, DRY_OFF_UDDER_CHECK_DAYS + 1):
+        due = first_day + timedelta(days=day - 1)
+        if due in existing:
+            continue
+        await _add_task(
+            db,
+            farm_id,
+            _fit_tag_title(
+                "Drying-off udder check: ",
+                dam.tag_number,
+                f", day {day} of {DRY_OFF_UDDER_CHECK_DAYS} — no kid suckles her: feel both "
+                "halves for warmth, hardness or swelling, look for clots; any of these: tell "
+                "the vet today",
+            ),
+            due,
+            TaskCategory.HEALTH_CHECK,
+            animal_id=dam.id,
+            breeding_record_id=breeding_record_id,
+            title_key=DRY_OFF_UDDER_CHECK_KEY,
+            title_args={
+                "tag": dam.tag_number,
+                "day": day,
+                "days": DRY_OFF_UDDER_CHECK_DAYS,
+                "due_date": due.isoformat(),
+            },
+        )
+
+
+async def _batch_gives_et_pending(db: AsyncSession, farm_id: int, doe: Animal) -> bool:
+    """Her purchase batch still has a PENDING protocol duty that gives ET
+    (the day-20 ET + Tetanus): it is her ET + TT dose, so nothing else asks
+    for one."""
+    if doe.purchase_batch_id is None:
+        return False
+    for title, category in (
+        await db.execute(
+            select(Task.title, Task.category).where(
+                Task.farm_id == farm_id,
+                Task.purchase_batch_id == doe.purchase_batch_id,
+                Task.category == TaskCategory.VACCINE.value,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).all():
+        if ET_TEMPLATE in programmes_given_by_task(str(title), str(category)):
+            return True
+    return False
+
+
+async def _add_owed_doses_after_kidding(
+    db: AsyncSession,
+    farm: Farm,
+    doe: Animal,
+    br: BreedingRecord,
+    kidding_date: date,
+    facts: DamVaccineFacts,
+    *,
+    pre_kidding_dose_pending: bool,
+    in_quarantine: bool,
+) -> None:
+    """The dose a dam owes after her kidding (register Q4, H06-PARTIAL and
+    the pregnancy programme's "Kidding + 14"), due at the first vaccination
+    session (the 1st or the 15th) on or after kidding +
+    POSTPARTUM_VACCINE_DELAY_DAYS: no vaccine is given from 14 days before
+    her expected kidding date to 14 days after kidding.
+
+    * Her ET course is not complete (vaccine_course.course_complete_at_kidding:
+      she was not primed on EKD-44 and completed no course since): one ET +
+      TT dose (POST_KIDDING_ET_TT_KEY). It is her
+      course's second dose when her one dose was given in pregnancy, or primes
+      her again; the monthly ET booster round asks for the next one. A dam
+      still in her purchase quarantine whose batch's ET + Tetanus duty is
+      pending gets that dose from it instead.
+    * Her course is current and a dose in her pre-kidding window boosted it,
+      but no tetanus was given in that window while a pre-kidding ET + TT
+      duty was still open at kidding (the vial's tetanus half was not
+      given, H06-PARTIAL): one tetanus dose (POST_KIDDING_TT_KEY,
+      add_post_kidding_tt_duty).
+    * Otherwise nothing: a primed doe's missed pre-kidding dose waits for her
+      next ET round (register H06-PARTIAL), and her kids are unprotected
+      (their day-7 ET).
+
+    A dose of the vaccine recorded any other way closes the duty
+    (close_answered_kidding_doses); an ET-only answer to her ET + TT leaves
+    the tetanus owed the same way (H06-PARTIAL).
+    """
+    session = next_vaccination_session(kidding_date + timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS))
+    args: dict[str, object] = {
+        "tag": doe.tag_number,
+        "kidding_date": kidding_date.isoformat(),
+        "due_date": session.isoformat(),
+    }
+    if not facts.et_primed:
+        if in_quarantine and await _batch_gives_et_pending(db, farm.id, doe):
+            return
+        await _add_task(
+            db,
+            farm.id,
+            _fit_tag_title(
+                f"{POST_KIDDING_ET_TT_TITLE}: ",
+                doe.tag_number,
+                " — her ET course is not complete: one ET + TT dose, 2 ml under the skin",
+            ),
+            session,
+            TaskCategory.VACCINE,
+            animal_id=doe.id,
+            breeding_record_id=br.id,
+            title_key=POST_KIDDING_ET_TT_KEY,
+            title_args=args,
+        )
+        return
+    if facts.et_boosted and not facts.tt_in_window and pre_kidding_dose_pending:
+        if in_quarantine and await _batch_gives_et_pending(db, farm.id, doe):
+            return
+        await add_post_kidding_tt_duty(
+            db,
+            farm.id,
+            dam=doe,
+            breeding_record_id=br.id,
+            kidding_date=kidding_date,
+            due=session,
+        )
+
+
+def post_kidding_tt_title(tag: str) -> str:
+    """The English title of a dam's tetanus owed after kidding (register
+    H06-PARTIAL): her pre-kidding dose, or her answer to her ET + TT after
+    kidding, gave ET without tetanus. The protocol phrase is
+    POST_KIDDING_TT_TITLE, so the duty is a tetanus dose
+    (health.template_names_for_task) whatever the tag."""
+    return _fit_tag_title(
+        f"{POST_KIDDING_TT_TITLE}: ",
+        tag,
+        " — she had ET without tetanus: tetanus toxoid if in stock, else her next ET + TT",
+    )
+
+
+async def add_post_kidding_tt_duty(
+    db: AsyncSession,
+    farm_id: int,
+    *,
+    dam: Animal,
+    breeding_record_id: int | None,
+    kidding_date: date,
+    due: date,
+) -> Task | None:
+    """The tetanus a dam owes after her kidding on ``kidding_date``, due
+    ``due`` (register H06-PARTIAL: with one vaccine of ET + TT given, the
+    missing one becomes a follow-up). One PENDING duty per dam and pregnancy:
+    None when she already has it."""
+    if (
+        await db.execute(
+            select(Task.id).where(
+                Task.farm_id == farm_id,
+                Task.animal_id == dam.id,
+                Task.breeding_record_id == breeding_record_id,
+                Task.title_key == POST_KIDDING_TT_KEY,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).first() is not None:
+        return None
+    task = await _add_task(
+        db,
+        farm_id,
+        post_kidding_tt_title(dam.tag_number),
+        due,
+        TaskCategory.VACCINE,
+        animal_id=dam.id,
+        breeding_record_id=breeding_record_id,
+        title_key=POST_KIDDING_TT_KEY,
+        title_args={
+            "tag": dam.tag_number,
+            "kidding_date": kidding_date.isoformat(),
+            "due_date": due.isoformat(),
+        },
+    )
+    await db.flush()
+    return task
+
+
+async def lock_coccidiosis_window(db: AsyncSession, farm_id: int) -> None:
+    """Take the farm's coccidiosis-window lock for this transaction
+    (COCCIDIOSIS_WINDOW_LOCK_NAMESPACE)."""
+    await db.execute(
+        select(
+            func.pg_advisory_xact_lock(literal(COCCIDIOSIS_WINDOW_LOCK_NAMESPACE), literal(farm_id))
+        )
+    )
+
+
+def _problem_window_clause(kidding_date: date, *, own_kidding_id: int) -> ColumnElement[bool]:
+    """Another litter (any kidding record but ``own_kidding_id``) with
+    confirmed coccidiosis puts ``kidding_date`` in its problem window: kidded
+    within COCCIDIOSIS_PROBLEM_WINDOW_DAYS of it, or of the same day a year
+    earlier (the window's next year)."""
+    span = timedelta(days=COCCIDIOSIS_PROBLEM_WINDOW_DAYS)
+    year_before = add_months(kidding_date, -12)
+    return and_(
+        KiddingRecord.id != own_kidding_id,
+        KiddingRecord.coccidiosis_confirmed_on.is_not(None),
+        or_(
+            KiddingRecord.date.between(kidding_date - span, kidding_date + span),
+            KiddingRecord.date.between(year_before - span, year_before + span),
+        ),
+    )
+
+
+async def in_coccidiosis_problem_window(
+    db: AsyncSession,
+    farm_id: int,
+    *,
+    kidding_id: int,
+    kidding_date: date,
+    confirmed_on: date | None,
+    on: date,
+) -> bool:
+    """The litter of kidding record ``kidding_id`` (kidded on
+    ``kidding_date``, its own case confirmed on ``confirmed_on`` or never)
+    gets the per-kid toltrazuril at its day-28 check, judged on ``on``
+    (LITTER-CHECKS: "toltrazuril at day 28 for its remaining litters";
+    toltrazuril only up to 6 weeks and 20 kg):
+
+    * a litter more than TOLTRAZURIL_MAX_AGE_DAYS old on ``on`` keeps the
+      sample rule: its kids are past toltrazuril's age (a scouring kid gets
+      amprolium by the scours rule);
+    * a case litter keeps the sample rule, its kids were treated with the pen
+      on confirmation, unless the case came before they were
+      KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS old (below the pen treatment's
+      floor), when its untreated kids get the toltrazuril too;
+    * any other litter gets it when another litter's confirmed case lies in
+      its window, this year or the same window a year earlier
+      (_problem_window_clause).
+    """
+    if (on - kidding_date).days > TOLTRAZURIL_MAX_AGE_DAYS:
+        return False
+    if confirmed_on is not None:
+        return (confirmed_on - kidding_date).days < KID_SCOURS_COCCIDIOSTAT_MIN_AGE_DAYS
+    return (
+        await db.execute(
+            select(KiddingRecord.id)
+            .where(
+                KiddingRecord.farm_id == farm_id,
+                _problem_window_clause(kidding_date, own_kidding_id=kidding_id),
+            )
+            .limit(1)
+        )
+    ).first() is not None
+
+
+async def refresh_coccidiosis_problem_window(db: AsyncSession, farm_id: int, *, on: date) -> int:
+    """Re-judge every PENDING day-28 litter check of the farm on ``on`` (the
+    farm's business day) against the farm's coccidiosis confirmations, after
+    one is recorded or withdrawn (in_coccidiosis_problem_window: another
+    litter's case, the litter's own case before 3 weeks, its age today). A
+    check now in a problem window states the per-kid toltrazuril; one no
+    longer in one goes back to the sample rule. DONE and SKIPPED checks, and
+    the weaning checks, are never touched. Returns how many checks changed.
+    The caller holds the confirmed litter's kidding record lock; the checks
+    are locked in id order."""
+    checks = list(
+        (
+            await db.execute(
+                select(
+                    Task,
+                    KiddingRecord.id,
+                    KiddingRecord.date,
+                    KiddingRecord.coccidiosis_confirmed_on,
+                )
+                .join(
+                    KiddingRecord,
+                    and_(
+                        KiddingRecord.breeding_record_id == Task.breeding_record_id,
+                        KiddingRecord.farm_id == Task.farm_id,
+                    ),
+                )
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.title_key == KID_COCCIDIOSIS_CHECK_KEY,
+                    Task.animal_id.is_(None),
+                )
+                .order_by(Task.id)
+                .with_for_update(of=Task)
+            )
+        ).all()
+    )
+    changed = 0
+    for check, kidding_id, kidding_date, confirmed_on in checks:
+        if check.status != TaskStatus.PENDING.value:
+            continue
+        toltrazuril = await in_coccidiosis_problem_window(
+            db,
+            farm_id,
+            kidding_id=int(kidding_id),
+            kidding_date=kidding_date,
+            confirmed_on=confirmed_on,
+            on=on,
+        )
+        if bool((check.title_args or {}).get("toltrazuril")) == toltrazuril:
+            continue
+        args = {
+            key: value for key, value in (check.title_args or {}).items() if key != "toltrazuril"
+        }
+        if toltrazuril:
+            args["toltrazuril"] = True
+        check.title_args = args
+        tag = str(args.get("tag") or "")
+        check.title = coccidiosis_check_title(tag, toltrazuril=toltrazuril)
+        changed += 1
+    await db.flush()
+    return changed
+
+
+async def set_litter_coccidiosis(
+    db: AsyncSession,
+    farm_id: int,
+    kidding: KiddingRecord,
+    confirmed_on: date | None,
+    *,
+    recorded_by_id: int | None,
+    on: date,
+) -> int:
+    """Record (or, with None, withdraw) coccidiosis confirmed in ``kidding``'s
+    litter on ``confirmed_on`` (LITTER-CHECKS: scours with oocysts, or a
+    post-mortem), then re-judge the farm's pending day-28 checks on ``on``,
+    the farm's business day (refresh_coccidiosis_problem_window): the window's
+    other litters get the per-kid toltrazuril, the litter's own check keeps
+    the sample rule unless its kids were under 3 weeks old on
+    ``confirmed_on``, and a litter past 6 weeks old keeps it. The caller
+    holds the kidding record's lock and has checked the date (on or after the
+    kidding, not in the future). Returns how many checks changed."""
+    await lock_coccidiosis_window(db, farm_id)
+    kidding.coccidiosis_confirmed_on = confirmed_on
+    if confirmed_on is None:
+        kidding.coccidiosis_recorded_by_id = None
+        kidding.coccidiosis_recorded_at = None
+    else:
+        kidding.coccidiosis_recorded_by_id = recorded_by_id
+        kidding.coccidiosis_recorded_at = utcnow()
+    await db.flush()
+    return await refresh_coccidiosis_problem_window(db, farm_id, on=on)
+
+
+def _all_doses(programme: ProgrammeEvidence | None) -> list[DoseRecord]:
+    """Every dose a programme's evidence holds, its primary included, once
+    each, oldest first."""
+    if programme is None:
+        return []
+    by_id = {dose.event_id: dose for dose in programme.doses}
+    if programme.primary is not None:
+        by_id.setdefault(programme.primary.event_id, programme.primary)
+    return sorted(by_id.values(), key=lambda dose: (dose.event_date, dose.event_id))
+
+
+async def _et_template(db: AsyncSession) -> VaccineTemplate | None:
+    return (
+        await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == ET_TEMPLATE))
+    ).scalar_one_or_none()
+
+
+async def schedule_kid_early_et_booster(
+    db: AsyncSession,
+    farm_id: int,
+    kid: Animal,
+    *,
+    dose_date: date,
+    booster_on: date,
+    breeding_record_id: int | None,
+    on: date,
+) -> Task | None:
+    """The booster of a kid's early ET dose as a duty of its own, while the kid
+    is still in its dam's purchase quarantine on its date (register Q6: "a
+    second litter duty at day 35 if still in quarantine"). Called for every
+    record of the kid's first ET dose, or a copy of it, that carries a dated
+    next-due (``booster_on``, the booster's date; kid_early_et_first_doses),
+    however it was recorded, and by a void that re-points the booster to a
+    surviving copy. A kid that will have left quarantine by then (its dam's
+    batch release is due on or before it) gets its booster from the monthly
+    ET booster round like any kid, and so does one whose release is not
+    pending. One PENDING booster duty per kid; and none once the kid has a
+    live ET dose dated BOOSTER_COUNT_MIN_DAYS or more after ``dose_date``
+    (up to ``on``, the farm's business day): its booster is already on
+    record (a late copy of the first dose, or a first dose backdated after
+    the booster). The caller holds the kid's lock. Returns the duty, or
+    None."""
+    if kid.current_bucket != Bucket.QUARANTINE.value or kid.dam_id is None:
+        return None
+    dam = await db.get(Animal, kid.dam_id)
+    if dam is None or dam.purchase_batch_id is None:
+        return None
+    release_due = await pending_batch_release_date(db, farm_id, dam.purchase_batch_id)
+    if release_due is None or release_due <= booster_on:
+        return None
+    if (
+        await db.execute(
+            select(Task.id).where(
+                Task.farm_id == farm_id,
+                Task.animal_id == kid.id,
+                Task.title_key == KID_EARLY_ET_BOOSTER_KEY,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).first() is not None:
+        return None
+    et = await _et_template(db)
+    if et is not None:
+        given = _all_doses(
+            (await load_dose_evidence(db, farm_id, [kid.id], [et], upto=on))
+            .get(kid.id, {})
+            .get(et.id)
+        )
+        if any((dose.event_date - dose_date).days >= BOOSTER_COUNT_MIN_DAYS for dose in given):
+            return None
+    return await _add_task(
+        db,
+        farm_id,
+        _fit_tag_title(
+            f"{KID_EARLY_ET_BOOSTER_TITLE}: ",
+            kid.tag_number,
+            f" ({dam.tag_number[:50]}'s litter), first dose {dose_date.isoformat()} — "
+            "2 ml under the skin",
+        ),
+        booster_on,
+        TaskCategory.VACCINE,
+        animal_id=kid.id,
+        breeding_record_id=breeding_record_id,
+        title_key=KID_EARLY_ET_BOOSTER_KEY,
+        title_args={
+            "tag": kid.tag_number,
+            "dam_tag": dam.tag_number,
+            "dose_date": dose_date.isoformat(),
+            "due_date": booster_on.isoformat(),
+        },
+    )
+
+
+async def pending_kidding_dose_task_ids(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int]
+) -> list[int]:
+    """The PENDING kidding vaccine duties (KIDDING_VACCINE_DUTY_KEYS) of these
+    animals: the record route locks them with its other duties in one
+    ascending-id pass, before close_answered_kidding_doses reads them, and a
+    void of an ET dose locks them the same way (services/health_void)."""
+    if not animal_ids:
+        return []
+    return [
+        int(task_id)
+        for task_id in (
+            await db.execute(
+                select(Task.id).where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id.in_(sorted(set(animal_ids))),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.title_key.in_(sorted(KIDDING_VACCINE_DUTY_KEYS)),
+                )
+            )
+        ).scalars()
+    ]
+
+
+@dataclass(frozen=True)
+class KidEarlyEtDose:
+    """A colostrally unprotected kid's first ET dose, or a copy of it, in a
+    record being written (register Q6): its litter's pregnancy, and the
+    next-due the record stores for it (None: the date the record gave
+    stands, kid_early_et_first_doses)."""
+
+    animal_id: int
+    breeding_record_id: int | None
+    override: NextDueOverride | None
+
+
+async def _unprotected_kid_litters(
+    db: AsyncSession, farm_id: int, animal_ids: Collection[int]
+) -> dict[int, int | None]:
+    """The animals among ``animal_ids`` whose kidding stored no colostral ET
+    protection (KidEntry.colostral_et_protected False): {animal id, its
+    litter's breeding record id}. An animal with no stored flag (NULL, or
+    entered without a kidding record) is not one of them."""
+    if not animal_ids:
+        return {}
+    return {
+        int(animal_id): breeding_record_id
+        for animal_id, breeding_record_id in (
+            await db.execute(
+                select(KidEntry.animal_id, KiddingRecord.breeding_record_id)
+                .join(
+                    KiddingRecord,
+                    and_(
+                        KiddingRecord.id == KidEntry.kidding_record_id,
+                        KiddingRecord.farm_id == KidEntry.farm_id,
+                    ),
+                )
+                .where(
+                    KidEntry.farm_id == farm_id,
+                    KidEntry.animal_id.in_(sorted(set(animal_ids))),
+                    KidEntry.colostral_et_protected.is_(False),
+                )
+            )
+        ).all()
+        if animal_id is not None
+    }
+
+
+async def kid_early_et_first_doses(
+    db: AsyncSession,
+    farm_id: int,
+    animals: Sequence[Animal],
+    *,
+    dose_date: date,
+    event_type: str,
+    template: VaccineTemplate | None,
+    template_name: str | None,
+    product_name: str,
+    disease_target: str,
+    given_next_due: date | None,
+    given_authority: str,
+    per_animal: bool,
+) -> dict[int, KidEarlyEtDose]:
+    """The kids of a record about to be written whose dose is their early ET
+    course's first dose (register Q6: a kid without colostral ET protection
+    has ET at 7 days with its booster dated 28 days later, and skips the
+    2-month ET step), on every path: the kid's duty, its own page, a pen
+    record, a round, after a skip or a void.
+
+    A kid is one when its kidding stored no colostral protection
+    (KidEntry.colostral_et_protected False), the record, as it will be
+    stored, counts for Enterotoxaemia (ET) (health.record_programme_names,
+    the closer's own evidence rule: an "ET + TT" vial filed under Tetanus is
+    an ET dose too), and the dose falls below ET's valid window with no live
+    ET dose of the kid 14 or more days before it
+    (vaccine_course.starts_early_course: the first dose, or a copy of it
+    entered twice or with a corrected date). Its override is the booster
+    dated KID_EARLY_ET_BOOSTER_DAYS later on the farm protocol
+    (KID_EARLY_ET_NEXT_DUE_AUTHORITY), linked to the record's schedule (its
+    id and name, an inferred one included) or, with none, to ET; None when
+    the record gives its own next-due date and either it is one animal's
+    record (the user's or vet's explicit date) or that date is 14 to 42 days
+    after the dose (a dated booster as it stands). The caller holds the
+    animals' locks; nothing is written here. ``{animal id: KidEarlyEtDose}``.
+    """
+    if event_type != HealthEventType.VACCINE.value or not animals:
+        return {}
+    flagged = await _unprotected_kid_litters(db, farm_id, [animal.id for animal in animals])
+    if not flagged:
+        return {}
+    templates = list((await db.execute(select(VaccineTemplate))).scalars())
+    et = next((row for row in templates if row.name == ET_TEMPLATE), None)
+    if et is None:
+        return {}
+    names = record_programme_names(
+        linked=template.name if template is not None else None,
+        event_type=event_type,
+        schedule_template_name=template_name,
+        product_name=product_name or None,
+        disease_target=disease_target or None,
+        programmes=templates,
+    )
+    if ET_TEMPLATE not in names:
+        return {}
+    windows = {
+        animal.id: valid_dose_from(ET_TEMPLATE, et.first_dose_age_months, animal.effective_dob)
+        for animal in animals
+        if animal.id in flagged
+    }
+    below = sorted(
+        animal_id
+        for animal_id, valid_from in windows.items()
+        if valid_from is not None and dose_date < valid_from
+    )
+    if not below:
+        return {}
+    evidence = await load_dose_evidence(db, farm_id, below, [et], upto=dose_date)
+    keeps_given = given_next_due is not None and (
+        per_animal or dated_booster_in_course_range(dose_date, given_next_due, given_authority)
+    )
+    found: dict[int, KidEarlyEtDose] = {}
+    for animal_id in below:
+        earlier = [dose.event_date for dose in _all_doses(evidence.get(animal_id, {}).get(et.id))]
+        if not starts_early_course(
+            dose_date, valid_from=windows[animal_id], earlier_dose_dates=earlier
+        ):
+            continue
+        override = (
+            None
+            if keeps_given
+            else NextDueOverride(
+                next_due_date=dose_date + timedelta(days=KID_EARLY_ET_BOOSTER_DAYS),
+                next_due_authority=KID_EARLY_ET_NEXT_DUE_AUTHORITY,
+                schedule_template_id=template.id if template is not None else et.id,
+                schedule_template_name=template.name if template is not None else et.name,
+            )
+        )
+        found[animal_id] = KidEarlyEtDose(animal_id, flagged[animal_id], override)
+    return found
+
+
+def _task_arg_date(task: Task, name: str) -> date | None:
+    """A date argument of a kidding duty (title_args), or None."""
+    value = (task.title_args or {}).get(name)
+    try:
+        return date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+async def close_answered_kidding_doses(
+    db: AsyncSession,
+    farm_id: int,
+    doses: Sequence[tuple[int, date, frozenset[str]]],
+    *,
+    on: date,
+    except_task_id: int | None = None,
+    closed_at: datetime | None = None,
+) -> list[Task]:
+    """Close the kidding's vaccine duties (KIDDING_VACCINE_DUTY_KEYS) a dose
+    recorded another way has answered: ``doses`` are (animal id, dose date,
+    the programmes the record counts for). A herd round's or a camp's ET dose
+    is the dose a kid's early-ET duty or a dam's after-kidding ET + TT asked
+    for, so the duty no longer asks for a second one.
+
+    * a kid's early ET: any ET dose dated on or after its birth;
+    * its quarantine booster: an ET dose at least BOOSTER_COUNT_MIN_DAYS after
+      the early dose (title_args.dose_date);
+    * a dam's ET + TT after kidding: an ET dose dated on or after the
+      kidding (title_args.kidding_date);
+    * her tetanus after kidding: a tetanus dose dated on or after the kidding.
+
+    A tetanus-only dose never closes the dam's ET + TT, nor an ET-only dose
+    her tetanus. When an ET dose that gave no tetanus closes her ET + TT
+    (an ET-only vial: register H06-PARTIAL, "the missing one becomes a
+    follow-up"), she owes the tetanus after kidding (add_post_kidding_tt_duty)
+    at the vaccination session on or after the later of the duty's date and
+    the dose's, unless her tetanus was BOOSTED at the kidding
+    (KiddingRecord.dam_tt_status; a lone tetanus dose in her window is a
+    course still owing its second dose) or she has a live tetanus-containing
+    dose dated on or after the kidding, up to ``on`` (the farm's business
+    day: one recorded earlier with a later date counts).
+
+    The duties are locked in id order (the caller holds the animals' locks)
+    and completed attributed to nobody, like a herd round another record
+    finished. ``except_task_id``: the duty the record was linked to, which
+    the record route completes itself. Returns the duties closed.
+    """
+    by_animal: dict[int, list[tuple[date, frozenset[str]]]] = {}
+    for animal_id, dose_date, programmes in doses:
+        if programmes & {ET_TEMPLATE, TETANUS_TEMPLATE}:
+            by_animal.setdefault(animal_id, []).append((dose_date, programmes))
+    if not by_animal:
+        return []
+    duties = list(
+        (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id.in_(sorted(by_animal)),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.title_key.in_(sorted(KIDDING_VACCINE_DUTY_KEYS)),
+                    *([Task.id != except_task_id] if except_task_id is not None else []),
+                )
+                .order_by(Task.id)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    closed: list[Task] = []
+    # The dams' ET + TT duties an ET dose without tetanus closed, with the
+    # latest such dose's date.
+    tetanus_owed: list[tuple[Task, date]] = []
+    for duty in duties:
+        if duty.status != TaskStatus.PENDING.value or duty.animal_id is None:
+            continue
+        needed = ET_TEMPLATE if duty.title_key != POST_KIDDING_TT_KEY else TETANUS_TEMPLATE
+        if duty.title_key == KID_EARLY_ET_BOOSTER_KEY:
+            first = _task_arg_date(duty, "dose_date")
+            floor = first + timedelta(days=BOOSTER_COUNT_MIN_DAYS) if first else None
+        elif duty.title_key in (POST_KIDDING_ET_TT_KEY, POST_KIDDING_TT_KEY):
+            floor = _task_arg_date(duty, "kidding_date")
+        else:
+            floor = None
+        given = by_animal.get(duty.animal_id, [])
+        answering = [
+            dose_date
+            for dose_date, programmes in given
+            if needed in programmes and (floor is None or dose_date >= floor)
+        ]
+        if not answering:
+            continue
+        duty.status = TaskStatus.DONE.value
+        duty.completed_by_id = None
+        duty.completed_at = closed_at or utcnow()
+        _clear_task_rejection(duty)
+        closed.append(duty)
+        if duty.title_key == POST_KIDDING_ET_TT_KEY and not any(
+            TETANUS_TEMPLATE in programmes for _dose_date, programmes in given
+        ):
+            tetanus_owed.append((duty, max(answering)))
+    await db.flush()
+    for duty, answered_on in tetanus_owed:
+        await _owe_tetanus_after_kidding(db, farm_id, duty, answered_on, on=on)
+    return closed
+
+
+async def _owe_tetanus_after_kidding(
+    db: AsyncSession, farm_id: int, duty: Task, answered_on: date, *, on: date
+) -> Task | None:
+    """The dam whose ET + TT after kidding (``duty``) an ET dose without
+    tetanus answered on ``answered_on`` owes the tetanus
+    (close_answered_kidding_doses' rule), or nothing."""
+    kidding_date = _task_arg_date(duty, "kidding_date")
+    if kidding_date is None or duty.animal_id is None:
+        return None
+    if duty.breeding_record_id is not None:
+        tt_status = (
+            await db.execute(
+                select(KiddingRecord.dam_tt_status).where(
+                    KiddingRecord.farm_id == farm_id,
+                    KiddingRecord.breeding_record_id == duty.breeding_record_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if tt_status == DamVaccineStatus.BOOSTED.value:
+            return None
+    tetanus = (
+        await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == TETANUS_TEMPLATE))
+    ).scalar_one_or_none()
+    if tetanus is not None:
+        given = _all_doses(
+            (await load_dose_evidence(db, farm_id, [duty.animal_id], [tetanus], upto=on))
+            .get(duty.animal_id, {})
+            .get(tetanus.id)
+        )
+        if any(dose.event_date >= kidding_date for dose in given):
+            return None
+    dam = await db.get(Animal, duty.animal_id)
+    if dam is None:
+        return None
+    return await add_post_kidding_tt_duty(
+        db,
+        farm_id,
+        dam=dam,
+        breeding_record_id=duty.breeding_record_id,
+        kidding_date=kidding_date,
+        due=next_vaccination_session(max(duty.due_date, answered_on)),
+    )
+
+
+@dataclass(frozen=True)
+class OrphanedKidBooster:
+    """A kid's PENDING quarantine booster duty whose first dose
+    (title_args.dose_date) no live ET dose of the kid stands on after a void,
+    and the surviving copy of that first dose it moves to: (its date, its
+    dated booster), or None."""
+
+    task: Task
+    survivor: tuple[date, date] | None
+
+
+async def orphaned_kid_early_et_boosters(
+    db: AsyncSession, farm_id: int, tasks: Sequence[Task], *, on: date
+) -> list[OrphanedKidBooster]:
+    """Among ``tasks`` (locked by the caller), the PENDING kid_early_et_booster
+    duties whose first dose was voided: the kid has no live ET dose on their
+    title_args.dose_date (load_dose_evidence up to ``on``). Each one's
+    survivor is the latest live ET dose of the kid less than
+    BOOSTER_COUNT_MIN_DAYS from that date that carries a dated booster 14 to
+    42 days after it (a copy of the first dose, entered twice or with a
+    corrected date: vaccine_course.starts_early_course), or None."""
+    boosters = [
+        task
+        for task in tasks
+        if task.status == TaskStatus.PENDING.value
+        and task.title_key == KID_EARLY_ET_BOOSTER_KEY
+        and task.animal_id is not None
+    ]
+    if not boosters:
+        return []
+    et = await _et_template(db)
+    if et is None:
+        return []
+    kid_ids = sorted({kid_id for kid_id in (task.animal_id for task in boosters) if kid_id})
+    evidence = await load_dose_evidence(db, farm_id, kid_ids, [et], upto=on)
+    found: list[OrphanedKidBooster] = []
+    for task in boosters:
+        first = _task_arg_date(task, "dose_date")
+        kid_id = task.animal_id
+        if first is None or kid_id is None:
+            continue
+        given = _all_doses(evidence.get(kid_id, {}).get(et.id))
+        if any(dose.event_date == first for dose in given):
+            continue
+        copies = [
+            (dose.event_date, dose.event_id, dose.next_due_date)
+            for dose in given
+            if abs((dose.event_date - first).days) < BOOSTER_COUNT_MIN_DAYS
+            and dose.next_due_date is not None
+            and dated_booster_in_course_range(
+                dose.event_date, dose.next_due_date, dose.next_due_authority
+            )
+        ]
+        survivor: tuple[date, date] | None = None
+        if copies:
+            dose_on, _event_id, booster_on = max(copies, key=lambda copy: (copy[0], copy[1]))
+            if booster_on is not None:
+                survivor = (dose_on, booster_on)
+        found.append(OrphanedKidBooster(task, survivor))
+    return found
+
+
+@dataclass(frozen=True)
+class EarlyEtVoidStanding:
+    """After a void, the colostrally unprotected kids below ET's valid window
+    (register Q6): those its PENDING early-ET duty still asks (``pending``),
+    and those with no live ET dose and no such duty, owed their 7-day ET
+    (``owed``)."""
+
+    pending: frozenset[int]
+    owed: frozenset[int]
+
+
+async def early_et_void_standing(
+    db: AsyncSession, farm_id: int, animals: Sequence[Animal], *, on: date
+) -> EarlyEtVoidStanding:
+    """The void's ET step for these animals on ``on`` (the farm's business
+    day; services/health_void.decide_void_doses): over the ACTIVE ones whose
+    kidding stored no colostral ET protection and whose ET valid window opens
+    after ``on``, the kids a PENDING kid_early_et duty asks, and the rest with
+    no live ET dose (load_dose_evidence up to ``on``)."""
+    active = [animal for animal in animals if animal.status == AnimalStatus.ACTIVE.value]
+    flagged = await _unprotected_kid_litters(db, farm_id, [animal.id for animal in active])
+    et = await _et_template(db) if flagged else None
+    if et is None:
+        return EarlyEtVoidStanding(frozenset(), frozenset())
+    below: list[int] = []
+    for animal in active:
+        valid_from = valid_dose_from(ET_TEMPLATE, et.first_dose_age_months, animal.effective_dob)
+        if animal.id in flagged and valid_from is not None and on < valid_from:
+            below.append(animal.id)
+    if not below:
+        return EarlyEtVoidStanding(frozenset(), frozenset())
+    pending = frozenset(
+        int(animal_id)
+        for animal_id in (
+            await db.execute(
+                select(Task.animal_id).where(
+                    Task.farm_id == farm_id,
+                    Task.animal_id.in_(below),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.title_key == KID_EARLY_ET_KEY,
+                )
+            )
+        ).scalars()
+        if animal_id is not None
+    )
+    rest = [animal_id for animal_id in below if animal_id not in pending]
+    evidence = await load_dose_evidence(db, farm_id, rest, [et], upto=on) if rest else {}
+    owed = frozenset(
+        animal_id for animal_id in rest if not _all_doses(evidence.get(animal_id, {}).get(et.id))
+    )
+    return EarlyEtVoidStanding(pending, owed)
+
+
+async def reissue_kid_early_et_duty(
+    db: AsyncSession, farm_id: int, kid: Animal, *, on: date
+) -> Task | None:
+    """A colostrally unprotected kid whose only early ET dose a void took
+    away is owed its 7-day ET again (register Q6): its kid_early_et duty,
+    due on the later of its 7th day and ``on`` (the void's business day),
+    linked to its litter's pregnancy. None when its kidding or dam is not
+    found."""
+    litter = (
+        await db.execute(
+            select(KiddingRecord.breeding_record_id, KiddingRecord.doe_id)
+            .join(
+                KidEntry,
+                and_(
+                    KidEntry.kidding_record_id == KiddingRecord.id,
+                    KidEntry.farm_id == KiddingRecord.farm_id,
+                ),
+            )
+            .where(KidEntry.farm_id == farm_id, KidEntry.animal_id == kid.id)
+            .limit(1)
+        )
+    ).one_or_none()
+    born = kid.effective_dob
+    if litter is None or born is None:
+        return None
+    dam = await db.get(Animal, litter.doe_id)
+    if dam is None:
+        return None
+    return await add_kid_early_et_duty(
+        db,
+        farm_id,
+        kid,
+        dam,
+        litter.breeding_record_id,
+        born,
+        due=max(born + timedelta(days=KID_ET_UNPROTECTED_DAM_DAY), on),
+    )
 
 
 async def skip_litter_checks_without_survivors(db: AsyncSession, farm: Farm, animal: Animal) -> int:
@@ -849,5 +2166,10 @@ async def replan_dam_after_last_kid_death(
         )
     else:
         existing.due_date = due
+    # Register Q14 and the lactation row: her last kid is gone, so nothing
+    # suckles her: a daily udder check while she dries off.
+    await add_dry_off_udder_checks(
+        db, farm.id, dam, kidding.breeding_record_id, recovery_anchor + timedelta(days=1)
+    )
     await db.flush()
     return True

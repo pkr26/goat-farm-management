@@ -27,3 +27,9 @@ export const MAX_FREE_TEXT_LENGTH = 4000;
 // weight in a simulation document, and the cap on the adult buck's floor
 // (male_yearling_weight_kg, planning-17).
 export const MAX_SIMULATION_WEIGHT_KG = 1000;
+// medicine-register (models/medicine_reference): a course's longest length,
+// the products one handling links, and how many days after a record's date its
+// doses may be given (HealthEventIn.course_days, product_ids, dosed_on).
+export const MAX_COURSE_DAYS = 30;
+export const MAX_PRODUCTS_PER_RECORD = 4;
+export const DOSED_ON_MAX_LAG_DAYS = 30;

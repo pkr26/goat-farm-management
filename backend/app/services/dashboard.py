@@ -4,17 +4,20 @@ from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import (
+    ColumnElement,
     Date,
     ScalarSelect,
     Select,
     and_,
     case,
     cast,
+    false,
     func,
     or_,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from ..models import (
     MEAT_SALE_AGE_MONTHS,
@@ -78,24 +81,94 @@ def bakrid_advice_festival(reference: date) -> date | None:
     return festival
 
 
+def bakrid_advice_males() -> ColumnElement[bool]:
+    """The males the Bakrid advice looks at, on any farm (callers add theirs).
+
+    ACTIVE, male, with a known (or estimated) date of birth, not in the
+    BREEDING pen and not kept as a sire (``retain_as_sire``,
+    decision-7-extras); no castration is recorded, so every male is taken to
+    be intact. A male in QUARANTINE counts: a batch bought for the festival
+    is out by Bakrid.
+
+    One definition with ``of_qurbani_age``: the advice counts these males,
+    and the Bakrid guard's lot is the same males of Qurbani age
+    (``services/bakrid_guard.qurbani_cohort``, register CAL-BAKRID), so the
+    two cannot drift.
+    """
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return and_(
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.sex == "M",
+        Animal.retain_as_sire.is_(False),
+        Animal.current_bucket != Bucket.BREEDING.value,
+        effective_dob.is_not(None),
+    )
+
+
+def of_qurbani_age(festival: date) -> ColumnElement[bool]:
+    """Born to be of Qurbani age on Bakrid day ``festival``.
+
+    At least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
+    ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old on the day. The age
+    edges are calendar dates (``utils.add_months``, which clamps to the
+    month's end), compared with the date of birth (or the estimated one) in
+    SQL: a male born exactly 12 months before Bakrid is 12 on the day, one
+    born exactly 24 months before is an adult. Both constants are read when
+    the clause is built, so the advice and the Bakrid guard follow a change
+    together.
+    """
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return and_(
+        effective_dob <= add_months(festival, -QURBANI_MIN_AGE_MONTHS),
+        effective_dob > add_months(festival, -BAKRID_ADVICE_MAX_AGE_MONTHS),
+    )
+
+
+def withdrawal_clear_on(festival: date, *, dosed_before: date | None = None) -> ColumnElement[bool]:
+    """No live record holds the animal from sale on Bakrid day ``festival``.
+
+    medicine-register (register CAL-BAKRID A): a male whose medicine
+    withdrawal still runs on Bakrid day leaves that Bakrid's lot, so the
+    dashboard's Qurbani count and the Bakrid guard's lot
+    (services/bakrid_guard.qurbani_cohort) both read this clause: a
+    correlated NOT EXISTS over the animal's live records with
+    ``withdrawal_until`` on or after the festival. ``dosed_before`` keeps
+    only records whose dose day, coalesce(dosed_on, date), is before it (the
+    guard passes the festival's catch-up day). hfu-09: a voided record holds
+    nothing.
+    """
+    conditions: list[ColumnElement[bool]] = [
+        HealthEvent.farm_id == Animal.farm_id,
+        HealthEvent.animal_id == Animal.id,
+        HealthEvent.withdrawal_until >= festival,
+    ]
+    if dosed_before is not None:
+        conditions.append(func.coalesce(HealthEvent.dosed_on, HealthEvent.date) < dosed_before)
+    held = select(HealthEvent.id).where(*conditions, live_health_event()).correlate(Animal).exists()
+    clause: ColumnElement[bool] = ~held
+    return clause
+
+
 async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] | None:
     """The next Bakrid's sale advice for the farm's finishing males.
 
     A male counts when he is ACTIVE, has a known (or estimated) date of birth,
     is not in the BREEDING pen and is not kept as a sire (``retain_as_sire``,
     decision-7-extras); no castration is recorded, so every male is taken to
-    be intact. On Bakrid day he is either
+    be intact (``bakrid_advice_males``). On Bakrid day he is either
 
     - of Qurbani age: at least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
-      ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old. A Qurbani buyer takes
-      him, so he is worth selling in the 1-3 weeks before the festival; or
+      ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old (``of_qurbani_age``).
+      A Qurbani buyer takes him, so he is worth selling in the 1-3 weeks
+      before the festival; or
     - too young: past the meat-sale window's upper age (9 months) but under
       12. Holding him for the festival earns no premium, so he is sold when
       ready.
 
     The age edges are calendar dates (``utils.add_months``, which clamps to
     the month's end), compared with the date of birth in SQL: a male born
-    exactly 12 months before Bakrid is 12 on the day.
+    exactly 12 months before Bakrid is 12 on the day. The males of Qurbani
+    age are also the Bakrid guard's lot (``services/bakrid_guard``).
 
     The advice, either key, is given only from ``add_months(festival,
     -DEFAULT_FESTIVAL_HOLD_MONTHS)`` to the day before the festival
@@ -118,24 +191,20 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     if festival is None:
         return None
     qurbani_born_by = add_months(festival, -QURBANI_MIN_AGE_MONTHS)
-    adult_born_by = add_months(festival, -BAKRID_ADVICE_MAX_AGE_MONTHS)
     finished_born_by = add_months(festival, -MEAT_SALE_AGE_MONTHS[1])
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
-    of_qurbani_age = and_(effective_dob <= qurbani_born_by, effective_dob > adult_born_by)
     too_young = and_(effective_dob > qurbani_born_by, effective_dob <= finished_born_by)
     eligible_count, too_young_count = (
         await db.execute(
             select(
-                func.count(Animal.id).filter(of_qurbani_age),
+                # medicine-register: a male still withdrawing on Bakrid day
+                # is not of the lot (the guard's qurbani_cohort reads the
+                # same clause).
+                func.count(Animal.id).filter(
+                    and_(of_qurbani_age(festival), withdrawal_clear_on(festival))
+                ),
                 func.count(Animal.id).filter(too_young),
-            ).where(
-                Animal.farm_id == farm.id,
-                Animal.status == AnimalStatus.ACTIVE.value,
-                Animal.sex == "M",
-                Animal.retain_as_sire.is_(False),
-                Animal.current_bucket != Bucket.BREEDING.value,
-                effective_dob.is_not(None),
-            )
+            ).where(Animal.farm_id == farm.id, bakrid_advice_males())
         )
     ).one()
     if eligible_count:
@@ -158,6 +227,115 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
             },
         }
     return None
+
+
+def market_ready_male_conditions(
+    *,
+    sex: ColumnElement[str] | InstrumentedAttribute[str],
+    retain_as_sire: ColumnElement[bool] | InstrumentedAttribute[bool],
+    bucket: ColumnElement[str] | InstrumentedAttribute[str],
+    effective_dob: ColumnElement[date],
+    weight_as_of: ColumnElement[float],
+    has_active_withdrawal: ColumnElement[bool],
+    reference_date: date,
+) -> ColumnElement[bool]:
+    """The goat SPEC's male-kid exit on ``reference_date``, over the caller's
+    columns: a male, not kept as a sire, in MALE_KIDS, at least the meat-sale
+    age (``MEAT_SALE_AGE_MONTHS[0]``) with a known or estimated birth date,
+    weighing at least ``MEAT_SALE_WEIGHT_KG[0]`` by his weight as of the day,
+    and with no medicine withdrawal running. One definition for the
+    dashboard's sale suggestions (ready_to_move_suggestions and
+    market_ready_male_clause) and, with no withdrawal input, the FMD sale
+    stock (fmd_sale_stock_clause: register CAL-BAKRID E, CAL-FMD (5))."""
+    return and_(
+        sex == "M",
+        retain_as_sire.is_(False),
+        bucket == Bucket.MALE_KIDS.value,
+        effective_dob.is_not(None),
+        effective_dob <= add_months(reference_date, -MEAT_SALE_AGE_MONTHS[0]),
+        weight_as_of >= MEAT_SALE_WEIGHT_KG[0],
+        has_active_withdrawal.is_(False),
+    )
+
+
+def market_ready_male_clause(
+    reference_date: date, *, bucket: ColumnElement[str] | InstrumentedAttribute[str]
+) -> ColumnElement[bool]:
+    """The dashboard's market rule (market_ready_male_conditions) for the
+    correlated ``Animal`` as of ``reference_date``: his pen that day
+    (``bucket``, the caller's expression), his latest weighing on or before
+    it (else his birth weight once born), and a live record dosed on or
+    before it whose withdrawal still runs that day (hfu-09: a voided record
+    holds nothing). On the farm's today with his current pen it is exactly
+    the suggestion's rule: 'can he be sold today?'."""
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    withdrawing = (
+        select(HealthEvent.id)
+        .where(
+            HealthEvent.farm_id == Animal.farm_id,
+            HealthEvent.animal_id == Animal.id,
+            func.coalesce(HealthEvent.dosed_on, HealthEvent.date) <= reference_date,
+            HealthEvent.withdrawal_until >= reference_date,
+            live_health_event(),
+        )
+        .correlate(Animal)
+        .exists()
+    )
+    return _market_male_clause(
+        reference_date, bucket=bucket, effective_dob=effective_dob, withdrawing=withdrawing
+    )
+
+
+def fmd_sale_stock_clause(
+    reference_date: date, *, bucket: ColumnElement[str] | InstrumentedAttribute[str]
+) -> ColumnElement[bool]:
+    """The FMD sale stock for the correlated ``Animal`` on ``reference_date``
+    (register CAL-BAKRID E: 'MALE_KIDS, 8 months or older, 24 kg or more, not
+    retained', meaning a sale expected within 60 days): a male, not kept as a
+    sire, in the caller's pen expression ``bucket`` == MALE_KIDS, his birth
+    date known (or estimated) and 8 months or older, and his weight as of the
+    day (the same latest-weight rule) 24 kg or more.
+
+    market_ready_male_conditions with no withdrawal input: the dashboard's
+    'no active withdrawal' clause is its sell-now filter ('can he be sold
+    today?'), not 'is a sale expected within 60 days?'. The market-ready FMD
+    deferral reads the withdrawals itself (vaccine_deferrals.in_sale_stream:
+    only one that rules out any sale within the hold takes him out)."""
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return _market_male_clause(
+        reference_date, bucket=bucket, effective_dob=effective_dob, withdrawing=false()
+    )
+
+
+def _market_male_clause(
+    reference_date: date,
+    *,
+    bucket: ColumnElement[str] | InstrumentedAttribute[str],
+    effective_dob: ColumnElement[date],
+    withdrawing: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    latest_weight = (
+        select(WeightRecord.weight_kg)
+        .where(
+            WeightRecord.animal_id == Animal.id,
+            WeightRecord.farm_id == Animal.farm_id,
+            WeightRecord.date <= reference_date,
+        )
+        .order_by(WeightRecord.date.desc(), WeightRecord.id.desc())
+        .limit(1)
+        .correlate(Animal)
+        .scalar_subquery()
+    )
+    birth_weight = case((effective_dob <= reference_date, Animal.birth_weight), else_=None)
+    return market_ready_male_conditions(
+        sex=Animal.sex,
+        retain_as_sire=Animal.retain_as_sire,
+        bucket=bucket,
+        effective_dob=effective_dob,
+        weight_as_of=func.coalesce(latest_weight, birth_weight),
+        has_active_withdrawal=withdrawing,
+        reference_date=reference_date,
+    )
 
 
 def _age_months(dob: date | None, reference_date: date) -> int | None:
@@ -352,14 +530,14 @@ async def ready_to_move_suggestions(
     # Single-sourced from MEAT_SALE_* and dated weight (latest_weight_as_of),
     # so a future-dated typo cannot inflate a market-ready suggestion. A male
     # kept for breeding (decision-7-extras) is never suggested for sale.
-    market_rule = and_(
-        context.c.sex == "M",
-        context.c.retain_as_sire.is_(False),
-        context.c.current_bucket == Bucket.MALE_KIDS.value,
-        context.c.effective_dob.is_not(None),
-        context.c.effective_dob <= add_months(reference_date, -MEAT_SALE_AGE_MONTHS[0]),
-        context.c.latest_weight_as_of >= MEAT_SALE_WEIGHT_KG[0],
-        context.c.has_active_withdrawal.is_(False),
+    market_rule = market_ready_male_conditions(
+        sex=context.c.sex,
+        retain_as_sire=context.c.retain_as_sire,
+        bucket=context.c.current_bucket,
+        effective_dob=context.c.effective_dob,
+        weight_as_of=context.c.latest_weight_as_of,
+        has_active_withdrawal=context.c.has_active_withdrawal,
+        reference_date=reference_date,
     )
     qualifies = and_(
         # Suggestions must never contradict the authoritative write paths:

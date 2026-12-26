@@ -22,13 +22,15 @@ const DEWORM = TE_CORE_TERMS.deworm.word;
 
 describe("deworming duty titles in Telugu (te-fu-02, independent)", () => {
   it("titles the monthly deworming round with the glossary word and the Telugu month", () => {
+    // health-08-worm-checks: the round is a worm check (register Q8,
+    // CAL-DEWORMING); the glossary word names its drench only.
     const duty = {
-      title: "Deworming round (June 2027) — adults; kids 1–6 months every 3 months",
+      title: "Worm check (June 2027) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
       title_key: "deworming_round",
       title_args: { month: "June", year: 2027 },
     };
     expect(resolveTaskTitle(duty, "te")).toBe(
-      `${DEWORM} రౌండ్ (జూన్ 2027) — పెద్ద మేకలు; 1–6 నెలల పిల్లలకు ప్రతి 3 నెలలకు`,
+      `పురుగుల పరీక్ష (జూన్ 2027) — 1 నెల నిండిన ప్రతి మేకకు ఫామాచా, ఐదు అంశాల పరీక్ష (లిస్టులో 2 నెలలు నిండినవే); ఒక్కో దొడ్డికి ఒక కలిపిన పేడ నమూనా; నియమాలు ఎంచిన మేకలకు, దొడ్లకు మాత్రమే ${DEWORM}: పిల్లల దొడ్లకు 3వ తేదీ లోపు, మిగతావాటికి 5వ తేదీ లోపు`,
     );
     expect(resolveTaskTitle(duty, "en")).toBe(duty.title);
   });
@@ -60,7 +62,10 @@ describe("deworming duty titles in Telugu (te-fu-02, independent)", () => {
     };
     const rendered = resolveTaskTitle(duty, "te");
     expect(rendered.startsWith("పాలు మాన్పించే రోజు పురుగుల పరీక్ష: D-12 పిల్లలు")).toBe(true);
-    expect(rendered.endsWith(`వెట్ చెప్పిన పిల్లలకే ${DEWORM} వేయండి`)).toBe(true);
+    // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+    // litter is dewormed at 400 eggs per gram, otherwise only by FAMACHA.
+    expect(rendered).toContain(`గ్రాముకు 400 లేదా ఎక్కువ గుడ్లు ఉంటే ప్రతి పిల్లకు ${DEWORM}`);
+    expect(rendered).toContain("లేకపోతే ఫామాచా స్కోరు 3 లేదా ఎక్కువ ఉన్న పిల్లలకే");
   });
 
   it("names Deworming in Telugu inside a round's {components} list", () => {

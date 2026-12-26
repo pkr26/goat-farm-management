@@ -27,11 +27,14 @@ from datetime import date, timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select, text
 
 from app.db import get_sessionmaker
 from app.models import HealthRound, HealthRoundCoverage, Task
 
+from . import test_health_event_void
+from .business_day import pin_business_day
 from .conftest import owner_with_farm
 from .test_cadence import purchase_batch, run_ensure
 from .test_feeding_extended import worker_headers
@@ -94,6 +97,12 @@ async def treatment(
             "product_name": product,
             "date": (on or farm_today()).isoformat(),
             "withdrawal_until": until.isoformat(),
+            # medicine-register (CAL-BAKRID): these holds are typed shorter
+            # than the goat table's 28 days, so they carry the vet's authority.
+            "withdrawal_authority": "Dr. Rao, Rx 12",
+            # medicine-fu-01 (pa-22): the antibiotic's or NSAID's prescription.
+            "vet_name": "Dr. Rao",
+            "prescription_ref": "Rx 12",
         },
     )
     return json_int(event["id"])
@@ -280,7 +289,9 @@ async def test_new_records_carry_their_entry_and_creator(client: httpx.AsyncClie
         first = json_int(rows[0]["id"])
         assert len(rows) == 3
         assert [json_int(row["entry_id"]) for row in rows] == [first] * 3
-    lone = await adult(client, owner, "ENTRY-LONE", bucket="BREEDING")
+    # herd-round-deferrals-and-spacing re-baseline: RESTING, not BREEDING,
+    # whose doe may be in kid (the one deferral rule leaves her out of PPR).
+    lone = await adult(client, owner, "ENTRY-LONE", bucket="RESTING")
     single = await dose(client, owner, lone, "PPR", farm_today())
     logged = await log_rows(client, owner)
     assert logged[single]["entry_id"] == single
@@ -300,8 +311,11 @@ async def test_an_uneven_split_is_rebooked_to_the_paise_and_pnl_follows_the_book
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goats = [await adult(client, owner, f"PAISE-{index}") for index in range(3)]
+    # medicine-register (CAL-BAKRID B): a vitamin naming a product not on the
+    # farm's list holds 28 days, so this costed entry is an exam (the same VET
+    # spend, no hold) and the ledger stays the subject.
     rows = await record_pen(
-        client, owner, "FOUNDATION", type="VITAMIN", product_name="Tonic", cost=100
+        client, owner, "FOUNDATION", type="EXAM", product_name="Tonic", cost=100
     )
     by_animal = {json_int(row["animal_id"]): json_int(row["id"]) for row in rows}
     costs = {json_int(row["animal_id"]): float(row["cost"]) for row in rows}
@@ -466,7 +480,9 @@ async def test_schedule_counts_each_brand_named_linked_dose_for_its_own_programm
             "scope": "animal",
             "animal_id": goat,
             "type": "DEWORMING",
-            "product_name": "Albendazole",
+            # medicine-register (CAL-DEWORMING): albendazole is cautioned for a
+            # doe from 6 months, so the drench is fenbendazole.
+            "product_name": "Fenbendazole",
             "date": ago(10).isoformat(),
         },
     )
@@ -659,7 +675,10 @@ async def test_a_full_pen_set_of_250_round_records_is_voided_whole_in_one_reques
     for index in range(250):
         await adult(client, owner, f"BIG-{index:03d}")
     # A goat in another pen keeps the round open after the pen is dosed.
-    await adult(client, owner, "BIG-OTHER", bucket="BREEDING")
+    # herd-round-deferrals-and-spacing re-baseline: RESTING, not BREEDING,
+    # whose doe may be in kid (the one deferral rule then defers her PPR and
+    # the round would close on the pen's records).
+    await adult(client, owner, "BIG-OTHER", bucket="RESTING")
     day0 = farm_today()
     task_id = await herd_round(
         farm_id, title_key="ppr_vaccination_round", title=PPR_TITLE, snapshot_day=day0
@@ -738,7 +757,10 @@ async def test_r2_an_arrivals_catch_up_is_dosed_through_its_duty_in_the_quaranti
     accepted, and the catch-up closes on it."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    batch_id = await purchase_batch(client, owner, ago(12), count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (may be in kid: no PPR until a service, scan or
+    # kidding dates her) does not leave the arrivals out of the PPR doses.
+    batch_id = await purchase_batch(client, owner, ago(12), count=2, sex="M")
     arrivals = await batch_animals(batch_id)
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
     rows = await record_batch_duty(client, owner, batch_id, duty, duty.due_date)
@@ -867,7 +889,7 @@ async def test_r2_a_two_vaccine_catch_up_asks_the_second_until_it_is_given(
 
 
 async def test_r2_an_unlinked_twin_keeps_the_fmd_credit_until_its_primary_dose_is_voided(
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Round-1 remediation, end to end over two voids. The goat's FMD course:
     a primary dose D (-200, linked) and a booster entered twice on one day
@@ -880,7 +902,13 @@ async def test_r2_an_unlinked_twin_keeps_the_fmd_credit_until_its_primary_dose_i
     2. Voiding D (typed for the wrong goat) leaves U a lone dose past its
        booster date: the round's rule no longer admits it, so the round asks
        her again (one ask: no catch-up, no line), and her schedule shows FMD
-       overdue."""
+       overdue.
+
+    hfu-08 verification round 1: whether W (40 days before the round)
+    reaches the next FMD round less 28 days depends on the day, so the
+    business day is pinned to 19 December 2026, the day this was written
+    for (next round 1 March 2027)."""
+    pin_business_day(monkeypatch, date(2026, 12, 19), modules=(test_health_event_void,))
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     goat = await adult(client, owner, "PRIME-1")

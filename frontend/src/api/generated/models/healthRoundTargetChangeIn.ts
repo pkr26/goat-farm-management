@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { HealthRoundTargetChangeInExclusionKind } from './healthRoundTargetChangeInExclusionKind';
 
 export interface HealthRoundTargetChangeIn {
   /**
@@ -19,4 +20,5 @@ export interface HealthRoundTargetChangeIn {
      */
   reason: string;
   quarantine_acknowledged?: boolean;
+  exclusion_kind?: HealthRoundTargetChangeInExclusionKind;
 }

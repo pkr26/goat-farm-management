@@ -164,18 +164,22 @@ async def test_one_kid_fmd_booster_round_closes_done_when_the_kid_dies(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The finding's scenario: the sweep's January FMD booster round lists one
-    kid (lone FMD dose 14 Dec, booster due 8 Jan). The kid dies. The round
+    kid (lone FMD dose 11 Dec, booster due 8 Jan, 28 days). The kid dies. The round
     leaves it, attributed to the owner who recorded the death, and closes DONE
     under the owner's name: nothing is left to record. Every other open round
-    that listed the kid (the January CCPP and deworming rounds) leaves it too."""
+    that listed the kid leaves it too (the January CCPP and deworming rounds
+    did until cadence-jan27 removed them)."""
     headers, farm_id = await new_farm(client)
-    kid = await make_kid(client, headers, "KID-FMD", sex="F", born=date(2025, 8, 1))
+    kid = await make_kid(client, headers, "KID-FMD", sex="F", born=date(2025, 7, 1))
     kid_id = json_int(kid["id"])
     for name in ("PPR", "Goat Pox"):
         await seed_dose(farm_id, kid_id, name, date(2025, 11, 3))
-    await seed_dose(farm_id, kid_id, ET, date(2025, 12, 1))
-    await seed_dose(farm_id, kid_id, ET, date(2025, 12, 26))
-    await seed_dose(farm_id, kid_id, "FMD", date(2025, 12, 14))
+    # herd-round-deferrals-and-spacing re-baseline: the ET course ends on
+    # 24 Dec (it was 1 and 26 Dec), outside the week before the 1 Jan
+    # sweep: the one deferral rule holds FMD 7 days after an ET dose.
+    await seed_dose(farm_id, kid_id, ET, date(2025, 11, 29))
+    await seed_dose(farm_id, kid_id, ET, date(2025, 12, 24))
+    await seed_dose(farm_id, kid_id, "FMD", date(2025, 12, 11))
     freeze_business_date(monkeypatch, JANUARY)
     await run_ensure(farm_id)
     booster = await booster_round(farm_id, "FMD", "January")

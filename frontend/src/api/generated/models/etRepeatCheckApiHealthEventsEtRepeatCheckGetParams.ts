@@ -16,4 +16,5 @@ task_id?: number | null;
 schedule_template_name?: string | null;
 product_name?: string | null;
 disease_target?: string | null;
+product_ids?: string | null;
 };

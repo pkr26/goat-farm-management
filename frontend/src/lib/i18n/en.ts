@@ -82,6 +82,18 @@ const en = {
   "nav.reports": "Reports",
   "nav.team": "Team",
 
+  // ---------- back links (duties-06, UI-030) ----------
+  // The link back to the page a duty link or a herd tag link came from
+  // (?returnTo=, lib/back-link.ts). The dashboard, tasks, health and the
+  // Animals list keep their animalDetail.back.* words. {tag} is an animal's
+  // tag, or '#7' when the page has not loaded that animal.
+  "nav.back.duties": "Back to duties",
+  "nav.back.pens": "Back to pens",
+  "nav.back.batch": "Back to batch #{id}",
+  "nav.back.animal": "Back to {tag}",
+  // A page the links above do not name.
+  "nav.back.previous": "Back",
+
   // ---------- tasks board ----------
   "tasks.title": "Tasks",
   "tasks.description":
@@ -147,6 +159,9 @@ const en = {
   "tasks.openStock": "Open stock",
   "tasks.notDueForm": "Not due yet — the linked form opens on the due date.",
   "tasks.formUnavailable": "Linked form unavailable with your permissions.",
+  // duties-05: a duty that closes only through its record form
+  // (requires_form) but whose link is gone or unusable: no Complete for it.
+  "tasks.formNoLink": "No form is linked to this duty.",
   "tasks.notDueActions": "Not due yet — actions open on the due date.",
   "tasks.complete": "Complete",
   "tasks.retryComplete": "Retry complete",
@@ -165,6 +180,12 @@ const en = {
   "tasks.skip.inFlight": "Skipping…",
   "tasks.skip.retry": "Retry skip",
   "tasks.skip.errorSuffix": "Check the reason, then try again.",
+  // herd-round-deferrals-and-spacing (verification round 2, P2 step 4): what a
+  // person's skip of a vaccine list does to the goats it left out.
+  "tasks.skip.vaccineRoundHint":
+    "Skipping a vaccine round means the herd does not get this dose this time: the goats it left out are not asked again for it. To put it off (no vaccine in stock, a disease on the farm), leave it open instead.",
+  "tasks.skip.owedRoundHint":
+    "Skipping an owed-doses list keeps its goats owed: they are listed again at the next 1st or 15th.",
 
   "tasks.reject.title": "Reject duty",
   "tasks.reject.body":
@@ -491,10 +512,38 @@ const en = {
   "taskGen.kidding_stall_cleanout":
     "Clean & disinfect kidding stall: {tag} — remove soiled bedding, disinfect, re-bed dry",
   "taskGen.kid_support": "Kid support: bottle-feed / colostrum replacer for {tag}'s litter",
+  // kidding-litter-and-colostrum (register LITTER-CHECKS): the two litter
+  // checks state the decided rules. A litter in the window of another
+  // litter's confirmed coccidiosis, this year or last, and still young enough
+  // for toltrazuril (title_args.toltrazuril) renders the _problem_window
+  // variant: toltrazuril 20 mg/kg once at day 28 for each kid up to 6 weeks
+  // and 20 kg not yet treated; amprolium for a scouring kid given none.
   "taskGen.kid_coccidiosis_check":
-    "Kid coccidiosis check: {tag}'s litter at 4 weeks — look for scours, take a pen dung sample for oocysts; coccidiostat only as the vet plan says",
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — pooled kid dung for oocysts; watery/bloody scours: coccidiosis drug + fluids today; 5,000+/g, no scours: new bedding, recount in 7 days",
+  "taskGen.kid_coccidiosis_check_problem_window":
+    "Kid coccidiosis check: {tag}'s litter at 4 weeks — problem window: toltrazuril 20 mg/kg once, kids to 6 weeks/20 kg not yet treated; pooled dung; scours: fluids, amprolium if no toltrazuril",
   "taskGen.kid_weaning_parasite_check":
-    "Weaning parasite check: {tag}'s kids — FAMACHA eyelid score and a pooled dung egg count; deworm only the kids the results or the vet call for",
+    "Weaning parasite check: {tag}'s kids — FAMACHA every kid, pooled dung sample for worm eggs and coccidia; 400+ eggs/g: deworm every kid, else only FAMACHA 3+; coccidia as at 4 weeks",
+  // kidding-litter-and-colostrum (register Q6): a kid without colostral ET
+  // protection gets ET at 7 days old ({tag} is the kid, {dam_tag} its dam),
+  // and, while still in quarantine on the booster's date, its booster as a
+  // duty of its own.
+  "taskGen.kid_early_et":
+    "Early ET for a kid without colostral protection: {tag} ({dam_tag}'s litter), 7 days old — 2 ml under the skin; booster dated 28 days later",
+  "taskGen.kid_early_et_booster":
+    "Early ET booster for a kid in quarantine: {tag} ({dam_tag}'s litter), first dose {dose_date} — 2 ml under the skin",
+  // kidding-litter-and-colostrum (register Q4, H06-PARTIAL): the dose a dam
+  // owes after kidding, at the first 1st/15th session from kidding + 14; her
+  // tetanus when her pre-kidding dose, or her answer to her ET + TT after
+  // kidding, gave ET without it.
+  "taskGen.post_kidding_et_tt":
+    "ET + TT after kidding: {tag} — her ET course is not complete: one ET + TT dose, 2 ml under the skin",
+  "taskGen.post_kidding_tt":
+    "Tetanus (TT) after kidding: {tag} — she had ET without tetanus: tetanus toxoid if in stock, else her next ET + TT",
+  // kidding-litter-and-colostrum (register Q14): a dam left with no live kid,
+  // one duty a day for 14 days.
+  "taskGen.dry_off_udder_check":
+    "Drying-off udder check: {tag}, day {day} of {days} — no kid suckles her: feel both halves for warmth, hardness or swelling, look for clots; any of these: tell the vet today",
   "taskGen.rebreed": "Re-breed {tag} (resting complete — flush window done)",
   // The whole-herd vaccination rounds leave young kids to the kids' rounds
   // (health-03), so their titles say to dose the listed animals only.
@@ -521,15 +570,44 @@ const en = {
   // now owe; lists those animals only.
   "taskGen.health_record_void_catch_up_round":
     "Catch-up after a voided record: {components} — listed animals only",
+  // health-08-worm-checks: worm checks, not calendar drenches (1 June,
+  // 1 August, 1 October every pen; 1 February the pre-kidding pens), and the
+  // kid-pen count on the 15th before the kids' 4-month vaccines.
   "taskGen.deworming_round":
-    "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
+    "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
+  "taskGen.prekidding_worm_check":
+    "Pre-kidding worm check ({month} {year}) — late-pregnant, kidding, nursing and kid pens: FAMACHA, one pooled dung sample per pen; deworm at 200 eggs/g (kid pens 400): kid pens by the 3rd, all by the 5th",
+  "taskGen.kid_pen_worm_count":
+    "Kid-pen worm count ({month} {year}) — FAMACHA and one pooled dung sample per kid pen; deworm a pen at 400 eggs/g or more, at least 7 days before next month's 4-month vaccines",
   "taskGen.hoof_trimming_round": "Hoof trimming round (6-monthly) — trim all ages, heel to toe",
   "taskGen.ectoparasite_spray_round":
     "Ectoparasite spray/dip round (Butox/deltamethrin) — never heavily pregnant does",
+  // health-08-worm-checks: 1 February and 1 October, in place of the 182-day spray round.
+  "taskGen.ectoparasite_check_round":
+    "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; pyrethroid only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; late-pregnant does: spot only",
+  // medicine-fu-01: the check in the farm's tick state, the recheck and its follow-ups, and the vet's prescription review.
+  "taskGen.ectoparasite_check_round_amitraz": "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; amitraz only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; late-pregnant does: spot only",
+  "taskGen.ectoparasite_check_round_vet": "External parasite check ({month} {year}) — check every goat for ticks, lice and mange; vet's drug only on infested goats + pen-mates, dry mild 9-11 am, not sick/thirsty; late-pregnant does: spot only",
+  "taskGen.tick_recheck": "Tick recheck ({pen}): count the live adult ticks again on {tags}, between {from_date} and {to_date}",
+  "taskGen.tick_recheck_uncounted": "Tick recheck ({pen}): count the live adult ticks on the 5 goats with the most ticks, between {from_date} and {to_date}",
+  "taskGen.tick_retreat": "Re-treat {pen} for ticks now: ticks survived {failed} on {date}; use {next} by its label, test-dip 5 to 10 goats first and count before you treat",
+  "taskGen.tick_next.PYRETHROID": "a pyrethroid from the farm's list",
+  "taskGen.tick_next.AMITRAZ": "amitraz",
+  "taskGen.tick_next.VET": "the drug the vet names",
+  "taskGen.buy_tick_drug": "Buy amitraz and add it on the Medicines page: ticks survived {failed} on this farm on {date}",
+  "taskGen.prescription_review": "Prescription review: {drugs} given on {dose_date} to {tags} with no vet's prescription recorded",
   "taskGen.shed_disinfection_round":
     "Shed disinfection round — disinfect + lime; extra attention to kidding pens",
   "taskGen.monthly_weighing_round": "Monthly weighing round — record weights; grow-out buckets first",
-  "taskGen.famacha_round": "FAMACHA scoring round — check eyelid conjunctiva color (anemia); score and treat scores 4-5",
+  // health-08-worm-checks: every 14 days; every goat from 1 month in June to
+  // October, from 2 months in November to May (every 28 days, and the does'
+  // pens every 14).
+  "taskGen.famacha_round":
+    "FAMACHA and Five Point Check, from 2 months: deworm 4-5, bottle jaw or body score under 2; 3 only if under 18 months, a buck, near kidding/nursing, thin, scouring; runny nose + fever: isolate, report",
+  "taskGen.famacha_wet_season_round":
+    "FAMACHA and Five Point Check, from 1 month: deworm 4-5, bottle jaw; 2 months+: body score under 2, 3 if under 18 months, buck, near kidding/nursing, thin, scouring; runny nose + fever: isolate, report",
+  "taskGen.famacha_doe_pens_round":
+    "FAMACHA and Five Point Check, late-pregnant, kidding and nursing pens, 2 months+: deworm 3-5, bottle jaw or body score under 2, no levamisole near kidding; runny nose + fever: isolate, report",
   "taskGen.morning_feed_routine":
     "Morning routine: sweep bunks before the 6:30 AM feeding",
   "taskGen.daily_water_check": "Water check: check and refill all water troughs",
@@ -698,6 +776,12 @@ const en = {
   "health.form.scopeBatch": "Purchase batch",
   "health.form.herdRoundScopeHint":
     "Record each required component for the declared animals in this pen. The herd duty completes when all targets are covered or explicitly excluded.",
+  // health-08-worm-checks round 3: a linked worm check's scope hint, in place
+  // of the general one ("record ... for the declared animals in this pen").
+  // Round 4: each pen only once its egg count is back from the lab; a goat
+  // dewormed before then is recorded on the goat itself.
+  "health.form.herdRoundScopeHintWormCheck":
+    "A worm check is recorded pen by pen, each pen only once its egg count is back from the lab: a pen's record writes a deworming for every goat its review lists, so first exclude, in the Herd round progress panel above, each goat you checked and will not deworm (an exclusion cannot be undone). Before a pen's count is back, record a goat dewormed on the check day on the goat itself: set Linked duty to none, then pick Single animal. The check completes when every listed goat is dewormed or excluded.",
   "health.form.animalLabel": "Animal *",
   "health.form.animalPlaceholder": "Pick an animal",
   "health.form.animalPickerTitle": "Choose an animal for this health event",
@@ -765,7 +849,7 @@ const en = {
   "health.form.recentDoseRow": "had {product} on {date}",
   "health.form.useRecentDate": "Use {date}",
   "health.form.useRecentDateHint":
-    "This set is then saved under {date}. If you dose it today, count its withdrawal date from today, not from {date}.",
+    "This set is then saved under {date}. The form then asks when the doses were given, so the withdrawal counts from that day.",
   "health.form.recentDoseAck": "The vet ordered this repeat (or the next dose of a course)",
   "health.form.otherProductSameDay":
     "{count} of these animals have {other} recorded for {date}. If it is the same medicine, type that name so they drop out.",
@@ -794,8 +878,12 @@ const en = {
   // review, a herd round's panel and pen review). {day} is her gestation day
   // on the dose day, {date} her pending pre-kidding ET + TT duty's date or
   // the date of the dose she already had.
+  // health-07 (register H07-VALUES): the farm's drug in its place, and the
+  // same mark on a female in the breeding pen with no pregnancy recorded.
   "health.review.pregnantNoBenzimidazole":
-    "Pregnant (day {day}): no albendazole. Use the closantel option, or ask the vet.",
+    "Pregnant (day {day}): no albendazole for this doe. Give fenbendazole in its place, always with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
+  "health.review.breedingNoAlbendazole":
+    "In the breeding pen, she may be in kid: no albendazole for this doe. Give fenbendazole in its place, always with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
   "health.review.pregnantLiveVaccine": "Pregnant (day {day}): ask the vet before this live vaccine.",
   "health.review.preKiddingEtOverlap":
     "Pregnant: her pre-kidding ET + TT is due on {date}. Give one ET dose, record it once, and ask the vet which.",
@@ -803,6 +891,260 @@ const en = {
   // health-fu-03: a listed animal with an ET-giving dose within 14 days of
   // the record's date, before anyone doses ({date} is that dose's date).
   "health.review.recentEt": "Had an ET dose on {date}: no second ET dose unless the vet orders it.",
+  // health-08-worm-checks (H08-GAP): a drench and a PPR, Goat Pox, FMD, HS or
+  // CCPP dose of the same goat less than a week apart, either way round.
+  // Only a warning: nothing is refused for it.
+  "health.review.drenchGapDrench": "Dewormed on {date} ({product}): less than a week from this vaccine",
+  "health.review.drenchGapDrenchNoProduct": "Dewormed on {date}: less than a week from this vaccine",
+  "health.review.drenchGapVaccine": "{programme} vaccine on {date}: less than a week from this deworming",
+  "health.form.drenchGapVaccineWarning":
+    "{count} listed goats were dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
+  "health.form.drenchGapVaccineWarningOne":
+    "{count} listed goat was dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
+  "health.form.drenchGapDrenchWarning":
+    "{count} listed goats had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  "health.form.drenchGapDrenchWarningOne":
+    "{count} listed goat had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  "health.form.drenchGapAnimalDrench":
+    "This goat was dewormed on {date} ({product}). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
+  "health.form.drenchGapAnimalDrenchNoProduct":
+    "This goat was dewormed on {date}. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
+  "health.form.drenchGapAnimalVaccine":
+    "This goat had a {programme} vaccine on {date}. Keep at least a week between that vaccine and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  // herd-round-deferrals-and-spacing: the one deferral rule's lists, the
+  // 'Before you vaccinate' procedure, 'Not fit today' marks and owed doses.
+  "health.vaxGuide.title":
+    "Before you vaccinate",
+  "health.vaxGuide.step1":
+    "Open the list from its duty. The goats the app leaves out today are shown under it, each with the reason and the day her dose is owed. Never give one of them a dose:",
+  "health.vaxGuide.reason.diseaseHold":
+    "a goat under a disease hold (no vaccine at all until it is cleared);",
+  "health.vaxGuide.reason.mayBeInKid":
+    "a doe that may be in kid (no goat pox, and PPR only when the list shows her);",
+  "health.vaxGuide.reason.nearKidding":
+    "any doe from 2 weeks before kidding to 2 weeks after (no vaccine at all);",
+  "health.vaxGuide.reason.earlyPregnancy":
+    "a doe served less than 42 days ago;",
+  "health.vaxGuide.reason.bakridLot":
+    "the Bakrid lot in the weeks before Bakrid;",
+  "health.vaxGuide.reason.spacing":
+    "FMD within a week of an ET or tetanus dose;",
+  "health.vaxGuide.reason.marketReady":
+    "males ready for sale (no FMD);",
+  "health.vaxGuide.reason.notFit":
+    "a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).",
+  "health.vaxGuide.step2":
+    "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
+  "health.vaxGuide.step3":
+    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.",
+  "health.vaxGuide.step4":
+    "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:",
+  "health.vaxGuide.step4Drench":
+    "eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);",
+  "health.vaxGuide.step4Fever":
+    "a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;",
+  "health.vaxGuide.step4Other":
+    "any other sick goat: tell the owner or the vet the same day.",
+  "health.vaxGuide.step5":
+    "Before you record, leave out, with the reason, any listed goat you did not vaccinate (not found, tag unreadable): the app asks for her at the next 1st or 15th. Then vaccinate the other listed goats and record the list. Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees.",
+  "health.vaxGuide.step6":
+    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
+  "health.deferral.diseaseHold":
+    "Disease hold (suspected {disease}) since {since}: no vaccine until it is cleared",
+  "health.deferral.diseaseHoldNoDetail":
+    "Disease hold: no vaccine until it is cleared",
+  "health.deferral.inContact":
+    "In contact with a goat under a disease hold: no vaccine until it is cleared",
+  "health.deferral.nearTerm":
+    "Due to kid about {ekd}: no vaccine from 2 weeks before kidding to 2 weeks after",
+  "health.deferral.kidded":
+    "Kidded on {on}: no vaccine for 2 weeks after kidding",
+  "health.deferral.aborted":
+    "Lost her pregnancy on {on}: no vaccine for 2 weeks",
+  "health.deferral.kiddingPen":
+    "In the kidding pen and not kidded yet: no vaccine until 2 weeks after she kids",
+  "health.deferral.bakridFmd":
+    "Bakrid lot (Bakrid {festival}): no FMD in the 60 days before Bakrid",
+  "health.deferral.bakridVaccine":
+    "Bakrid lot (Bakrid {festival}): no vaccine in the 28 days before Bakrid",
+  "health.deferral.marketReady":
+    "Market-ready: sale expected within 60 days (no FMD)",
+  "health.deferral.pprLate":
+    "Day {day} of her pregnancy: no PPR from day 90",
+  "health.deferral.pprPossible":
+    "May be in kid and already had an adult PPR dose: no PPR until after kidding",
+  "health.deferral.livePossible":
+    "May be in kid: no {programme} (a live vaccine) while she may be in kid",
+  "health.deferral.livePossibleUnnamed":
+    "May be in kid: no unnamed vaccine (it may be a live one)",
+  "health.deferral.pprDayUnknown":
+    "May be in kid and no service is recorded (her day is unknown): no PPR until her service, scan or kidding is recorded",
+  "health.deferral.early":
+    "Served {day} days ago: no vaccine before day 42 of her pregnancy",
+  "health.deferral.spacingDose":
+    "ET or tetanus dose on {on}: FMD waits 7 days after it",
+  "health.deferral.spacingListed":
+    "An ET or tetanus dose is due for her ({due}): FMD waits 7 days after it",
+  "health.deferral.fitness":
+    "Marked not fit on {marked_on} ({signs}): waits for a re-check",
+  "health.deferral.unknown":
+    "Left out of this vaccine today ({reason})",
+  "health.deferral.owedFrom":
+    "owed from {date}",
+  "health.deferral.owedFromEstimated":
+    "owed from about {date}",
+  "health.deferral.owedWhenEnds":
+    "owed once the reason ends",
+  "health.deferral.line":
+    "{tag} ({programme}): {text}; {owed}",
+  "health.deferral.anyVaccine":
+    "any vaccine",
+  "health.fitness.legend":
+    "Not fit today",
+  "health.fitness.sign.FAMACHA_4_5":
+    "Eyelid colour 4 or 5 (FAMACHA)",
+  "health.fitness.sign.BOTTLE_JAW":
+    "Bottle jaw (swelling under the jaw)",
+  "health.fitness.sign.BCS_UNDER_2":
+    "Very thin (body score under 2)",
+  "health.fitness.sign.FEVER":
+    "Fever (40.0 °C or more)",
+  "health.fitness.sign.ILL":
+    "Dull or sick",
+  "health.fitness.temperature":
+    "Rectal temperature taken (°C)",
+  "health.fitness.mark":
+    "Not fit today",
+  "health.fitness.markCount":
+    "Mark {count} goats not fit today",
+  "health.fitness.markCountOne":
+    "Mark {count} goat not fit today",
+  "health.fitness.done":
+    "Marked: the vaccines these signs stop wait for her",
+  "health.fitness.doneKilledOnly":
+    "Marked. FMD, ET and other killed vaccines can still be given today: only a fever or a sick goat stops them",
+  "health.fitness.vetReview":
+    "She failed the check a second time: the vet is asked to examine her",
+  "health.fitness.feverWithSigns":
+    "A fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart and tell the owner now; the owner places the suspected-disease hold",
+  "health.fitness.pickGoats":
+    "Tick the goats that are not fit, then the signs you saw",
+  "health.fitness.goat":
+    "{tag} is not fit",
+  "health.fitness.void":
+    "Void this mark",
+  "health.fitness.voidReason":
+    "Why is this mark wrong?",
+  "health.fitness.openMarks":
+    "'Not fit today' marks of the last 2 weeks",
+  "health.fitness.openMark":
+    "{tag}: {signs} on {date}",
+  "health.fitness.temperatureRange":
+    "Write the temperature between 30.0 and 45.0 °C, with one decimal at most",
+  "health.fitness.voided":
+    "Mark voided: she is judged again at the next 1st or 15th",
+  "health.round.progressDeferred":
+    "{count} goats are left out of a vaccine for now (owed later)",
+  "health.round.progressDeferredOne":
+    "{count} goat is left out of a vaccine for now (owed later)",
+  "health.round.exclusionKind":
+    "Why left out",
+  "health.round.exclusionKind.OTHER":
+    "Not found, tag unreadable or other (asked again at the next 1st or 15th)",
+  "health.round.exclusionKind.NOT_ELIGIBLE":
+    "Not eligible (the vet's decision, or too young)",
+  "health.round.exclusionKind.NO_DOSE_OWED":
+    "No dose owed (owner only)",
+  "health.round.exclusionKind.LEFT_THE_HERD":
+    "Left the herd",
+  "health.round.exclusionKindSickHint":
+    "A sick goat: use 'Not fit today' instead, so her dose is owed and the vet is asked if she fails again",
+  "health.round.owedExcludeHint":
+    "On an owed list, leaving a goat out for any reason but 'Not eligible' or 'No dose owed' keeps her dose owed: she is listed again at the next 1st or 15th",
+  "health.round.owedNoAdd":
+    "This owed list holds only the goats it was issued for: nobody can be added",
+  "health.round.endedElsewhere":
+    "No {component} for her on this list: she was left out of “{round}” as “{kind}” ({reason}).",
+  "health.round.openHolds":
+    "Disease hold open on {count} goats ({tags}): never vaccinate them, or their pen while the hold is open; vaccinate other pens only if the AHD vet agrees",
+  "health.round.openHoldsOne":
+    "Disease hold open on {count} goat ({tags}): never vaccinate her, or her pen while the hold is open; vaccinate other pens only if the AHD vet agrees",
+  "health.form.deferredHeading":
+    "Left out today (do not dose)",
+  "health.form.vaccinatedAnyway":
+    "Vaccinated anyway (already given: never dose a goat the app leaves out)",
+  "health.form.vaccinatedAnywayHint":
+    "Tick only a dose already given (a camp team, the vet's order): her record keeps the reasons it overrode",
+  "health.form.vaccineDeferralWarning":
+    "The app leaves this goat out of this vaccine today: {text}",
+  "health.form.alreadyDosedOrDeferredAll":
+    "Every goat of this batch already had this dose or is left out today: recording closes the duty with no new dose",
+  "taskGen.owed_vaccine_dose_session":
+    "Owed {components} doses ({session}) — listed animals only: each was left out of an earlier vaccination and is due now; check each goat before dosing",
+  "taskGen.owed_vaccine_dose_session_part":
+    "Owed {components} doses ({session}, part {part}) — listed animals only: each was left out of an earlier vaccination and is due now; check each goat before dosing",
+  "taskGen.vaccine_fitness_vet_review":
+    "Vet: examine {tag} — failed the vaccination fitness check {count} times ({programmes}); record a deworming or treatment from this duty, or keep her waiting",
+  "serverErrors.vaccineDeferred":
+    "{tag} is left out of this vaccine today ({reason}). Leave her out, or tick 'Vaccinated anyway' if she was already given it.",
+  "serverErrors.vaccineDeferredMany":
+    "{count} goats are left out of this vaccine today. Review again: leave them out, or tick 'Vaccinated anyway' for each one already given it.",
+  "serverErrors.vaccineDeferralGivenNotTarget":
+    "'Vaccinated anyway' names a goat this record does not dose.",
+  "serverErrors.fitnessFeverTemperature":
+    "A fever is a rectal temperature of 40.0 °C or more: enter the temperature you took, or untick fever.",
+  "serverErrors.fitnessTemperatureIsFever":
+    "A temperature of 40.0 °C or more is a fever: tick fever.",
+  "serverErrors.exclusionNoDoseOwedOwner":
+    "Only the farm owner can leave a goat out as 'No dose owed'.",
+  "serverErrors.exclusionKindVaccineOnly":
+    "Only a vaccination round takes 'Not eligible' or 'No dose owed'; leave a goat out of a worm check with a reason.",
+  "serverErrors.owedRoundAddition":
+    "An owed-doses list holds only the goats it was issued for: nobody can be added.",
+  "serverErrors.fitnessMarkVoidForbidden":
+    "Only the farm owner, or whoever recorded this mark on the same day, can void it.",
+  "serverErrors.fitnessMarkAlreadyVoided":
+    "This mark is already voided.",
+  // health-08-worm-checks: how to work a worm check (the herd round's guide).
+  "health.wormCheck.title": "How to work this worm check",
+  "health.wormCheck.sample":
+    "Dung sample: fresh droppings from 10 goats of each pen (every goat if fewer; only the does in the Recovery pen) in one labelled bag, kept cool and never frozen, at the lab the same day. Kid pens: also tested for coccidia. February and October: also for fluke eggs.",
+  // Round 2: the goats in the quarantine pen are scored there, last, with that
+  // pen's own boots and tools (the batch's arrival duty: handle quarantine
+  // animals LAST), never with the herd.
+  "health.wormCheck.wetSeason":
+    "June to October this check is also the fortnight's FAMACHA scoring: score every goat from 1 month, also those not on the list: kids under 2 months (deworm one only by the young-kid rule below) and goats in purchase-batch quarantine. Score the quarantine pen last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once about a goat in quarantine at eyelid score 4-5 or with bottle jaw, and do not deworm it from this round.",
+  "health.wormCheck.limits":
+    "Pen limits, eggs per gram: 200 for {pens200}; 400 for {pens400}; 500 for {pens500}. A pen at or over its limit: deworm every goat of that pen on this round's list (2 months and older; a younger kid only at eyelid score 4-5 or with bottle jaw), except, in {sparedPens}, healthy adult does (18 months or older, eyelid score 1-2, body score 3 or more).",
+  "health.wormCheck.scores":
+    "Under the pen limit, deworm only the goats 2 months and older that the eyelid rules pick: score 4-5, bottle jaw or body score under 2; score 3 only if under 18 months, a buck, a doe near kidding or nursing, thin (body score 2.5 or less) or scouring.",
+  "health.wormCheck.youngKid":
+    "A kid under 2 months: deworm it only at eyelid score 4 or 5 or with bottle jaw, never for thinness or a score of 3. Treat it on its own, never with its pen, and record it on the kid, not on this round: fenbendazole, then levamisole, each by the kid's own weighed weight.",
+  "health.wormCheck.scours":
+    "A kid 3 weeks to 6 months old with watery or bloody scours: give it the coccidiosis medicine and oral fluids today, send its droppings to the lab the same day and tell the owner.",
+  "health.wormCheck.drugs":
+    "Goats 2 months and older: male kids and goats to be sold within 8 weeks, fenbendazole, then levamisole; every other goat, fenbendazole, then closantel. Give each by mouth by the goat's weight, one after the other, never mixed, and never starve goats before drenching. No albendazole for females 6 months or older; no levamisole for late-pregnant or kidding does.",
+  "health.wormCheck.nose":
+    "Runny nose: take the goat's temperature. With fever, mouth sores or scours it may be PPR: isolate it and tell the owner at once; the owner reports it to the vet the same day. Without them, note it and tell the owner.",
+  "health.wormCheck.bakridLot":
+    "Males in the Bakrid lot (the owner names them): from 4 weeks before Bakrid until a week after it, no routine scoring and no deworming with their pen; the owner excludes them from this round with the reason 'Bakrid lot: no routine check'. Still look at one that seems ill: at eyelid score 4-5, with bottle jaw or at body score under 2, deworm it on its own with fenbendazole, then levamisole (closantel only if the owner says so: it then misses Bakrid), record it on the goat and tell the owner; it is sold only after the withdrawal ends.",
+  // Round 3: the exclusions come first. A pen's record through the round
+  // writes a deworming for every goat its review lists (the review cannot
+  // leave a listed goat out), so a goat checked and not dewormed must be off
+  // the list before its pen is recorded (Q8: only the goats the rules pick).
+  // Round 4: and only once the pen's egg count is back from the lab. Whether
+  // a pen is dewormed, all but its spared healthy adult does, is decided by
+  // that count (CAL-DEWORMING), which comes back after the check day; an
+  // exclusion cannot be undone and the check closes once nothing is left, so
+  // a goat excluded on the check day could never get its pen's drench. A goat
+  // dewormed at once on the check day (the eyelid rules, CAL-FAMACHA) is
+  // recorded on the goat itself, which counts for the open check.
+  "health.wormCheck.close":
+    "On the check day, deworm at once each listed goat the eyelid rules pick and record it on the goat itself (set Linked duty to none, then pick Single animal): it counts for this check. Wait for each pen's egg count from the lab before you exclude any of its goats: an exclusion cannot be undone, and the check closes once every listed goat is dewormed or excluded. When a pen's count is back, first exclude each of its listed goats you checked and will not deworm (under the limit, the goats the eyelid rules did not pick; at or over it, the healthy adult does the pen limits spare): in the Herd round progress panel above, tick it, type the reason 'Checked — no drench needed' and press 'Exclude selected targets'. Only then review each pen and record the deworming of the goats it still lists: a pen's record marks every goat its review lists as dewormed. 14 days after deworming a pen, send a second sample from the same 10 goats: it shows whether the dewormer worked. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine.",
+  // Round 3: on a worm check's pen review, above the list its Record writes.
+  // Round 4: no exclusion before the pen's egg count is back.
+  "health.form.wormCheckReviewNote":
+    "Worm check: recording this pen marks every goat listed below as dewormed. Wait for this pen's egg count from the lab before you exclude any of its goats: an exclusion cannot be undone, so record a goat dewormed before then on the goat itself (set Linked duty to none, then pick Single animal). If a listed goat was checked and will not be dewormed, do not record yet: first exclude it in the Herd round progress panel above, with the reason 'Checked — no drench needed', then review this pen again.",
   "health.form.includeSameDayRepeats": "Include them: this is a second dose the same day",
   "health.form.dateLabel": "Date (defaults to today)",
   "health.form.typeLabel": "Type",
@@ -815,16 +1157,25 @@ const en = {
   "health.form.productOrCheck": "Product or check name",
   "health.form.productNamePlaceholder": "e.g. PPR vaccine",
   "health.form.diseaseTargetLabel": "Disease target",
+  // health-06: a combined ET + Tetanus duty's vaccines, ticked as given.
+  "health.form.componentsLabel": "Vaccines given in this dose",
+  "health.form.componentsHint":
+    "This duty's vaccine gives both in one dose. Untick one only if it was not given.",
   "health.form.doseLabel": "Dose",
   "health.form.dosePlaceholder": "e.g. 1 ml",
   "health.form.routeLabel": "Route",
   "health.form.vetLabel": "Vet",
   "health.form.costLabel": "Total cost (₹, split evenly)",
   "health.form.nextDueLabel": "Next due date",
+  // kidding-litter-and-colostrum (register Q6): a kid's early ET dose, shown
+  // for the kid's duty, for one animal with a pending early-ET duty and for a
+  // pen review that lists such a kid (the server dates it on every path).
+  "health.form.kidEarlyEtNextDueHint":
+    "Leave the next due date empty: the booster is dated 28 days after this dose (the farm protocol for a kid without colostral protection).",
   // hfu-16: a vaccine or deworming next-due date closer to the dose than the
-  // programme's earliest booster ask (18 days as seeded; 14 days without a
-  // booster). The booster wording is for FMD, ET and Goat Pox (a young-stock
-  // booster round), the repeat wording for every other programme.
+  // programme's earliest booster ask (21 days as seeded since health-07; 14
+  // days without a booster). The booster wording is for FMD and ET (a
+  // young-stock booster round), the repeat wording for every other programme.
   "health.form.nextDueShortWarning":
     "The vet's next-due date is only {days} days after this dose. The booster round lists the animal from a week before that date. Check the date before saving.",
   "health.form.nextDueShortWarningOne":
@@ -899,6 +1250,8 @@ const en = {
   "health.validation.pickBucket": "Pick a bucket",
   "health.validation.pickBatch": "Pick a batch",
   "health.validation.pickDuty": "Pick a valid duty",
+  "health.validation.componentsBoth":
+    "This duty closes only when both were given. If only one was given, ask the vet first. Then record it without the linked duty, choosing the one given, ‘Enterotoxaemia (ET)’ or ‘Tetanus (TT)’, in ‘Schedule/template name’.",
   "health.validation.dateFuture": "Date cannot be in the future",
   "health.validation.nextDueAfterEvent": "Next due date must be after the event date",
   "health.validation.nameSchedule": "Name the schedule used for a next-due date",
@@ -959,6 +1312,19 @@ const en = {
   "health.schedule.statusDone": "Done",
   "health.schedule.statusUpcoming": "Upcoming",
   "health.schedule.statusOverdue": "Overdue",
+  // health-07 (register H07-TIERS): a programme this farm does not give by
+  // age for this animal (conditional, triggered or advisory with no dose, or
+  // past its upper age, the coccidiosis drench after 6 months). Never a
+  // warning: only a core vaccine is ever overdue.
+  "health.schedule.statusNotApplicable": "Not needed",
+  "health.schedule.tierConditional":
+    "Conditional: given only when the farm's conditions call for it (see the note).",
+  "health.schedule.tierTriggered":
+    "Given only when a check, a wound or a sign calls for it, never by the calendar.",
+  "health.schedule.tierAdvisory": "For information only: not given on this farm.",
+  // health-07: a dose recorded below the vaccine's valid age (the first-dose
+  // age less 14 days, 7 for a live vaccine) does not count.
+  "health.schedule.belowMinAgeDose": "A dose given too young does not count for this vaccine.",
   "health.schedule.colVaccine": "Vaccine",
   "health.schedule.colFirstDue": "First dose due",
   "health.schedule.colBoosterDue": "Booster due",
@@ -977,6 +1343,8 @@ const en = {
   "health.log.lot": "Lot: {lot}",
   // Target column of the event log for batch-/bucket-scoped events.
   "health.log.batchTarget": "Batch #{id}",
+  // health-06: the disease target the server could not read, kept in the notes.
+  "health.log.targetAsEntered": "Disease target as entered: {text}",
   "health.log.bucketWide": "bucket-wide",
   "health.log.manufactured": "Manufactured: {date}",
   "health.log.expires": "Expires: {date}",
@@ -1031,6 +1399,11 @@ const en = {
   "health.void.catchUpCreated": "A catch-up round for {components} is on the duty board.",
   "health.void.catchUpLink": "Open the catch-up duty",
   "health.void.ledgerUnchanged": "The expense booked with this entry is unchanged.",
+  // medicine-fu-01: a voided pen tick treatment's check and duties, the farm's tick drug, a prescription review.
+  "health.void.tickChecksVoided": "Tick checks voided: {count}. Their recheck is no longer due.",
+  "health.void.tickDutiesClosed": "Tick duties skipped: {count} (a recheck, a re-treatment or buying amitraz).",
+  "health.void.prescriptionReviewsClosed": "The vet's prescription review is no longer needed and is skipped.",
+  "health.void.tickDrug": "The farm's tick drug is again {after} (it was {before}).",
   "health.void.voiding": "Voiding…",
   "health.void.keep": "Keep record",
   "health.void.previewLoading": "Checking what this void changes…",
@@ -1839,6 +2212,11 @@ const en = {
   "worker.endShiftConfirm.title": "Unsent duties",
   "worker.endShiftConfirm.description_one": "{count} saved duty has not been sent yet. It will stay on this tablet for you to send or review after signing in again.",
   "worker.endShiftConfirm.description_many": "{count} saved duties have not been sent yet. They will stay on this tablet for you to send or review after signing in again.",
+  // security-10: End shift when the tablet could not read its saved duties (or
+  // that read did not answer within five seconds). Signing out deletes
+  // nothing, so the worker can still end the shift.
+  "worker.endShiftConfirm.title_unknown": "End shift?",
+  "worker.endShiftConfirm.description_unknown": "This tablet could not check its saved duties. Ending the shift will not delete any duties saved on this tablet.",
   "worker.endShiftConfirm.confirm": "Keep duties and end shift",
   // security-07: the PIN pad after an End shift the server never heard.
   "worker.endShift.pendingRevocation": "Sign-out will finish when the tablet is back online.",
@@ -1856,7 +2234,8 @@ const en = {
   "worker.receipts.retryFailed": "This saved action could not be retried. It remains saved for review.",
   "worker.receipts.dismiss": "Dismiss receipt",
   "worker.receipts.dismissTitle": "Dismiss this review receipt?",
-  "worker.receipts.dismissDescription": "Duty {id} will be removed from this tablet. Download your receipts first if you need to keep a copy.",
+  // duties-11: the duty is shown above this sentence, as the panel shows it.
+  "worker.receipts.dismissDescription": "This receipt will be removed from this tablet. Download your receipts first if you need to keep a copy.",
   "worker.receipts.dismissConfirm": "Dismiss receipt",
   "worker.receipts.dismissSuccess": "Review receipt dismissed.",
   "worker.receipts.dismissFailed": "This review receipt could not be dismissed. It remains saved.",
@@ -1866,6 +2245,23 @@ const en = {
   "worker.receipts.offlineDiscardFailed": "This offline draft could not be discarded. It remains saved for review.",
   "worker.receipts.sent": "Accepted by the server",
   "worker.receipts.export": "Download my receipts",
+  // duties-10: the saved-duties panel's two lists, and the button under the
+  // newest 20 accepted receipts.
+  "worker.receipts.needsAction": "Waiting to send or needing review",
+  "worker.receipts.acceptedList": "Accepted receipts",
+  "worker.receipts.showAllAccepted": "Show all {count} accepted receipts",
+  // duties-11: what each saved action is. {title} is the duty's title as the
+  // tablet showed it (worker.receipts.task for one saved before this update);
+  // Done or Skip comes from the saved request. Then the animal when the title
+  // does not name it, the due date and when it was recorded, and a mark on
+  // every action recorded on the offline page.
+  "worker.receipts.completedLine": "Completed: {title}",
+  "worker.receipts.skippedLine": "Skipped: {title}",
+  "worker.receipts.animal": "Animal {tag}",
+  "worker.receipts.due": "Due {date}",
+  "worker.receipts.recordedAt": "Recorded {time}",
+  "worker.receipts.recordedOffline": "Recorded without sign-in",
+  "worker.receipts.offlineHelp": "Confirm only if you recorded this yourself. If not, discard it.",
   "worker.overdueSection": "Overdue",
   "worker.todaySection": "Today",
   "worker.moreDutiesAtLeast_one": "At least {count} more duty not shown — ask a manager for the full board.",
@@ -1882,12 +2278,34 @@ const en = {
   "worker.loadFailed.server": "The server answered with an error. Tap Retry; if it keeps happening, tell the manager.",
   "worker.complete": "Done",
   "worker.skip": "Skip",
-  "worker.openForm": "Open form",
+  // duties-07 (UI-053): a duty the verifier sent back, on the tablet's card
+  // and the offline page; {note} is the verifier's own words.
+  "worker.card.sentBack": "Sent back",
+  "worker.card.sentBackNote": "Sent back: {note}",
+  // duties-09 (UI-053): what the tablet holds for a duty card: a Done or
+  // Skip saved and waiting to send, one that needs checking (a refusal, an
+  // offline draft, a save left too long), or one sent after the board was
+  // read, shown as done until the board reloads.
+  "worker.card.saved": "Saved on tablet",
+  "worker.card.needsReview": "Needs checking",
+  "worker.card.sent": "Sent",
+  // duties-05 (UI-012): a form duty's one button names the job; any other
+  // form duty says "Record details" (the key keeps its old name).
+  "worker.openForm": "Record details",
+  "worker.recordVaccination": "Record vaccination",
+  "worker.recordDeworming": "Record deworming",
+  "worker.recordScan": "Record scan result",
+  "worker.recordKidding": "Record kidding",
+  // The board refuses to save a Done for a form duty.
+  "worker.formRequired": "Use the Record button for this duty.",
   "worker.completedToast": "Marked done.",
   "worker.skippedToast": "Skipped.",
   "worker.queuedToast": "Saved — will send when online.",
   "worker.offlineDraftSaved": "Draft saved — sign in as this worker to review and confirm it before sending.",
   "worker.queueFull": "Too many saved duties — reconnect before saving more.",
+  // security-10: the shell's alert when the tablet could not read its saved
+  // duties (its storage failed), never the full-queue sentence above.
+  "worker.outboxUnreadable": "This tablet could not read its saved duties, so it cannot send them right now. If this keeps happening, tell the manager.",
   "worker.genericError": "Something went wrong.",
   // frontend-02: a refusal the board has no sentence for; {code} is E and
   // the HTTP status (E409). The server's own words stay on the receipt.
@@ -1931,6 +2349,11 @@ const en = {
     "Only the owner or a team manager of this tablet's farm can move it. The tablet stays on its farm.",
   "worker.manageTablet.failed":
     "The tablet could not be taken off this farm — check the signal and try again. It stays on its farm.",
+  // security-11: someone is still signed in, but the farm list did not load
+  // after the PIN sign-in or a reload (no signal, the server restarting).
+  "worker.farmUnavailable.title": "The farm did not load",
+  "worker.farmUnavailable.description":
+    "You are still signed in. Check the signal and tap Retry. If someone else needs the tablet, tap End shift.",
   "worker.needFarm.title": "No farm on this tablet",
   "worker.needFarm.description": "A manager must set this tablet's farm once from the farm picker.",
   "worker.setup.title": "Set up this tablet",
@@ -1951,6 +2374,11 @@ const en = {
   "farmSelect.title": "Your farms",
   "farmSelect.subtitle": "Choose a farm to continue, or create a new one below.",
   "farmSelect.empty": "No farms yet — create your first one below.",
+  // security-11: signed in, but the farm list could not be read (no
+  // connection, a server restart, a busy server). Never the empty state above.
+  "farmSelect.loadFailed.title": "Couldn't load your farms",
+  "farmSelect.loadFailed.description":
+    "You are still signed in. This does not mean you have no farms: check the connection and tap Retry.",
   "farmSelect.createTitle": "Create a farm",
   "farmSelect.createDescription": "Set up a new goat farm. You will be the owner and can invite workers.",
   "farmSelect.nameLabel": "Farm name",
@@ -1991,6 +2419,10 @@ const en = {
   "serverErrors.quarantineRoundAddition": "This animal is in purchase-batch quarantine. Tick the confirmation to add it anyway.",
   "serverErrors.nothingLeftToRecord":
     "Every animal of this batch already had this dose, so nothing new is recorded. Leave the cost and the suspected-disease box empty.",
+  // health-06: a combined ET + Tetanus duty recorded with a disease target the
+  // server cannot read and without both vaccines ticked.
+  "serverErrors.combinedTargetUnreadable":
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the app could not find either name in the disease target. Write both (for example ET + TT), leave it empty, or tick both vaccines.",
   "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",
@@ -4055,6 +4487,34 @@ const en = {
   "kidding.history.navelYes": "navel dipped yes",
   "kidding.history.navelNo": "navel dipped no",
   "kidding.history.damRejected": "dam rejected",
+  // kidding-litter-and-colostrum: the dam's status at kidding and each kid's
+  // colostral ET protection, as stored by the kidding (register Q4, Q6).
+  "kidding.history.damEtBoosted": "dam's ET boosted before kidding",
+  "kidding.history.damEtNotBoosted": "dam's ET not boosted before kidding",
+  "kidding.history.damTtBoosted": "dam's tetanus boosted",
+  "kidding.history.damTtNotBoosted": "dam's tetanus not boosted",
+  "kidding.history.etProtected": "protected against ET by colostrum",
+  "kidding.history.etUnprotected": "no colostral ET protection: ET at 7 days",
+  "kidding.history.coccidiosisConfirmed": "coccidiosis confirmed {date}",
+  // kidding-litter-and-colostrum (register LITTER-CHECKS): a litter's
+  // confirmed coccidiosis puts toltrazuril at the 4-week check of its kidding
+  // window's other litters, this year and next (each kid up to 6 weeks and
+  // 20 kg not yet treated); the litter's own check only when its kids were
+  // under 3 weeks old on the day it was confirmed.
+  "kidding.coccidiosis.open": "Coccidiosis confirmed…",
+  "kidding.coccidiosis.title": "Coccidiosis confirmed in this litter",
+  "kidding.coccidiosis.description":
+    "{female} {doeTag}'s litter, born {date}. Record it only when the lab found coccidia in a scouring kid's sample, or a post-mortem found coccidiosis. Treat every kid 3 weeks to 6 months old in this litter's pen now, by the scours rule. Every other litter of this kidding window still to have its 4-week check, and the same window next year, then gets toltrazuril 20 mg/kg once at that check: each kid up to 6 weeks and 20 kg not yet given a coccidiosis drug. This litter's own check keeps the sample rule, unless its kids were under 3 weeks old on the day it was confirmed: then it gets the toltrazuril too.",
+  "kidding.coccidiosis.dateLabel": "Confirmed on",
+  "kidding.coccidiosis.save": "Save confirmation",
+  "kidding.coccidiosis.withdraw": "Withdraw confirmation",
+  "kidding.coccidiosis.withdrawHint":
+    "Withdraw it only if it was entered by mistake: the 4-week checks go back to the sample rule.",
+  "kidding.coccidiosis.saved": "Coccidiosis confirmation saved.",
+  "kidding.coccidiosis.withdrawn": "Coccidiosis confirmation withdrawn.",
+  "kidding.coccidiosis.validation.required": "Pick the date it was confirmed.",
+  "kidding.coccidiosis.validation.beforeBirth": "Cannot be before the litter was born ({date}).",
+  "kidding.coccidiosis.validation.future": "Date can't be in the future",
   "kidding.form.ease": "Ease",
   // breeding-04 (UI-024): ease, sex and status start unselected.
   "kidding.form.choose": "Choose",
@@ -4078,6 +4538,10 @@ const en = {
   "kidding.dialog.youngStatusLabel": "{young} {index} status",
   "kidding.dialog.removeYoung": "Remove {young} {index}",
   "kidding.dialog.colostrumLabel": "{young} {index} colostrum within 2 h",
+  // kidding-litter-and-colostrum (register Q6): what the colostrum answer
+  // decides.
+  "kidding.dialog.colostrumHint":
+    "A kid that had colostrum within 2 hours from a dam boosted before kidding is protected against ET. Any other kid, or one whose colostrum is not recorded, gets its ET at 7 days old.",
   "kidding.dialog.navelLabel": "{young} {index} navel dipped (7% iodine)",
   "kidding.dialog.damRejectedLabel": "{young} {index} dam rejected",
   "kidding.dialog.mortalityLabel": "{young} {index} mortality date *",
@@ -4244,6 +4708,12 @@ const en = {
   "screening.review.noHistory": "No review decisions recorded yet.",
   "health.round.title": "Herd round progress",
   "health.round.explainer": "Start to declare which animals this round covers. Record each required component for every listed animal; exclusions need a reason.",
+  // health-08-worm-checks round 3: a worm check's panel in place of the
+  // general explainer, whose "record ... for every listed animal" is a pen
+  // drench (Q8: only the goats the rules pick are dewormed). Round 4: the
+  // exclusions wait for the pen's egg count from the lab, and a goat dewormed
+  // on the check day is recorded on the goat itself.
+  "health.round.explainerWormCheck": "This round is a worm check: deworm only the goats the rules pick (How to work this worm check, below), and record a goat dewormed on the check day on the goat itself (set Linked duty to none, then pick Single animal). Before you record a pen, and only once its egg count is back from the lab, exclude with a reason each of its listed goats you checked and will not deworm: a pen's record marks every goat it still lists as dewormed, and an exclusion cannot be undone.",
   "health.round.start": "Start herd round",
   "health.round.progress": "{covered} of {total} targets covered · {excluded} excluded · {remaining} component doses remaining",
   "health.round.component": "Component being recorded",
@@ -4255,6 +4725,10 @@ const en = {
   "health.round.exclusion": "Exclusion reason",
   "health.round.targetLeft": "Left the herd: {status}",
   "health.round.exclude": "Exclude selected targets",
+  // health-08-worm-checks round 4: said before Exclude on a worm check, where
+  // the exclusion is final and can close the check before a pen's egg count
+  // decides its drench.
+  "health.round.excludeWormCheck": "Worm check: exclude a goat checked and not dewormed only once its pen's egg count is back from the lab. An exclusion cannot be undone: the goat cannot be put back on this check, and the check closes once every listed goat is dewormed or excluded.",
   "health.round.excludeAllDoses": "An exclusion covers every dose of this round ({components}): none can be recorded for the selected animals afterwards. Record the doses the vet still wants them to have first, then exclude them.",
   "health.round.excludeAlsoStops": "Excluding {tag} also stops this round asking for {components}.",
   "health.round.add": "Add an animal to this round",
@@ -4275,10 +4749,33 @@ const en = {
   "health.round.quarantineNoteClosedOne": "{count} animal in purchase-batch quarantine was not on this list: its batch's schedule vaccinates it. If this round gave a vaccine its schedule does not give (CCPP, HS), its release puts a catch-up round on the duty board if it is old enough.",
   "health.round.quarantineNoteLater": "{count} animals in purchase-batch quarantine are not on this list: their batch's 45-day schedule vaccinates them, and after release a later round lists them when a dose is due.",
   "health.round.quarantineNoteLaterOne": "{count} animal in purchase-batch quarantine is not on this list: its batch's 45-day schedule vaccinates it, and after release a later round lists it when a dose is due.",
+  "health.round.quarantineNoteWormCheck":
+    "{count} goats in purchase-batch quarantine are not on this list: their batch's schedule deworms them. If this check is still open when the batch is released, those 2 months and older in its pens join it and are checked like the rest; a deworming given before the release day does not count on this check. Do not add them before release.",
+  "health.round.quarantineNoteWormCheckOne":
+    "{count} goat in purchase-batch quarantine is not on this list: its batch's schedule deworms it. If this check is still open when the batch is released, it joins if it is 2 months or older and in one of its pens, and is checked like the rest; a deworming given before the release day does not count on this check. Do not add it before release.",
+  // Round 2: scored in the quarantine pen, last, with that pen's own boots
+  // and tools (the batch's arrival duty), never with the herd.
+  "health.round.quarantineNoteWetCheck":
+    "{count} goats in purchase-batch quarantine are not on this list: their batch's schedule deworms them. This check is also their eyelid and Five Point Check: score those 1 month and older in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once about one at eyelid score 4-5 or with bottle jaw, and do not deworm them from this round. If the check is still open when the batch is released, those 2 months and older join it and are checked like the rest; a deworming given before the release day does not count on this check. Do not add them before release.",
+  "health.round.quarantineNoteWetCheckOne":
+    "{count} goat in purchase-batch quarantine is not on this list: its batch's schedule deworms it. This check is also its eyelid and Five Point Check: if it is 1 month or older, score it in the quarantine pen, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; tell the owner at once if it scores 4-5 or has bottle jaw, and do not deworm it from this round. If the check is still open when the batch is released, it joins if it is 2 months or older and is checked like the rest; a deworming given before the release day does not count on this check. Do not add it before release.",
   "health.round.youngStockNote": "{count} animals are not on this round's list because the kids' and booster rounds vaccinate them: kids too young for this round, and animals due this vaccine in a kids' or booster round this month or next. Do not vaccinate them in this round, even if they share a pen with listed animals; vaccinate them when their own round lists them.",
   "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' and booster rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' or booster round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
   "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
   "health.round.youngStockNoteGapOne": "{count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round.",
+  // health-07: a round with no course programme, gated by its own first-dose
+  // age (the deworming round from 2 months, worked as a check).
+  "health.round.youngStockNoteTooYoung":
+    "{count} kids under {age} months are not on this list: they are too young for this round. Do not dose them from this round, even if they share a pen with listed animals.",
+  "health.round.youngStockNoteTooYoungOne":
+    "{count} kid under {age} months is not on this list: it is too young for this round. Do not dose it from this round, even if it shares a pen with listed animals.",
+  // Round 2: a kid born in quarantine belongs to no batch, so it is counted
+  // here, not in the batch note: one in the quarantine pen is scored there,
+  // last, with that pen's own boots and tools, never with the herd.
+  "health.round.youngStockNoteWetCheck":
+    "{count} kids under {age} months are not on this list, and are never dewormed from this round or with their pen. This check is also their eyelid and Five Point Check: score those 1 month and older with the rest (a kid in the quarantine pen: there, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap). Deworm one only at eyelid score 4-5 or with bottle jaw, on its own, with fenbendazole then levamisole by its own weighed weight, and record it on the kid.",
+  "health.round.youngStockNoteWetCheckOne":
+    "{count} kid under {age} months is not on this list, and is never dewormed from this round or with its pen. This check is also its eyelid and Five Point Check: score it with the rest if it is 1 month or older (in the quarantine pen: there, last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap). Deworm it only at eyelid score 4-5 or with bottle jaw, on its own, with fenbendazole then levamisole by its own weighed weight, and record it on the kid.",
   "health.round.nothingToStart": "No animal can join this round yet: animals in purchase-batch quarantine follow their batch's schedule, and young kids follow the kids' vaccination rounds.",
   "health.round.bucket": "Bucket: {bucket}",
   "health.round.coveredEarlier": "Covered by an earlier dose: {components}",
@@ -4753,6 +5250,510 @@ const en = {
   "worker.receipts.clearAcceptedConfirm": "Clear accepted receipts",
   "worker.receipts.clearAcceptedSuccess": "{count} accepted receipts cleared.",
   "worker.receipts.clearAcceptedFailed": "Receipts could not be cleared. Your saved duties are still on this tablet.",
+  // medicine-register (register CAL-BAKRID B-D, CAL-DEWORMING, LITTER-CHECKS, Q14, Q18, CAL-ECTOPARASITE, CAL-FMD).
+  "medicine.substance.fenbendazole": "Fenbendazole",
+  "medicine.substance.albendazole": "Albendazole",
+  "medicine.substance.triclabendazole": "Triclabendazole",
+  "medicine.substance.levamisole": "Levamisole",
+  "medicine.substance.tetramisole": "Tetramisole",
+  "medicine.substance.ivermectin": "Ivermectin",
+  "medicine.substance.moxidectin": "Moxidectin",
+  "medicine.substance.doramectin": "Doramectin",
+  "medicine.substance.eprinomectin": "Eprinomectin",
+  "medicine.substance.abamectin": "Abamectin",
+  "medicine.substance.closantel": "Closantel",
+  "medicine.substance.rafoxanide": "Rafoxanide",
+  "medicine.substance.oxyclozanide": "Oxyclozanide",
+  "medicine.substance.niclosamide": "Niclosamide",
+  "medicine.substance.toltrazuril": "Toltrazuril",
+  "medicine.substance.amprolium": "Amprolium",
+  "medicine.substance.cypermethrin": "Cypermethrin",
+  "medicine.substance.deltamethrin": "Deltamethrin",
+  "medicine.substance.flumethrin": "Flumethrin",
+  "medicine.substance.amitraz": "Amitraz",
+  "medicine.substance.chlorpyrifos": "Chlorpyrifos",
+  "medicine.substance.coumaphos": "Coumaphos",
+  "medicine.substance.diazinon": "Diazinon",
+  "medicine.substance.dichlorvos": "Dichlorvos",
+  "medicine.substance.malathion": "Malathion",
+  "medicine.substance.phoxim": "Phoxim",
+  "medicine.substance.trichlorfon": "Trichlorfon",
+  "medicine.substance.fenthion": "Fenthion",
+  "medicine.substance.propetamphos": "Propetamphos",
+  "medicine.substance.ethion": "Ethion",
+  "medicine.substance.oxytetracycline": "Oxytetracycline",
+  "medicine.substance.tylosin": "Tylosin",
+  "medicine.substance.enrofloxacin": "Enrofloxacin",
+  "medicine.substance.ceftiofur": "Ceftiofur",
+  "medicine.substance.penicillin": "Penicillin",
+  "medicine.substance.meloxicam": "Meloxicam",
+  "medicine.substance.flunixin": "Flunixin",
+  "medicine.substance.nitrofuran": "Nitrofurans (furazolidone)",
+  "medicine.substance.nitroimidazole": "Nitroimidazoles (metronidazole, tinidazole)",
+  "medicine.substance.glycopeptide": "Glycopeptides (vancomycin)",
+  "medicine.substance.chloramphenicol": "Chloramphenicol",
+  "medicine.substance.colistin": "Colistin",
+  "medicine.substance.streptomycin": "Streptomycin (penicillin-streptomycin mixes too)",
+  "medicine.substance.dihydrostreptomycin": "Dihydrostreptomycin",
+  "medicine.substance.sulphamethoxazole": "Sulphamethoxazole (co-trimoxazole)",
+  "medicine.substance.carbadox": "Carbadox",
+  // medicine-fu-01: the substances the reference added (pa-22, pa-27, India's animal-use bans).
+  "medicine.substance.fenvalerate": "Fenvalerate",
+  "medicine.substance.permethrin": "Permethrin",
+  "medicine.substance.fipronil": "Fipronil",
+  "medicine.substance.amoxicillin": "Amoxicillin",
+  "medicine.substance.ampicillin": "Ampicillin",
+  "medicine.substance.cloxacillin": "Cloxacillin",
+  "medicine.substance.doxycycline": "Doxycycline",
+  "medicine.substance.chlortetracycline": "Chlortetracycline",
+  "medicine.substance.tetracycline": "Tetracycline",
+  "medicine.substance.florfenicol": "Florfenicol",
+  "medicine.substance.lincomycin": "Lincomycin",
+  "medicine.substance.tilmicosin": "Tilmicosin",
+  "medicine.substance.tulathromycin": "Tulathromycin",
+  "medicine.substance.aminoglycoside": "Aminoglycosides (gentamicin, amikacin, neomycin)",
+  "medicine.substance.sulphonamide": "Sulpha drugs (sulphadimidine; trimethoprim mixes)",
+  "medicine.substance.quinolone": "Other fluoroquinolones (ciprofloxacin, norfloxacin)",
+  "medicine.substance.cephalosporin": "Third- or fourth-generation cephalosporins (ceftriaxone, cefoperazone)",
+  "medicine.substance.cefalexin": "Older cephalosporins (cefalexin, cefadroxil)",
+  "medicine.substance.clavulanate": "Clavulanic acid",
+  "medicine.substance.sulbactam": "Sulbactam",
+  "medicine.substance.tazobactam": "Tazobactam",
+  "medicine.substance.buparvaquone": "Buparvaquone",
+  "medicine.substance.diminazene": "Diminazene",
+  "medicine.substance.imidocarb": "Imidocarb",
+  "medicine.substance.ureidopenicillin": "Ureidopenicillins (piperacillin)",
+  "medicine.substance.ceftaroline": "Ceftaroline and ceftobiprole",
+  "medicine.substance.carbapenem": "Carbapenems (meropenem, imipenem)",
+  "medicine.substance.monobactam": "Monobactams (aztreonam)",
+  "medicine.substance.lipopeptide": "Lipopeptides (daptomycin)",
+  "medicine.substance.oxazolidinone": "Oxazolidinones (linezolid)",
+  "medicine.substance.fidaxomicin": "Fidaxomicin",
+  "medicine.substance.plazomicin": "Plazomicin",
+  "medicine.substance.glycylcycline": "Glycylcyclines (tigecycline)",
+  "medicine.substance.antiviral": "Human antivirals (oseltamivir, ribavirin)",
+  "medicine.substance.nitazoxanide": "Nitazoxanide",
+  "medicine.substance.diclofenac": "Diclofenac",
+  "medicine.substance.aceclofenac": "Aceclofenac",
+  "medicine.substance.ketoprofen": "Ketoprofen",
+  "medicine.substance.nimesulide": "Nimesulide",
+  "medicine.class.BENZIMIDAZOLE": "Benzimidazole",
+  "medicine.class.IMIDAZOTHIAZOLE": "Imidazothiazole",
+  "medicine.class.MACROCYCLIC_LACTONE": "Macrocyclic lactone",
+  "medicine.class.SALICYLANILIDE": "Salicylanilide",
+  "medicine.class.COCCIDIOSTAT": "Coccidiosis medicine",
+  "medicine.class.PYRETHROID": "Pyrethroid",
+  "medicine.class.ORGANOPHOSPHATE": "Organophosphate",
+  "medicine.class.FORMAMIDINE": "Formamidine",
+  "medicine.class.ANTIBIOTIC": "Antibiotic",
+  "medicine.class.NSAID": "Pain and fever medicine",
+  "medicine.class.TICK_FEVER": "Tick fever medicine",
+  "medicine.class.BETA_LACTAMASE_INHIBITOR": "Beta-lactamase inhibitor",
+  "medicine.class.PHENYLPYRAZOLE": "Phenylpyrazole (fipronil)",
+  "medicine.class.PROHIBITED": "Banned for food animals",
+  "medicine.rule.LABEL": "the label's value for goats",
+  "medicine.rule.TABLE": "the goat table",
+  "medicine.rule.OFF_LABEL": "1.5 times the label's longest",
+  "medicine.rule.DEFAULT": "28 days: the label states none",
+  "medicine.rule.UNREGISTERED": "not on the farm's list",
+  "medicine.rule.UNNAMED": "no medicine named",
+  "medicine.rule.PROHIBITED_GIVEN": "a banned drug already given",
+  "health.medicine.title": "Medicine and sale hold",
+  "health.medicine.loading": "Checking the medicine…",
+  "health.medicine.failed": "The medicine check did not load. The server checks again when you save.",
+  "health.medicine.failedReason": "The medicine check could not read this record: {reason}",
+  "health.medicine.holdUntil": "Not for sale until {date}",
+  "health.medicine.holdBasis": "{days} days from the last dose: {basis}",
+  "health.medicine.noHold": "This record keeps no goat from sale.",
+  "health.medicine.unregistered": "Not on the farm's list: the goats are kept from sale for at least {days} days, and the app cannot check its marks or doses. Ask the owner or the vet to add it on the Medicines page.",
+  "health.medicine.unnamed": "No medicine named: the goats are kept from sale for {days} days. A treatment that gave no medicine: tick 'No medicine was given'.",
+  "health.medicine.unnamedNoTick": "No medicine named: the goats are kept from sale for {days} days. Pick the medicine from the farm's list, or type its name.",
+  "health.medicine.archivedMatch": "{name} is archived on the farm's list: its hold still applies.",
+  "health.medicine.archivedMatchNoHold": "{name} is archived on the farm's list: its label keeps no goat from sale.",
+  "health.medicine.antiCoccidialUnknown": "A coccidiosis treatment naming no coccidiosis medicine is held as toltrazuril would be ({days} days), and its dung goes to the T heap. Name the medicine to hold it only as long as it needs.",
+  "health.medicine.noMedicine": "No medicine was given",
+  "health.medicine.noMedicineHint": "A wound cleaned or a hoof trimmed: no hold.",
+  "health.medicine.courseDays": "Days given",
+  "health.medicine.courseDaysHint": "A course is recorded once, on its first day. Recorded each day on its own: enter 1.",
+  "health.medicine.amproliumHint": "Amprolium is given daily for 5 days: record the course once, on its first day.",
+  "health.medicine.authority": "Vet's authority",
+  "health.medicine.authorityHint": "A date earlier than {date} needs the vet's name and prescription.",
+  "health.medicine.doseDayTitle": "When were these doses given?",
+  "health.medicine.doseDayOn": "On {date}",
+  "health.medicine.doseDayToday": "Today",
+  "health.medicine.doseDayHint": "The withdrawal and the marks count from the day the doses were given.",
+  "health.medicine.doseDayTooLate": "Doses given more than {days} days after this date: save them as their own record, dated the day they were given.",
+  "health.medicine.prohibitedTitle": "Banned for food animals: {names}",
+  "health.medicine.prohibitedGiven": "It was already given",
+  "health.medicine.prohibitedMisread": "If this medicine was not given, words in 'Disease target' may read as its name: write the target another way.",
+  "health.medicine.prohibitedOwnRecord": "A record with medicines picked from the list cannot hold a banned drug. If one was already given, record it on its own record by typing its name.",
+  "health.medicine.alternativesTitle": "Which was given? Tick both if you do not know.",
+  "health.medicine.cautionsTitle": "Read each goat's mark before you dose",
+  "health.medicine.everyGoat": "Every goat on this record",
+  "health.medicine.caution.salicylanilideRepeat": "Had a closantel-type drug on {date}: no closantel within 21 days of it.",
+  "health.medicine.caution.salicylanilideTwice": "Two closantel-type drugs in one record: give only one.",
+  "health.medicine.caution.salicylanilideCourse": "A closantel-type drug for {days} days: it is given once, never again within 21 days. Give one dose, and record it on its own record with 'Days given' 1.",
+  "health.medicine.caution.closantelYearlyLimit": "This would be closantel number {count} for this goat in a year (at most 3): give another drug and tell the owner.",
+  "health.medicine.caution.albendazoleFemale": "No albendazole for a female 6 months or older, of unknown age, pregnant or in quarantine. Give fenbendazole in its place, always with the farm's second dewormer (closantel or levamisole); never fenbendazole alone.",
+  "health.medicine.caution.levamisoleLatePregnancy": "Late in pregnancy (day {day}): no levamisole. Also none for a doe whose udder is filling.",
+  "health.medicine.caution.levamisoleLateCourse": "This course's last dose falls on day {day} of her pregnancy: no levamisole from day 100. Also none for a doe whose udder is filling.",
+  "health.medicine.caution.levamisoleLateBucket": "Late-pregnant or kidding doe: no levamisole.",
+  "health.medicine.caution.levamisoleWithOrganophosphate": "An organophosphate and levamisole on the same day: no levamisole on that day.",
+  "health.medicine.caution.organophosphate": "{drugs}: an organophosphate. The farm never uses organophosphates (levamisole is more poisonous with them).",
+  "health.medicine.caution.nonPyrethroid": "{drugs}: not the farm's tick drug. For ticks the farm uses a pyrethroid (deltamethrin, cypermethrin or flumethrin) until a tick recheck shows ticks survive it; for mange, give it only on the vet's or the label's mange course.",
+  "health.medicine.caution.bakridWithdrawal": "In the Bakrid lot: with this medicine he cannot be sold for Bakrid on {date} and leaves the lot. Treat him if he needs it, and tell the owner.",
+  "health.medicine.caution.bakridTypedHold": "In the Bakrid lot: the 'Withdrawal until' date entered keeps him from the Bakrid sale on {date}, and he leaves the lot. Keep that date only if the label or the vet says so, and tell the owner.",
+  "health.medicine.caution.doubleDose": "{drugs} twice: two of the medicines picked for this goat give it. Give it from one of them only: a double dose can harm the goat. Only a spray or ointment on a wound, beside an injection of the same drug, may be given anyway.",
+  "health.medicine.caution.doubleDoseDay": "{drugs} again: this goat already had it on {date}. A second dose the same day doubles it: do not give it today.",
+  // medicine-fu-01: the Bakrid wording by medicine, the farm's tick state, tick fever and a drug that kills goats.
+  "health.medicine.caution.bakridAntibiotic": "In the Bakrid lot: with this antibiotic he cannot be sold for Bakrid on {date} and leaves the lot. Give the first-line antibiotic for the illness, as the vet prescribed; never a reserve antibiotic or a switch to shorten the hold. Tell the owner.",
+  "health.medicine.caution.bakridDrench": "In the Bakrid lot: with this drench he cannot be sold for Bakrid on {date} and leaves the lot. Treat him if he needs it; use a drench with a shorter hold if it will do, and tell the owner.",
+  "health.medicine.caution.nonPyrethroidAmitraz": "{drugs}: not the farm's tick drug. Ticks survived pyrethroids here, so the farm uses amitraz by its label.",
+  "health.medicine.caution.acaricideFailed": "Ticks survived {failures} on this farm: pyrethroids no longer work here. Use amitraz from the farm's list, by its label.",
+  "health.medicine.caution.acaricideFailedPyrethroid": "Ticks survived {failures} on this farm: use a pyrethroid from the farm's list instead.",
+  "health.medicine.caution.acaricideFailedVet": "Ticks survived {failures} on this farm. Ask the vet which drug to use before you treat.",
+  "health.medicine.caution.tickFailure": "{drug} (recheck on {date})",
+  "health.medicine.caution.imidocarbSameDay": "Imidocarb and {drugs} on the same day: both block the same nerve enzyme, so together they can poison the goat. Do not give them on the same day.",
+  "health.medicine.caution.tickFeverPregnancy": "Pregnant (day {day}): {drug} is not given to a pregnant doe unless the vet judges the tick fever worse than the risk. Ask the vet first.",
+  "health.medicine.caution.goatFatal": "{drugs}: an injection of it has killed goats, and its label forbids it for goats. Do not give it. If it was already given, tell the owner today and watch the goat closely.",
+  "health.medicine.choice.omit": "Gave the rest, left {drug} out",
+  "health.medicine.choice.keepOnly": "Gave only {drug}",
+  "health.medicine.choice.leaveOut": "Not given: leave out",
+  "health.medicine.choice.ownFirst": "Record her on her own first, then review again",
+  "health.medicine.choice.givenAnyway": "Given anyway",
+  "health.medicine.choice.keepDate": "Keep the date",
+  "health.medicine.choice.tickAll": "Given anyway, for every marked goat",
+  "health.medicine.note.saleStockPair": "Male kid or sale stock: the farm's pair is fenbendazole, then levamisole (closantel holds 56 days).",
+  "health.medicine.note.singleDrenchGroup": "One drug group only: give two unrelated groups, one after the other; never fenbendazole alone.",
+  "health.medicine.dose.band": "{substance}: {ml} ml ({mg} mg) for the {band} kg band (weighed {weight} kg on {date})",
+  "health.medicine.dose.own": "{substance}: {ml} ml ({mg} mg) by its own weight, {weight} kg (weighed {date})",
+  "health.medicine.dose.mgOnly": "{substance}: {mg} mg (the product has no strength: dose by the label)",
+  "health.medicine.dose.weighFirst": "{substance}: weigh before dosing (it is dosed by a weight taken on the dose day)",
+  "health.medicine.dose.byLabel": "A combination product: dose by the label",
+  "health.medicine.dose.fromList": "Choose it from the farm's list to see each goat's dose",
+  "health.medicine.dose.noAlbendazole": "No albendazole for this female: no dose shown",
+  "health.medicine.dose.doubleDose": "{substance}: no dose from this medicine, because another medicine picked for this goat already gives it. Give it only once.",
+  "health.medicine.dose.givenEarlier": "{substance}: no dose, because this goat already had it on another record that day.",
+  "health.medicine.dose.dilute": "Dilute levamisole so you can measure the dose (graduated syringe).",
+  "health.medicine.dose.strength": "{product}: these doses are worked out for {mg} mg of {substance} in 1 ml ({percent}% w/v). Before you dose, check the bottle's label says the same strength.",
+  "health.medicine.pairsTitle": "The farm's drench pair for each goat",
+  "health.medicine.pair.saleStock": "Fenbendazole, then levamisole: {tags}",
+  "health.medicine.pair.other": "Fenbendazole, then closantel: {tags}",
+  "health.medicine.scoursNote": "Where scours or dirty tails, not pale eyelids, are the problem: levamisole or ivermectin in place of closantel.",
+  "health.medicine.manure": "Toltrazuril dung: to the T heap until {date}",
+  "health.medicine.testDip": "Before you dip or spray the whole pen: dip 5 to 10 of its goats the day before and watch them.",
+  "health.medicine.fmd": "FMD vaccine: a meat sale until {date} may show an injection blemish on the carcass.",
+  "health.medicine.rowsTitle": "Goats with a different hold",
+  "health.medicine.row": "{tag}: not for sale until {date}",
+  "health.medicine.rowNoHold": "{tag}: no hold",
+  "health.medicine.leftOutNote": "Left out of this record: {tags}. Give what each mark names instead, on its own, and record it on that goat.",
+  "health.medicine.leftOutPlainNote": "Left out of this record: {tags}. Record what each of them was given on its own record.",
+  "health.medicine.leftOutList": "Left out of this record: {tags}",
+  "health.medicine.putBack": "Put {tag} back",
+  "health.medicine.givenEditor": "Every goat got every medicine. Change for some goats",
+  "health.medicine.givenEditorLeaveOut": "Leave {drug} out for the selected goats",
+  "health.medicine.givenEditorLastProduct": "Each goat keeps at least one medicine here: on a deworming record a dewormer, on the anti-coccidial drench a coccidiosis medicine. Leave a goat that got none out of the record.",
+  "health.medicine.vaccineEveryGoat": "Every goat on this record gets every vaccine on it. If some goats missed one, record that vaccine on its own record without them.",
+  "health.medicine.procedureTitle": "How to give and record a medicine",
+  "health.medicine.cautionProcedureTitle": "A goat with a mark",
+  "health.medicine.prohibitedProcedureTitle": "A banned medicine",
+  "health.medicine.acaricideTitle": "Ticks, lice and mange",
+  "health.medicine.manureTitle": "After a coccidiosis medicine: the T heap",
+  "health.medicine.pickerLabel": "From the farm's list",
+  "health.medicine.pickerHint": "Pick up to {count} medicines given in one handling.",
+  "health.medicine.pickerEmpty": "No medicines on the farm's list yet.",
+  "health.medicine.pickerAdd": "Add medicines",
+  "health.medicine.suggest": "Choose {name}",
+  "health.medicine.headerLink": "Medicines",
+  // medicine-fu-01: the prescription, the reserve antibiotic's justification, the escape, the tick question, the farm's tick drug, the tick fever note and the save toasts.
+  "health.medicine.prescriptionTitle": "The vet's prescription: {drugs}",
+  "health.medicine.prescriptionRef": "Prescription number or date",
+  "health.medicine.prescriptionVet": "Write the prescribing vet's name in 'Vet'.",
+  "health.medicine.prescriptionProhibited": "A banned drug already given: enter the vet's prescription if there is one; without it the vet gets a duty to review the record.",
+  "health.medicine.reserveTitle": "Reserve antibiotic: {drugs}",
+  "health.medicine.justification.CULTURE": "Lab culture result",
+  "health.medicine.justification.VET_REASON": "The vet's written reason",
+  "health.medicine.justificationText": "The culture result or the vet's reason, as written",
+  "health.medicine.cultureOnly.CATEGORY_A": "A third- or fourth-generation cephalosporin with a beta-lactamase inhibitor: only a culture result will do.",
+  "health.medicine.cultureOnly.BAKRID_LOT": "A male in the Bakrid lot within 6 weeks of Bakrid: only a culture result will do.",
+  "health.medicine.prescriptionMissing": "Already given without this paperwork",
+  "health.medicine.prescriptionMissingHint": "The record is saved and the vet gets a duty to review it.",
+  "health.medicine.tick.title": "Ticks: count before you treat",
+  "health.medicine.tick.question": "Did you count the ticks before treating?",
+  "health.medicine.tick.answer.COUNTED": "Counted before treating",
+  "health.medicine.tick.answer.NOT_COUNTED": "Treated without counting",
+  "health.medicine.tick.answer.NO_TICKS": "No ticks: lice or mange only",
+  "health.medicine.tick.answer.TEST_DIP": "Test dip",
+  "health.medicine.tick.rows": "The {count} goats with the most ticks, counted before treating:",
+  "health.medicine.tick.goat": "Goat {n}",
+  "health.medicine.tick.pickGoat": "Choose the goat",
+  "health.medicine.tick.count": "Live adult ticks on goat {n}",
+  "health.medicine.tick.countHint": "Each count is from 1 to {max} live adult ticks.",
+  "health.medicine.tick.ineligible.LATE_PREGNANT": "Not to be marked: {tags} (late-pregnant or kidding)",
+  "health.medicine.tick.ineligible.RECENTLY_TREATED": "Not to be marked: {tags} (given another tick drug shortly before)",
+  "health.medicine.tick.recheck": "Recheck between {from} and {to}.",
+  "health.medicine.tick.late": "Recorded too long after the treatment on {date}: the recheck window ({from} to {to}) has passed, so no tick count is asked. Count before the next treatment.",
+  "health.medicine.tick.sameTreatment": "This pen's ticks are already counted for this treatment (an earlier set of the same pen): no count is asked again.",
+  "health.medicine.tick.spotOnly": "Late-pregnant and kidding does are only spot-treated: no tick count is asked for this pen.",
+  "health.medicine.tickDrug.PYRETHROID": "The farm's tick drug: a pyrethroid (deltamethrin, cypermethrin or flumethrin).",
+  "health.medicine.tickDrug.AMITRAZ": "The farm's tick drug: amitraz, by its label (ticks survived pyrethroids here).",
+  "health.medicine.tickDrug.VET": "The farm's tick drug: the one the vet names (ticks survived amitraz here).",
+  "health.medicine.tickFeverNote": "Tick fever medicines are given by the blood smear or PCR result, as the vet directs. Imidocarb: wear gloves, and a pregnant worker does not handle it.",
+  "health.medicine.toast.sprayMark": "Spray-mark each goat this record keeps from sale: not for sale until {date}. Mark it again if the mark fades.",
+  "health.medicine.toast.sprayMarkMixed": "Spray-mark each goat this record keeps from sale, until its own 'Not for sale until' date (the latest is {date}). Mark it again if the mark fades.",
+  "health.medicine.toast.tickRecheckDue": "Tick recheck: count the ticks again between {from} and {to}; the duty is on the vet's list.",
+  "health.medicine.procedure.step1": "Before you dose, open the record form: from the duty's Record button, from 'Record a treatment' on a FAMACHA, external-parasite or litter check, or from Record health event. Choose the type and pick each medicine you will give from the farm's list. If it is not on the list, type its name: the app then keeps the goats from sale for at least 28 days and cannot check its marks or doses. Ask the owner or the vet to add it on the Medicines page.",
+  "health.medicine.procedure.step2": "An antibiotic, a pain and fever medicine or a tick fever medicine is given only on the vet's prescription: write the vet's name in 'Vet' (with the registration number if the prescription shows it), the prescription's number or date in 'Prescription number or date', the illness in 'Disease target' and the ml given in 'Dose'. A seller's antibiotic from the arrival card: record it as a Treatment dated the purchase day, with the seller's prescription if the card shows one.",
+  "health.medicine.procedure.step3": "A reserve antibiotic (the form names it) also needs a lab culture result or the vet's written reason, and only a culture result for a male in the Bakrid lot within 6 weeks of Bakrid. If any of this paperwork is missing because the medicine was already given, tick 'Already given without this paperwork': the record is saved and the vet gets a duty to review it.",
+  "health.medicine.procedure.step4": "A treatment that gave no medicine (a wound cleaned, a hoof trimmed): tick 'No medicine was given'. Any other record that names no medicine keeps the goats from sale.",
+  "health.medicine.procedure.step5": "A course given on several days: record it once, on its first day, with the number of days in 'Days given'. If you record each day on its own, enter 1 each time. A medicine given every 2 or 3 days (a tick fever medicine): record each dose on the day you give it.",
+  "health.medicine.procedure.step6": "Review the pen, or open the goat, and read each goat's mark before you dose (see 'A goat with a mark').",
+  "health.medicine.procedure.step7": "Weigh each goat that gets levamisole or closantel on the day you dose it (a bought goat in quarantine: its arrival weight). Give each goat the dose the app shows: levamisole and closantel by its own weight, never more than shown; fenbendazole and ivermectin by the 5-kg band shown; a kid under 2 months, every drug by its own weight. Dilute levamisole for kids so you can measure the dose.",
+  "health.medicine.procedure.step8": "Give each by mouth by the goat's weight, one after the other, never mixed, and never starve goats before drenching.",
+  "health.medicine.procedure.step9": "On a pen or batch record, mark what each goat got: leave a medicine out on the row of a goat that did not get it.",
+  "health.medicine.procedure.step10": "Read 'Not for sale until'. Leave it, or enter a later date if the label or the vet says longer. An earlier date needs the vet's name and prescription in 'Vet's authority'. (The form fills 'Vet's authority' from the prescription: check it.)",
+  "health.medicine.procedure.step11": "Spray-mark each goat the record keeps from sale, and keep it marked until its 'Not for sale until' date: mark it again whenever the mark fades.",
+  "health.medicine.procedure.step12": "If the record's date is before today, say when the doses were given: on that date, or today. Then save.",
+  "health.medicine.procedure.step13": "A male marked 'Bakrid lot': treat him if he needs it. With this medicine he cannot be sold for Bakrid and leaves the Bakrid lot, so tell the owner. A drench: where one with a shorter hold will do, use it. An antibiotic: give the first-line antibiotic for the illness, as the vet prescribed; never a reserve antibiotic, and never a switch to another antibiotic, to shorten the hold.",
+  "health.medicine.cautionProcedure.step1": "Do not give the goat the drug its mark names. If the mark says two of her medicines give the same drug, give it once, from one of them.",
+  "health.medicine.cautionProcedure.step2": "On a pen, round or batch record: if she got the record's other medicines, choose 'Gave the rest, left the drug out' on her row; if two of her medicines give the same drug and she got one of them, choose 'Gave only' that one; if she got none of them, choose 'Not given: leave her out' (on a quarantine batch duty, record her on her own first, then review the batch again).",
+  "health.medicine.cautionProcedure.step3": "Give what the mark says instead, on its own, and record it on that goat.",
+  "health.medicine.cautionProcedure.step4": "Choose 'Given anyway' only when the vet ordered it or it was already given.",
+  "health.medicine.prohibited.step1": "Do not give it.",
+  "health.medicine.prohibited.step2": "Ask the vet for another medicine.",
+  "health.medicine.prohibited.step3": "If it was already given, tick 'It was already given': the goat is kept from any sale for 2 years, and the vet gets a duty to review it unless you enter the vet's prescription.",
+  "health.medicine.prohibited.step4": "Tell the owner the same day. If a goat given a banned painkiller dies, bury it deep or burn it: never leave it where vultures can feed.",
+  "health.medicine.acaricide.step1": "Look over every goat for ticks, lice and mange (itching, crusts, hair loss).",
+  "health.medicine.acaricide.step2": "Treat only the goats that have them and their pen-mates.",
+  "health.medicine.acaricide.step3": "Use the farm's tick drug from the farm's list: a pyrethroid (deltamethrin, cypermethrin or flumethrin) until a tick recheck shows ticks survived one here; then amitraz by its label, with its gloves, apron and face shield; if ticks survive amitraz too, the drug the vet names. Never an organophosphate, and never an ivermectin injection for ticks (it counts as a drench).",
+  "health.medicine.acaricide.step4": "Before you dip or spray a whole pen, dip 5 to 10 of its goats the day before and watch them; record them that day on the pen's record, answering the tick question 'Test dip'.",
+  "health.medicine.acaricide.step5": "Ticks: on the treatment day, before you treat, pick the 5 goats with the most ticks (all of them if you treat fewer), never one dipped the day before and never a late-pregnant or kidding doe. Note their ear tags and count the live adult ticks on each: ears, neck, inside the legs, udder or scrotum, belly and under the tail. Wear gloves, and never crush a tick. Enter the counts on the pen's record before you treat.",
+  "health.medicine.acaricide.step6": "Mix the drug fresh at the label's dilution and wet each goat to the skin, its ears, neck, belly, inside the legs, udder or scrotum and under the tail included.",
+  "health.medicine.acaricide.step7": "Treat on a dry, mild morning between 9 and 11, never on a cold, cloudy, rainy or hot day, and never a sick, weak, exhausted or thirsty goat.",
+  "health.medicine.acaricide.step8": "Never dip or fully spray a late-pregnant or kidding doe: spot-treat her instead.",
+  "health.medicine.acaricide.step9": "Look over the quarantine pen last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap; count its goats' ticks last too.",
+  "health.medicine.acaricide.step10": "Record a pen's treatment on the pen, and a goat treated alone on its own record, as a Treatment with the product.",
+  "health.medicine.acaricide.step11": "5 to 7 days after a pen's treatment, do its tick recheck duty (see 'The tick recheck').",
+  "health.medicine.manure.step1": "From the treatment day until the date shown, sweep the treated kids' pen dung and bedding onto the marked T heap, not the main pit.",
+  "health.medicine.manure.step2": "The owner decides which field gets the T heap.",
+  "health.medicine.manure.step3": "No field gets that heap more than once in 3 years.",
+  "medicines.procedure.step1": "When you buy a medicine or vaccine, open Medicines and tap Add medicine.",
+  "medicines.procedure.step2": "Type its name as on the pack, choose medicine or vaccine, and choose how it is given (by mouth, injection, pour-on or spray). For a vaccine, choose the disease it protects against.",
+  "medicines.procedure.step3": "Copy the composition line from the label. For a medicine, tick each active ingredient and enter its strength in mg per ml, so the app can show each goat's dose: a label's % w/v times 10 (3% w/v is 30 mg per ml). The app refuses a strength that is not the composition line's figure for the ingredient, or the name's when the composition gives none. For a bolus, tablet, capsule, powder, granules or paste, leave the strength empty: the app then shows each goat's dose in mg.",
+  "medicines.procedure.step4": "Enter the label's meat withdrawal for goats in days. Enter 0 only when the label says nil for goats, and tick 'The label says nil for goats'; leave it empty when the label gives none for goats. Also enter the longest meat withdrawal the label gives for any animal.",
+  "medicines.procedure.step5": "Save. The app refuses an ingredient banned for food animals and shows the sale hold it will use. If the label holds other animals longer, ask the vet whether goats need longer.",
+  "medicines.procedure.step6": "A wrong entry is never edited: archive it and add it again. Records already saved keep their dates.",
+  "animalDetail.statusDialog.saleHolds.step1": "Open 'Change status' and choose Sold (or Culled) and the date.",
+  "animalDetail.statusDialog.saleHolds.step2": "Read the dialog. 'Medicine withdrawal: not for sale until [date]' means the sale is refused until then.",
+  "animalDetail.statusDialog.saleHolds.step3": "'FMD vaccine on [date]: the carcass may show an injection blemish until [date]' means: tell the buyer, or sell after that date. The sale goes ahead.",
+  "animalDetail.statusDialog.saleHolds.step4": "Sell. The sale's notes start with the FMD caution.",
+  "medicines.title": "Medicines",
+  "medicines.description": "The farm's medicines and vaccines, from their labels. A record that names one takes its meat withdrawal from it.",
+  "medicines.add": "Add medicine",
+  "medicines.showArchived": "Show archived",
+  "medicines.archivedBadge": "Archived",
+  "medicines.archive": "Archive",
+  "medicines.archived": "Medicine archived",
+  "medicines.saved": "Medicine added",
+  "medicines.empty": "No medicines on the farm's list yet",
+  "medicines.emptyHint": "Add each medicine or vaccine you buy, from its label.",
+  "medicines.readOnly": "You can see the list. Adding medicines needs health access.",
+  "medicines.column.name": "Name",
+  "medicines.column.kind": "Kind",
+  "medicines.column.ingredients": "Ingredients",
+  "medicines.column.hold": "Sale hold",
+  "medicines.kind.MEDICINE": "Medicine",
+  "medicines.kind.VACCINE": "Vaccine",
+  "medicines.holdDays": "{days} days ({basis})",
+  "medicines.noHold": "No hold",
+  "medicines.longNudge": "The label holds another animal longer: ask the vet whether goats need longer.",
+  "medicines.strengthPercent": "that is {percent}% w/v",
+  "medicines.dialog.title": "Add a medicine",
+  "medicines.dialog.name": "Name, as on the pack",
+  "medicines.dialog.kind": "Medicine or vaccine",
+  "medicines.dialog.route": "How it is given",
+  "medicines.dialog.composition": "Composition, from the label",
+  "medicines.dialog.ingredients": "Active ingredients",
+  "medicines.dialog.strength": "{substance}: mg per ml",
+  "medicines.dialog.strengthHint": "Strength: mg of the ingredient in 1 ml. A label's % w/v times 10: 3% w/v is 30 mg per ml. The app refuses a strength that is not the composition line's figure for the ingredient, or the name's when the composition gives none. Leave it empty for a bolus, tablet, capsule, powder, granules or paste.",
+  "medicines.dialog.banned": "Banned for food animals: cannot be added",
+  "medicines.dialog.goatDays": "Meat withdrawal for goats (days)",
+  "medicines.dialog.nil": "The label says nil for goats",
+  "medicines.dialog.nilRequired": "Tick 'The label says nil for goats' to save 0.",
+  "medicines.dialog.longestDays": "Longest meat withdrawal for any animal (days)",
+  "medicines.dialog.programmes": "Protects against",
+  "medicines.dialog.notes": "Notes",
+  "medicines.dialog.save": "Save medicine",
+  "medicines.reference.title": "The goat reference",
+  "medicines.reference.refused": "Refused for food animals (see 'A banned medicine')",
+  "medicines.reference.withdrawal": "{substance}: {days} days",
+  "medicines.reference.dose": "{substance}: {dose} mg per kg by mouth",
+  "medicines.reference.rules": "A medicine is held for the longest of its label's value for goats and the goat table; with no goat value, 1.5 times the label's longest, at least {days} days. A medicine not on the list holds at least {days} days.",
+  "medicines.reference.pairs": "Goats 2 months and older: male kids and goats to be sold within 8 weeks, fenbendazole, then levamisole; every other goat, fenbendazole, then closantel.",
+  "medicines.reference.youngKid": "The 5-kg bands have one exception: a kid under 2 months gets every drug by its own weighed weight.",
+  // medicine-fu-01: the prescription medicines, the withdrawal floors, the farm's tick drug and its tick checks.
+  "medicines.reference.prescriptionTitle": "Given only on the vet's prescription (see 'How to give and record a medicine')",
+  "medicines.reference.category.A": "category A: only on a lab culture result",
+  "medicines.reference.category.B": "category B, reserve: a lab culture result or the vet's written reason",
+  "medicines.reference.category.C": "category C",
+  "medicines.reference.category.D": "category D",
+  "medicines.reference.floorsTitle": "Goat withdrawal floors: no hold is ever shorter",
+  "medicines.reference.floor": "{substance}: at least {days} days",
+  "medicines.tickDrugTitle": "Ticks on this farm",
+  "medicines.tickFailure": "Ticks survived {drug}: recheck on {date}",
+  "medicines.tickChecks.title": "Tick checks",
+  "medicines.tickChecks.empty": "No tick checks yet: a pen's tick treatment records one.",
+  "medicines.tickChecks.loadFailed": "The tick checks did not load.",
+  "medicines.tickChecks.column.pen": "Pen or batch",
+  "medicines.tickChecks.column.treated": "Treated",
+  "medicines.tickChecks.column.drugs": "Drugs",
+  "medicines.tickChecks.column.answer": "Count before",
+  "medicines.tickChecks.column.result": "Recheck",
+  "medicines.tickChecks.open": "Open",
+  "medicines.procedureTitle": "Adding a medicine to the farm's list",
+  "animalDetail.statusDialog.withdrawalHold": "Medicine withdrawal: not for sale until {date}",
+  "animalDetail.statusDialog.fmdBlemish": "FMD vaccine on {dose}: the carcass may show an injection blemish until {until}",
+  "animalDetail.statusDialog.saleHoldsTitle": "Selling or culling an animal",
+  "animalDetail.statusDialog.saleCheckLoading": "Checking the medicine withdrawal and the FMD caution for this date…",
+  "animalDetail.statusDialog.saleCheckFailed": "The medicine withdrawal and the FMD caution could not be checked. A sale inside a medicine withdrawal is still refused when you confirm.",
+  "medicines.loadFailed": "The farm's medicine list did not load.",
+  "serverErrors.prohibitedMedicine": "Banned for food animals ({names}): do not give it. If it was already given, tick 'It was already given'.",
+  "serverErrors.withdrawalBelowRule": "The date is before the medicine's withdrawal ({until}). An earlier date needs the vet's authority.",
+  "serverErrors.medicineCaution": "Medicine marks need an answer for {animals}: leave the medicine out, leave the goat out, or tick 'Given anyway'.",
+  "serverErrors.medicineContentsMismatch": "The name or composition names {names}: tick it as an active ingredient.",
+  "serverErrors.strengthMismatch": "{substance}: the strength entered, {typed} mg per ml, is not the label's: it says {stated}. Enter the strength in mg per ml: 1% w/v is 10 mg per ml.",
+  "serverErrors.solidStrength": "A bolus, tablet, capsule, powder, granules or paste has no strength in mg per ml: leave the strength empty. The app then shows each goat's dose in mg.",
+  "serverErrors.medicineAlternatives": "The product names alternatives ({groups}): say which was given.",
+  "serverErrors.medicineDuplicate": "A medicine with this name is already on the farm's list.",
+  "serverErrors.dosedOnRange": "The dose day must be after the record's date, within 30 days of it, and not in the future.",
+  "serverErrors.omission": "A medicine left out must be one of this record's, for a goat on it, and each goat must get at least one.",
+  "serverErrors.prohibitedFlag": "'It was already given' is only for a medicine banned for food animals: untick it.",
+  "serverErrors.omissionVaccine": "A vaccination record counts every goat on it as given every vaccine on it. Record each vaccine on its own record, leaving out the goats that did not get it.",
+  "serverErrors.omissionProgramme": "A goat left out of a medicine must still get the record's dewormer (on the anti-coccidial drench, its coccidiosis medicine). Leave a goat that got none of them out of the record.",
+  "serverErrors.programmeDewormer": "A deworming record must give a dewormer, and none of the medicines named is one. Record any other medicine as a treatment or a vitamin.",
+  "serverErrors.programmeSellerDose": "The seller's card names a medicine that is not a dewormer: record it as a treatment dated the day the goat was bought, with the card's date in 'Notes'.",
+  "serverErrors.programmeCoccidiostat": "The anti-coccidial drench must give a coccidiosis medicine, and none of the medicines named is one. Record any other medicine as a treatment: clear 'Schedule/template name' under 'Advanced traceability & compliance'.",
+  "serverErrors.noMedicineProgramme": "A treatment filed under a programme, or for coccidiosis, always gives a medicine: name it, or leave the name empty and the goats are kept from sale by the rule for an unnamed medicine.",
+  "serverErrors.noMedicine": "'No medicine was given' is only for a treatment that names no medicine anywhere, its target included, and has no sale date or course.",
+  "serverErrors.vaccineTreatmentProgramme": "A vaccination record is never a coccidiosis treatment: record the coccidiosis medicine as a treatment, under the anti-coccidial drench.",
+  "serverErrors.vaccineProgrammeMismatch": "As the farm's list names it, the vaccine chosen does not protect against every disease this record counts for. Choose the vaccine for that disease, or correct 'Disease target'.",
+  // medicine-fu-01: the prescription, the tick question and the tick recheck.
+  "serverErrors.prescriptionRequired": "{drugs}: a record giving it needs the prescribing vet in 'Vet' and the prescription's number or date. If it was already given without them, tick 'Already given without this paperwork'.",
+  "serverErrors.justificationRequired": "{drugs}: a reserve antibiotic also needs a lab culture result or the vet's written reason.",
+  "serverErrors.cultureRequired": "{drugs}: here only a lab culture result will do.",
+  "serverErrors.tickCheckRequired": "A pen's tick treatment ({drugs}) needs the tick question answered: counted before treating, treated without counting, no ticks, or a test dip.",
+  "serverErrors.tickCheckGoats.NOT_ON_RECORD": "{tags}: not given this record's tick drug, so not counted for its tick check. Choose goats this record treats.",
+  "serverErrors.tickCheckGoats.LATE_PREGNANT": "{tags}: late-pregnant or kidding, never marked for the tick count. Choose other goats.",
+  "serverErrors.tickCheckGoats.RECENTLY_TREATED": "{tags}: given another tick drug shortly before, so not marked for the tick count. Choose other goats.",
+  "serverErrors.tickCheckGoats.TOO_FEW": "The tick count needs the number of goats asked for, each with its own count.",
+  "serverErrors.tickCheckGoats.NOT_MARKED": "{tags}: not one of the goats this recheck counts.",
+  "serverErrors.tickCheckGoats.MISSING": "{tags}: a marked goat is missing from the recount. List every marked goat, and leave empty the count of one you cannot find.",
+  "serverErrors.tickCheckGoats.DEPARTED": "{tags}: sold or dead, so it needs no count.",
+  "serverErrors.tickRecheckWindow": "The tick recheck is counted between {from} and {to}, never after today.",
+  "serverErrors.tickFailureConfirm": "Live ticks are down by only {efficacy}% ({before} before, {after} now): check the counts and say whether the pen was treated by the label.",
+  "tasks.recordTreatment": "Record a treatment",
+  "tasks.recordTreatmentHint": "Record each goat you treat.",
+  // medicine-fu-01: the ticks hint on the external-parasite check and the re-treat duty.
+  "tasks.recordTreatmentHintTicks": "Ticks on a pen: before you treat, note 5 goats' ear tags and count their live ticks; the pen's record asks for them.",
+  "worker.recordTreatment": "Record a treatment",
+  // medicine-fu-01: the tick recheck duty's link to its page.
+  "worker.recordTickCount": "Record the tick count",
+  "health.log.authority": "Shorter hold on the vet's authority: {authority}",
+  "health.log.course": "Course of {days} days",
+  "health.log.dosedOn": "Doses given on {date}",
+  "health.log.manure": "T heap until {date}",
+  "health.log.productsGiven": "Given: {products}",
+  "health.log.productsLeftOut": "Left out: {products}",
+  "health.log.noMedicine": "No medicine given",
+  "health.log.marks": "Given anyway: {marks}",
+  "health.log.markKind.SALICYLANILIDE_REPEAT": "closantel within 21 days",
+  "health.log.markKind.CLOSANTEL_YEARLY_LIMIT": "closantel over 3 a year",
+  "health.log.markKind.ALBENDAZOLE_FEMALE": "albendazole for a female",
+  "health.log.markKind.LEVAMISOLE_LATE_PREGNANCY": "levamisole late in pregnancy",
+  "health.log.markKind.LEVAMISOLE_WITH_ORGANOPHOSPHATE": "levamisole with an organophosphate",
+  "health.log.markKind.ORGANOPHOSPHATE": "an organophosphate",
+  "health.log.markKind.NON_PYRETHROID_ACARICIDE": "a non-pyrethroid acaricide",
+  "health.log.markKind.BAKRID_WITHDRAWAL": "out of the Bakrid lot",
+  "health.log.markKind.DOUBLE_DOSE": "a drug given twice",
+  "health.log.markKind.PROHIBITED_GIVEN": "a banned drug already given",
+  // medicine-fu-01: the new marks, the prescription and the dose basis a record keeps.
+  "health.log.markKind.ACARICIDE_FAILED": "a tick drug that failed here",
+  "health.log.markKind.IMIDOCARB_SAME_DAY": "imidocarb with levamisole or an organophosphate the same day",
+  "health.log.markKind.TICK_FEVER_PREGNANCY": "a tick fever medicine in pregnancy",
+  "health.log.markKind.GOAT_FATAL": "a drug that has killed goats",
+  "health.log.prescription": "Prescription: {vet}, {ref}",
+  "health.log.justification.CULTURE": "Reserve antibiotic on a lab culture result: {text}",
+  "health.log.justification.VET_REASON": "Reserve antibiotic on the vet's written reason: {text}",
+  "health.log.prescriptionMissing": "Given without a recorded prescription: the vet reviews it",
+  "health.log.prescriptionSeller": "The seller's dose: its prescription is the seller's",
+  "health.log.dose": "Dose shown when saved, {product}: {dose}",
+  "health.log.doseBand": "{amount} for the {band} kg band, weighed {weight} kg on {date}",
+  "health.log.doseOwn": "{amount} by its own weight, {weight} kg, weighed on {date}",
+  "health.log.doseAmount": "{ml} ml ({mg} mg)",
+  "health.log.doseAmountMg": "{mg} mg",
+  "health.log.doseDiluted": "{dose}, diluted",
+  "doc.title.medicines": "Medicines",
+  // medicine-fu-01: the tick recheck (P8) and its page.
+  "tickCheck.procedure.step1": "Between the dates the duty names (5 to 7 days after the treatment), catch each goat the duty names, by its ear tag. A recheck whose duty names no goats (the ticks were not counted before): pick the 5 goats of the pen with the most ticks now.",
+  "tickCheck.procedure.step2": "Count its live adult ticks the same way: ears, neck, inside the legs, udder or scrotum, belly and under the tail. Wear gloves, and never crush a tick.",
+  "tickCheck.procedure.step3": "Count the quarantine pen's goats last, after all the other pens, with that pen's own boots and tools, then wash your hands with soap.",
+  "tickCheck.procedure.step4": "Enter each goat's count and the day you counted. A goat sold or dead is shown as such and needs no count; leave a goat you cannot find empty (the app then cannot judge the drug).",
+  "tickCheck.procedure.step5": "Save. The live ticks must be down by at least 9 in 10, from at least 20 counted before. If not, the app asks you to check the counts and whether the pen was treated by the label; then it records that the drug failed, gives the pen a duty to be treated again now with the next drug (amitraz, then the drug the vet names), and the farm's next tick treatments use it.",
+  "tickCheck.title": "Tick recheck",
+  "tickCheck.description": "Count the ticks again 5 to 7 days after a pen's treatment, to see whether the drug worked.",
+  "tickCheck.summary": "{pen}: {drugs}, treated on {date}",
+  "tickCheck.batch": "Batch #{id}",
+  "tickCheck.window.NOT_YET": "Not yet: count between {from} and {to}.",
+  "tickCheck.window.OPEN": "Count between {from} and {to}.",
+  "tickCheck.window.CLOSED": "The window closed on {to}: enter only a count made between {from} and {to}; otherwise ask the manager to skip the duty.",
+  "tickCheck.procedureTitle": "The tick recheck",
+  "tickCheck.goatsTitle": "The marked goats",
+  "tickCheck.column.goat": "Goat",
+  "tickCheck.column.before": "Before",
+  "tickCheck.column.now": "Now",
+  "tickCheck.departed": "Sold or dead: no count",
+  "tickCheck.countFor": "Live adult ticks now on {tag}",
+  "tickCheck.countedOn": "The day you counted",
+  "tickCheck.pickTitle": "The ticks were not counted before the treatment: pick up to {count} goats of the pen with the most ticks now.",
+  "tickCheck.save": "Save the recount",
+  "tickCheck.saved": "Tick recheck saved",
+  "tickCheck.confirmTitle": "Check the counts before the app records a failure",
+  "tickCheck.confirmBody": "The live ticks are down by only {efficacy}%: from {before} to {after}. That is less than 9 in 10.",
+  "tickCheck.confirmGoat": "{tag}: {before} before, {after} now",
+  "tickCheck.applicationQuestion": "Was the pen treated by the label: mixed fresh at the label's dilution, every goat wetted to the skin?",
+  "tickCheck.applicationYes": "Yes, by the label",
+  "tickCheck.applicationNo": "No, or not sure",
+  "tickCheck.confirmSave": "These counts are right: save",
+  "tickCheck.result.WORKED": "The drug worked: live ticks down by {efficacy}%.",
+  "tickCheck.result.WORKED_NONE": "The drug worked: no live ticks on the goats counted.",
+  "tickCheck.result.FAILED": "The drug failed: live ticks down by only {efficacy}%. Re-treat the pen now with {next}; the farm's next tick treatments use it.",
+  "tickCheck.unclear.RETREATED": "Unclear: the pen had another tick treatment before this recheck, so the first drug cannot be judged.",
+  "tickCheck.unclear.GOAT_NOT_COUNTED": "Unclear: a marked goat was not counted, so the drug cannot be judged.",
+  "tickCheck.unclear.NONE_LEFT": "Unclear: none of the marked goats is left on the farm to count.",
+  "tickCheck.unclear.NO_BEFORE_COUNT": "Unclear: ticks are still there, but they were not counted before the treatment. Tell the vet, and count before the next treatment.",
+  "tickCheck.unclear.FEW_TICKS": "Unclear: too few ticks were counted before the treatment to judge the drug.",
+  "tickCheck.unclear.APPLICATION": "Unclear: the pen was not treated by the label, so the drug is not judged. Treat by the label next time.",
+  "tickCheck.noRecheck": "No recheck: this treatment was recorded as '{answer}'.",
+  "tickCheck.voided": "Voided: {reason}",
+  "tickCheck.skipped": "The recheck duty was skipped: no recount is recorded.",
+  "tickCheck.readOnly": "You can see this check. Recording a recount needs health access.",
+  "tickCheck.cannotRecheck": "You cannot record this recount now: the duty is not on your list, or it is closed.",
+  "tickCheck.correctTitle": "Correct a wrong recheck",
+  "tickCheck.correctReason": "Why is it wrong?",
+  "tickCheck.correctReplace": "Enter the right counts now",
+  "tickCheck.correctSave": "Void this recheck",
+  "tickCheck.corrected": "Recheck voided",
+  "tickCheck.audit": "Voided recheck ({result}) on {date}: {reason}",
+  "tickCheck.loadFailed": "The tick check did not load.",
+  "tickCheck.back": "Back",
+  "tickCheck.drug.PYRETHROID": "a pyrethroid",
+  "tickCheck.drug.AMITRAZ": "amitraz",
+  "tickCheck.drug.VET": "the vet's drug",
+  "tickCheck.pending": "Recheck due {from} to {to}",
+  "tickCheck.voidedShort": "Voided",
+  "tickCheck.resultShort.WORKED": "Worked",
+  "tickCheck.resultShort.FAILED": "Failed: ticks survived",
+  "tickCheck.resultShort.UNCLEAR": "Unclear",
 } as const;
 
 export type MessageKey = keyof typeof en;

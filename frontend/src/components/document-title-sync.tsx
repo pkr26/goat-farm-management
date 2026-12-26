@@ -26,6 +26,7 @@ const ROUTE_TITLES: [RegExp, MessageKey][] = [
   [/^\/breeding(?:\/|$)/, "doc.title.breeding"],
   [/^\/kidding\/new(?:\/|$)/, "doc.title.recordBirth"],
   [/^\/kidding(?:\/|$)/, "doc.title.births"],
+  [/^\/health\/medicines(?:\/|$)/, "doc.title.medicines"],
   [/^\/health\/new(?:\/|$)/, "doc.title.addHealthEvent"],
   [/^\/health\/schedule(?:\/|$)/, "doc.title.vaccinationSchedule"],
   [/^\/health(?:\/|$)/, "doc.title.health"],

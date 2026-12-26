@@ -4,6 +4,17 @@
  * current deployment, with a bounded wait before using the cached shell.
  * Hashed Next assets are immutable and use cache-first reads. Cross-origin
  * opaque responses, push and background sync are outside this worker's scope.
+ *
+ * Deployments (duties-12). This file's bytes do not change between builds,
+ * and a browser installs a new service worker only when the script URL or
+ * its bytes change. The worker shell therefore registers
+ * /sw.js?build=<build id> (app/worker/layout.tsx): the first page of a new
+ * deployment registers a new URL, which always runs install, and install
+ * re-caches every SHELL route of that deployment. As a second safeguard, a
+ * /worker page answered live from the network brings the other /worker pages
+ * to its build when they are cached from another one (cacheCompleteShell).
+ * Only Cache Storage is replaced: the outbox (IndexedDB) and the tablet's
+ * local storage are never touched here.
  */
 const CACHE = "herdly-worker-v4";
 // The previous worker predates cross-instance locking. Isolate its writes
@@ -27,13 +38,22 @@ function updateAssetState(work) {
   return result;
 }
 
-async function shellBuild(response, assets) {
+/** The build a page names in its herdly-build meta tag, or null for a shell
+ * that predates the marker. */
+async function shellBuildMarker(response) {
   const html = await response.clone().text();
   const tag = html.match(/<meta\b[^>]*\bname=["']herdly-build["'][^>]*>/i)?.[0];
-  const build = tag?.match(/\bcontent=["']([^"']+)["']/i)?.[1];
-  // Old shells predate the marker. Their dependency fingerprint is a bounded
-  // migration fallback, not the generation identity of new builds.
-  return build ?? `legacy:${[...assets].sort().join("|")}`;
+  return tag?.match(/\bcontent=["']([^"']+)["']/i)?.[1] ?? null;
+}
+
+// Old shells predate the marker. Their dependency fingerprint is a bounded
+// migration fallback, not the generation identity of new builds.
+function legacyBuild(assets) {
+  return `legacy:${[...assets].sort().join("|")}`;
+}
+
+async function shellBuild(response, assets) {
+  return await shellBuildMarker(response) ?? legacyBuild(assets);
 }
 
 async function shellAssets(response) {
@@ -119,20 +139,54 @@ async function recordRuntimeAsset(cache, asset) {
   }), { headers: { "Content-Type": "application/json" } }));
 }
 
-async function cacheCompleteShell(request, response) {
+/** duties-12 safeguard: stage a fresh copy of every other /worker shell that
+ * is cached from another build than `build`, with the assets its HTML lists.
+ * A sibling the network cannot answer completely, or answers from yet another
+ * build, keeps its previous complete copy until the next refresh. Runs inside
+ * the caller's asset-state operation and returns the copies for the caller to
+ * publish with the navigated shell. */
+async function stageSiblingShells(cache, navigatedPath, build) {
+  const staged = [];
+  for (const path of SHELL) {
+    if (!path.startsWith("/worker") || path === navigatedPath) continue;
+    try {
+      const cached = await cache.match(path);
+      if (cached && await shellBuildMarker(cached) === build) continue;
+      const response = await fetch(path, { cache: "reload" });
+      if (!response.ok || await shellBuildMarker(response) !== build) continue;
+      await cache.addAll([...await shellAssets(response)]);
+      staged.push({ path, response });
+    } catch {
+      /* offline, or a chunk failed: this sibling keeps its last complete copy */
+    }
+  }
+  return staged;
+}
+
+async function cacheCompleteShell(request, response, answeredLive = Promise.resolve(false)) {
   const cache = await caches.open(CACHE);
-  const workerShell = new URL(request.url, self.location.origin).pathname.startsWith("/worker");
+  const path = new URL(request.url, self.location.origin).pathname;
+  const workerShell = path.startsWith("/worker");
   const assets = await shellAssets(response);
-  const build = await shellBuild(response, assets);
+  const marker = await shellBuildMarker(response);
+  const build = marker ?? legacyBuild(assets);
+  // A page answered live runs that build's code and fetches its lazily loaded
+  // chunks (the Telugu catalog among them), so the other offline pages may
+  // move to the same build. A late answer that no page saw moves only itself:
+  // nothing would have fetched the chunks the other pages need.
+  const refreshSiblings = workerShell && marker !== null && await answeredLive;
   await updateAssetState(async () => {
     const previousShellAssets = await cachedShellAssets(cache);
+    let siblings = [];
     if (workerShell) {
       // Stage dependencies in the same operation that publishes and prunes.
       // Otherwise an overlapping older navigation can delete these new
       // assets between addAll and the publication of their fallback HTML.
       await cache.addAll([...assets]);
+      if (refreshSiblings) siblings = await stageSiblingShells(cache, path, marker);
     }
     await cache.put(request, response.clone());
+    for (const sibling of siblings) await cache.put(sibling.path, sibling.response);
     await publishAssetGeneration(cache, await cachedShellAssets(cache), previousShellAssets,
       workerShell ? build : (await readAssetState(cache)).build);
   });
@@ -241,25 +295,28 @@ self.addEventListener("fetch", (event) => {
     // intercepted or cached.
     // Only a real network response wins the race.
     const network = fetch(request).catch(() => undefined);
+    const answer = Promise.race([
+      network,
+      new Promise((resolve) => setTimeout(() => resolve(undefined), NAV_TIMEOUT_MS)),
+    ]).then(async (response) => {
+      // A reachable proxy is not necessarily a usable application. Prefer
+      // the last complete shell when the network answers quickly with an
+      // error; return that error only when no offline shell exists so the
+      // true outage remains observable rather than becoming a blank page.
+      if (response?.ok) return response;
+      // A retained legacy cache can contain an older document. It may
+      // rescue an immutable chunk, never supersede this complete shell.
+      const cached = await (await caches.open(CACHE)).match(request);
+      return cached ?? response ?? Response.error();
+    });
     // Hold the event even when the timeout wins; cache failures retain the
     // previous complete fallback and never reject a successful live response.
+    // The copy is taken before the answer can resolve, so before the page
+    // reads the live body.
     event.waitUntil(network.then((response) => response?.ok
-      ? cacheCompleteShell(request, response.clone()) : undefined).catch(() => {}));
-    event.respondWith(
-      Promise.race([
-        network,
-        new Promise((resolve) => setTimeout(() => resolve(undefined), NAV_TIMEOUT_MS)),
-      ]).then(async (response) => {
-        // A reachable proxy is not necessarily a usable application. Prefer
-        // the last complete shell when the network answers quickly with an
-        // error; return that error only when no offline shell exists so the
-        // true outage remains observable rather than becoming a blank page.
-        if (response?.ok) return response;
-        // A retained legacy cache can contain an older document. It may
-        // rescue an immutable chunk, never supersede this complete shell.
-        const cached = await (await caches.open(CACHE)).match(request);
-        return cached ?? response ?? Response.error();
-      }),
-    );
+      ? cacheCompleteShell(request, response.clone(),
+        answer.then((served) => served === response, () => false))
+      : undefined).catch(() => {}));
+    event.respondWith(answer);
   }
 });

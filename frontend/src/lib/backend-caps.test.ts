@@ -61,6 +61,24 @@ describe("frontend caps mirror the generated API contract", () => {
     expect(caps.MAX_WITHDRAWAL_DAYS).toBe(730);
   });
 
+  it("the medicine register's caps match HealthEventIn (medicine-register)", () => {
+    expect(schemaBound(spec, "HealthEventIn", "course_days", "maximum")).toBe(caps.MAX_COURSE_DAYS);
+    const productIds = (
+      spec as { components: { schemas: Record<string, { properties: Record<string, { anyOf?: { maxItems?: number }[] }> }> } }
+    ).components.schemas.HealthEventIn!.properties.product_ids!.anyOf ?? [];
+    expect(productIds.find((variant) => variant.maxItems !== undefined)?.maxItems).toBe(
+      caps.MAX_PRODUCTS_PER_RECORD,
+    );
+    // The dose-day lag is a date rule (dosed_on is a date on the wire): the
+    // fence is the server's detail sentence, which states the days.
+    const detail = readFileSync(
+      path.resolve(__dirname, "../../../backend/app/schemas/health.py"),
+      "utf8",
+    );
+    expect(detail).toContain("DOSED_ON_MAX_LAG_DAYS");
+    expect(caps.DOSED_ON_MAX_LAG_DAYS).toBe(30);
+  });
+
   it("free-text notes length matches HealthEventIn.notes", () => {
     expect(schemaBound(spec, "HealthEventIn", "notes", "maxLength")).toBe(
       caps.MAX_FREE_TEXT_LENGTH,

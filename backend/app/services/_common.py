@@ -6,9 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
+    QUARANTINE_PROTOCOL_TITLE_KEYS,
     Animal,
     BreedingRecord,
     KiddingRecord,
+    PurchaseBatch,
+    QuarantineTaskSpec,
     Role,
     Task,
     TaskCategory,
@@ -81,15 +84,20 @@ async def _add_task(
     title: str,
     due_date: date,
     category: TaskCategory,
-    animal_id: int | None = None,
-    purchase_batch_id: int | None = None,
-    breeding_record_id: int | None = None,
     *,
+    animal_id: int | None = None,
+    breeding_record_id: int | None = None,
     title_key: str | None = None,
     title_args: dict[str, object] | None = None,
 ) -> Task:
     """Add one generated duty; ``title_key``/``title_args`` are the client's
-    localization contract while ``title`` stays the English fallback."""
+    localization contract while ``title`` stays the English fallback.
+
+    It never links a purchase batch: Task.purchase_batch_id marks a step of
+    the batch's quarantine protocol, and only _add_protocol_task writes it.
+    A duty that is about a batch names it in its title_args (medicine-fu-01
+    repair). Everything after the category is keyword-only, so no call can
+    shift a positional id into another link."""
     task = Task(
         farm_id=farm_id,
         title=title,
@@ -98,12 +106,54 @@ async def _add_task(
         due_date=due_date,
         category=category.value,
         animal_id=animal_id,
-        purchase_batch_id=purchase_batch_id,
         breeding_record_id=breeding_record_id,
         auto_generated=True,
         assigned_role_id=await _default_role_id_for_category(db, farm_id, category.value),
     )
     db.add(task)
+    return task
+
+
+class ProtocolLinkError(RuntimeError):
+    """A duty that is not a step of the batch's quarantine protocol was about
+    to carry the batch link (a programming error, never a user's refusal: it
+    is no ValueError, which routes turn into a 409)."""
+
+
+async def _add_protocol_task(
+    db: AsyncSession, batch: PurchaseBatch, spec: QuarantineTaskSpec
+) -> Task:
+    """Add one step of ``batch``'s quarantine protocol (models.quarantine_schedule)
+    linked to the batch: the one writer of Task.purchase_batch_id.
+
+    The link is what the day-45 release takes as a prerequisite
+    (services.tasks._guard_quarantine_release), what api.tasks.skip refuses
+    to skip while anybody of the batch is in quarantine, what
+    batch_protocol_state compares with the schedule (the owner's correction
+    and health-09's reopen) and what close_quarantine_protocol_if_unoccupied
+    closes; api.purchases lists the linked rows as the batch's schedule.
+    Refused (ProtocolLinkError): a title_key outside
+    QUARANTINE_PROTOCOL_TITLE_KEYS, or a spec built for another batch."""
+    if spec["title_key"] not in QUARANTINE_PROTOCOL_TITLE_KEYS:
+        raise ProtocolLinkError(
+            f"{spec['title_key']!r} is not a quarantine protocol step: name the batch "
+            "in title_args instead of linking it"
+        )
+    if spec["title_args"].get("batch_id") != batch.id:
+        raise ProtocolLinkError(
+            f"this protocol step was built for batch {spec['title_args'].get('batch_id')!r}, "
+            f"not batch {batch.id}"
+        )
+    task = await _add_task(
+        db,
+        batch.farm_id,
+        spec["title"],
+        spec["due_date"],
+        TaskCategory(spec["category"]),
+        title_key=spec["title_key"],
+        title_args=spec["title_args"],
+    )
+    task.purchase_batch_id = batch.id
     return task
 
 

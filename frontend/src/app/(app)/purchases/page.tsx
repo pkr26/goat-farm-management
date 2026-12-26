@@ -80,6 +80,7 @@ import {
 } from "@/lib/task-title";
 import { farmToday, formatDate, formatMoney } from "@/lib/format";
 import { invalidateFarmData } from "@/lib/query-invalidation";
+import { withReturnTo } from "@/lib/permission-navigation";
 import { isPersistableNonnegativeMoney } from "@/lib/persisted-numbers";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { useSingleFlight } from "@/lib/use-single-flight";
@@ -300,13 +301,26 @@ const buildBatchSchema = (t: TFn, maxWeightKg: number) =>
 type BatchInput = z.input<ReturnType<typeof buildBatchSchema>>;
 type BatchValues = z.output<ReturnType<typeof buildBatchSchema>>;
 
+/** duties-06 (UI-030): where an animal's back link returns from this
+ * batch's dialog: the dialog itself, on the list page it was opened from
+ * (the page reopens both from the URL). */
+function batchReturnPath(batchId: number, listOffset: number): string {
+  const params = new URLSearchParams();
+  if (listOffset > 0) params.set("offset", String(listOffset));
+  params.set("batch", String(batchId));
+  return `/purchases?${params.toString()}`;
+}
+
 /** Created animals + open quarantine tasks for one batch. */
 function BatchDetailDialog({
   batchId,
+  listOffset,
   canViewAnimals,
   onClose,
 }: {
   batchId: number | null;
+  /** The batch list's page, so an animal's back link returns to it. */
+  listOffset: number;
   canViewAnimals: boolean;
   onClose: () => void;
 }) {
@@ -440,7 +454,15 @@ function BatchDetailDialog({
                         <TableRow key={a.id}>
                           <TableCell>
                             {canViewAnimals ? (
-                              <Link href={`/animals/${a.id}`} className="text-primary underline">
+                              // duties-06 (UI-030): the profile's back link
+                              // says 'Back to batch #N' and reopens it.
+                              <Link
+                                href={withReturnTo(
+                                  `/animals/${a.id}`,
+                                  batchReturnPath(detail.batch.id, listOffset),
+                                )}
+                                className="text-primary underline"
+                              >
                                 {a.tag_number}
                               </Link>
                             ) : (
@@ -908,6 +930,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
       <BatchDetailDialog
         key={detailId ?? "none"}
         batchId={detailId}
+        listOffset={offset}
         canViewAnimals={canViewAnimals}
         onClose={closeDetail}
       />

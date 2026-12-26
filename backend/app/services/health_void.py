@@ -12,14 +12,17 @@ same code the duties use to stop asking:
 
 * evidence: services.health.record_programme_names decides which programmes
   a record is a dose of (a combined "ET + TT" counts for both, a pre-kidding
-  dose only for its own course), read through load_dose_evidence;
+  dose for its course, ET and TT since hfu-08), read through
+  load_dose_evidence;
 * standing: services.health_rounds.catch_up_pair_standing decides whether A
   owes P on a day, by her own schedule (the schedule rule) or, for a dose a
   CLOSED herd round lost, also as that round judged her on the day it took
   her in (the herd rule, anchored on that day);
-* askers: an open herd round (owed_by_another_round_clause) or a pending duty
+* askers: an open herd round (owed_by_another_round_clause), a pending duty
   of her batch's quarantine protocol that will dose her
-  (owed_by_batch_protocol_ids).
+  (owed_by_batch_protocol_ids), or, for a colostrally unprotected kid below
+  ET's valid window, its pending 7-day ET duty (kidding-litter-and-colostrum,
+  register Q6: services/kidding.early_et_void_standing).
 
 The void decides with them on its business day, and the catch-up round it
 issues credits with them (precredit_void_catch_up_coverage) under the same
@@ -49,9 +52,24 @@ In one transaction (decide_void_doses' ladder, per evidenced pair):
   distinct set of (programme, rule, anchor) its animals owe.
 * **ET vet checks.** A pending vet check naming an ET dose that no longer
   stands is closed, and the pre-kidding duties' ET clause is refreshed.
+* **A kid's early ET (register Q6).** A kid's quarantine booster duty whose
+  first dose was voided is skipped by the voiding user and, when a live copy
+  of that first dose stands (under 14 days from it, with its dated booster),
+  re-created from that copy, whatever ``ask_again`` says: the course stands,
+  only its duty moves. A colostrally unprotected kid below ET's valid window
+  left with no live ET dose is owed its 7-day ET: with ``ask_again`` its
+  kid_early_et duty is issued again (due the later of its 7th day and the
+  void's day), unticked it is reported ASK_AGAIN_OFF, never AGE. Neither
+  duty is listed in the void's response.
 * **Withdrawal.** Nothing to write: the sale guards stop seeing the record.
 * **Suspected disease.** The restriction the record placed stays, with its
   PLACED action; clearing it is still the explicit clearance route.
+* **Tick checks and prescriptions (medicine-fu-01).** A tick check whose
+  marked goat's row is voided, or whose entry has no live acaricide row
+  left, is voided, and its pending recheck, re-treat and buy duties are
+  skipped (the farm's tick drug follows, reported before and after); the
+  entry's pending prescription review is skipped once no live record of it
+  lacks its prescription.
 * **Ledger.** A submission's expense is one HEALTH_EVENT transaction
   (source_id = the entry's first record). When the entry's live records
   still add up to it, it is voided and, while live records still carry a
@@ -62,10 +80,15 @@ it back.
 
 Lock order (the caller): the farm's manual-duty queue mutex first when a
 catch-up round may be created, then the records' ANIMAL rows in ascending id,
-then the records themselves. This module then locks, in one ascending-id
-pass, the round TASK rows that held their coverage or a credit they primed
-and, for a voided ET dose, the animals' pending pre-kidding duties and ET vet
-checks; and last the ledger row.
+then the records themselves. This module then locks the entry's tick checks
+(ascending id) and, in one ascending-id pass, the round TASK rows that held
+their coverage or a credit they primed and, for a voided ET dose, the
+animals' pending pre-kidding duties, ET vet checks and kidding vaccine duties
+(services/kidding.pending_kidding_dose_task_ids), and the tick checks'
+pending duties and the entry's prescription reviews (medicine-fu-01); and
+last the ledger row. A re-pointed
+booster duty and a re-issued 7-day ET duty are plain system inserts after
+that.
 """
 
 from __future__ import annotations
@@ -86,6 +109,7 @@ from ..models import (
     MAX_TASK_TITLE_LENGTH,
     Animal,
     AnimalStatus,
+    ExclusionKind,
     Farm,
     HealthEvent,
     HealthEventType,
@@ -109,11 +133,13 @@ from .breeding import (
     refresh_pre_kidding_et_clauses,
 )
 from .health import (
+    ET_TEMPLATE,
     VOID_CATCH_UP_ROUND_KEY,
     _health_transaction_note,
     _words,
     dose_gives_et,
     et_dose_dates,
+    is_owed_session_round,
     is_void_catch_up_round,
     is_young_stock_round,
     load_dose_evidence,
@@ -122,6 +148,7 @@ from .health import (
     schedule_standing,
 )
 from .health_rounds import (
+    ENDING_EXCLUSION_KINDS,
     LEFT_THE_HERD_REASON,
     CatchUpRule,
     batch_protocol_gives_ids,
@@ -132,17 +159,35 @@ from .health_rounds import (
     is_herd_round,
     owed_by_another_round_clause,
     owed_by_batch_protocol_ids,
+    owed_doses,
     precredit_round_coverage,
     round_cohort_for_task,
     round_cohort_has_members,
     round_is_complete,
+    settled_components,
     void_catch_up_of,
 )
+from .kidding import (
+    early_et_void_standing,
+    orphaned_kid_early_et_boosters,
+    pending_kidding_dose_task_ids,
+    reissue_kid_early_et_duty,
+    schedule_kid_early_et_booster,
+)
 from .tasks import complete_task, skip_task
+from .tick_checks import farm_tick_drug_for, plan_entry_tick_checks, void_entry_tick_checks
+from .vaccine_course import BOOSTER_COUNT_MIN_DAYS
 
 VOID_CATCH_UP_TITLE = "Catch-up after a voided record: {components} — listed animals only"
 LEDGER_VOID_REASON = "Health record voided: {reason}"
 ET_VET_CHECK_VOIDED_REASON = "One of the two ET doses this check names was voided"
+# kidding-litter-and-colostrum (register Q6): a kid's quarantine booster duty
+# whose first dose a void took away.
+KID_EARLY_ET_BOOSTER_VOIDED_REASON = "Its first ET dose was voided"
+# medicine-fu-01: the entry's prescription review once no live record of it
+# lacks its prescription.
+PRESCRIPTION_REVIEW_VOIDED_REASON = "The record without a prescription was voided"
+PRESCRIPTION_REVIEW_KEY = "prescription_review"
 # transactions.void_reason is varchar(255); the prefix plus a 255-character
 # reason would not fit.
 _MAX_VOID_REASON = 255
@@ -195,6 +240,14 @@ class HealthVoidOutcome:
     ledger_adjusted: bool = False
     # Live records left in the entry after the void (None: no entry).
     entry_live_count: int | None = None
+    # medicine-fu-01: the tick checks voided, their duties skipped, the
+    # entry's prescription reviews skipped, and the farm's tick drug before
+    # and after (None when no tick check was voided).
+    tick_checks_voided: list[int] = field(default_factory=list)
+    tick_duties_closed: list[int] = field(default_factory=list)
+    prescription_reviews_closed: list[int] = field(default_factory=list)
+    tick_drug_before: str | None = None
+    tick_drug_after: str | None = None
 
 
 @dataclass(frozen=True)
@@ -285,11 +338,34 @@ async def void_health_events(
         await pending_pre_kidding_task_ids(db, farm.id, et_animal_ids) if et_animal_ids else []
     )
     vet_check_ids = await _pending_vet_check_ids(db, farm.id, et_animal_ids)
+    # kidding-litter-and-colostrum: the kidding vaccine duties (a kid's 7-day
+    # ET and its quarantine booster) of the animals a voided record evidenced
+    # ET for, by the evidence rule (an "ET + TT" vial under Tetanus too).
+    et_evidence_ids = sorted(
+        {
+            event.animal_id
+            for event in events
+            if event.animal_id is not None and ET_TEMPLATE in record_programmes(event, templates)
+        }
+    )
+    kidding_dose_ids = (
+        await pending_kidding_dose_task_ids(db, farm.id, et_evidence_ids) if et_evidence_ids else []
+    )
+    # medicine-fu-01: the entries' tick checks, locked after the records, and
+    # their pending duties and the entries' prescription reviews, locked with
+    # the void's other duties in the one ascending pass below.
+    entry_ids = sorted({event.entry_id for event in events if event.entry_id is not None})
+    tick_plan = await plan_entry_tick_checks(db, farm.id, entry_ids)
+    review_ids = await _pending_prescription_reviews(db, farm.id, entry_ids)
+    tick_drug_before = await farm_tick_drug_for(db, farm.id) if tick_plan.checks else None
     lock_ids = sorted(
         {row.task_id for row in lost}
         | {row.task_id for row in primed}
         | set(pre_kidding_ids)
         | set(vet_check_ids)
+        | set(kidding_dose_ids)
+        | set(tick_plan.duty_ids)
+        | set(review_ids)
     )
     locked: dict[int, Task] = (
         {
@@ -417,6 +493,20 @@ async def void_health_events(
         )
 
     outcome = HealthVoidOutcome(voided=list(events))
+    if tick_plan.checks:
+        outcome.tick_checks_voided, outcome.tick_duties_closed = await void_entry_tick_checks(
+            db, farm, user, tick_plan, event_ids, locked, business_day
+        )
+        outcome.tick_drug_before = tick_drug_before
+        outcome.tick_drug_after = await farm_tick_drug_for(db, farm.id)
+    if review_ids:
+        outcome.prescription_reviews_closed = await _close_moot_prescription_reviews(
+            db,
+            farm,
+            user,
+            [locked[task_id] for task_id in review_ids if task_id in locked],
+            business_day,
+        )
     if gives_et:
         # health-fu-03 hand-off: the does' pre-kidding ET + TT duties no
         # longer name the voided dose, and a vet check about two close ET
@@ -447,6 +537,34 @@ async def void_health_events(
         business_day=business_day,
         outcome=outcome,
     )
+    # kidding-litter-and-colostrum (register Q6): a kid's quarantine booster
+    # duty never names a voided first dose. It is skipped, and follows a live
+    # copy of that dose when one stands, whatever ask_again says.
+    for orphan in await orphaned_kid_early_et_boosters(
+        db,
+        farm.id,
+        [locked[task_id] for task_id in kidding_dose_ids if task_id in locked],
+        on=business_day,
+    ):
+        await skip_task(
+            db,
+            orphan.task,
+            user,
+            KID_EARLY_ET_BOOSTER_VOIDED_REASON,
+            reference_date=business_day,
+        )
+        kid = animals.get(orphan.task.animal_id) if orphan.task.animal_id is not None else None
+        if orphan.survivor is not None and kid is not None:
+            dose_on, booster_on = orphan.survivor
+            await schedule_kid_early_et_booster(
+                db,
+                farm.id,
+                kid,
+                dose_date=dose_on,
+                booster_on=booster_on,
+                breeding_record_id=orphan.task.breeding_record_id,
+                on=business_day,
+            )
     outcome.restriction_kept_animal_ids = sorted(
         {
             event.animal_id
@@ -504,6 +622,60 @@ async def void_health_events(
                 await db.flush()
             outcome.ledger_adjusted = True
     return outcome
+
+
+async def _pending_prescription_reviews(
+    db: AsyncSession, farm_id: int, entry_ids: Sequence[int]
+) -> list[int]:
+    """The PENDING prescription review duties of these entries (medicine-fu-01)."""
+    if not entry_ids:
+        return []
+    wanted = set(entry_ids)
+    rows = (
+        await db.execute(
+            select(Task.id, Task.title_args).where(
+                Task.farm_id == farm_id,
+                Task.title_key == PRESCRIPTION_REVIEW_KEY,
+                Task.status == TaskStatus.PENDING.value,
+            )
+        )
+    ).all()
+    return sorted(
+        int(task_id)
+        for task_id, args in rows
+        if isinstance(args, dict) and args.get("entry_id") in wanted
+    )
+
+
+async def _close_moot_prescription_reviews(
+    db: AsyncSession, farm: Farm, user: User, reviews: Sequence[Task], business_day: date
+) -> list[int]:
+    """Skip each locked PENDING review whose entry has no live record left
+    without its prescription (MISSING)."""
+    closed: list[int] = []
+    for review in reviews:
+        if review.status != TaskStatus.PENDING.value:
+            continue
+        entry_id = review.title_args.get("entry_id")
+        still_missing = (
+            await db.execute(
+                select(func.count())
+                .select_from(HealthEvent)
+                .where(
+                    HealthEvent.farm_id == farm.id,
+                    HealthEvent.entry_id == entry_id,
+                    HealthEvent.prescription_state == "MISSING",
+                    live_health_event(),
+                )
+            )
+        ).scalar_one()
+        if still_missing:
+            continue
+        await skip_task(
+            db, review, user, PRESCRIPTION_REVIEW_VOIDED_REASON, reference_date=business_day
+        )
+        closed.append(review.id)
+    return closed
 
 
 def _gives_et(event: HealthEvent, templates: Sequence[VaccineTemplate]) -> bool:
@@ -603,17 +775,22 @@ async def _primed_credits(
     """The PENDING rounds' credits of a live dose that one of ``events`` (about
     to be voided) may have primed.
 
-    Only a booster programme's credit can lean on another dose: the herd rule
+    A booster programme's credit can lean on any earlier dose: the herd rule
     (precredit_recent_coverage), the course's booster rule
     (precredit_course_coverage) and a void catch-up's schedule standing admit
     a dose that follows an earlier dose of the programme as a completed
-    primary course, whatever its booster date. So: coverage of the records'
-    animals, for a booster programme a voided record evidences
-    (record_programme_names, any linkage), citing a live record dated on or
-    after that voided record and before the day the animal joined the round
-    (a dose given after that is the round's own dose, never re-checked). It
-    is re-checked as of the day the animal joined and as of the later of the
-    dose's date and the round's due date, the days the round credits by.
+    primary course, whatever its booster date. Since hfu-08 the herd rule
+    also reads the latest dose with the doses less than
+    ``BOOSTER_COUNT_MIN_DAYS`` before it as one dose (its first date and any
+    vet-set date on it), so any programme's credit can lean on such a
+    near-duplicate. So: coverage of the records' animals, for a programme a
+    voided record evidences (record_programme_names, any linkage), citing a
+    live record dated on or after that voided record (for a programme with
+    no booster, less than 14 days after it) and before the day the animal
+    joined the round (a dose given after that is the round's own dose, never
+    re-checked). It is re-checked as of the day the animal joined and as of
+    the later of the dose's date and the round's due date, the days the
+    round credits by.
     """
     boosters = {template.name for template in templates if template.booster_weeks}
     evidenced: dict[tuple[int, str], date] = {}
@@ -621,9 +798,8 @@ async def _primed_credits(
         if event.animal_id is None or event.type not in _DOSE_TYPES:
             continue
         for name in record_programmes(event, templates):
-            if name in boosters:
-                key = (event.animal_id, name)
-                evidenced[key] = min(evidenced.get(key, event.date), event.date)
+            key = (event.animal_id, name)
+            evidenced[key] = min(evidenced.get(key, event.date), event.date)
     if not evidenced:
         return []
     cited = aliased(HealthEvent, name="cited")
@@ -672,6 +848,8 @@ async def _primed_credits(
         voided_on = evidenced.get((int(animal_id), str(component)))
         if voided_on is None or voided_on > dose_day:
             continue  # no voided record of it dated on or before the credit
+        if str(component) not in boosters and (dose_day - voided_on).days >= BOOSTER_COUNT_MIN_DAYS:
+            continue  # not the cited dose's near-duplicate: it never primed it
         joined = business_date(added_at, farm.timezone)
         if dose_day >= joined:
             continue  # the round's own dose
@@ -745,11 +923,13 @@ async def _recredit_open_rounds(
     """A PENDING round re-credits the animals that lost coverage, by its own rule.
 
     First credit_open_rounds' rule for the animals' live doses since the
-    snapshot (each as of the later of its date and the round's due date),
-    then the snapshot's pre-credit as of the day each animal was declared (a
-    snapshot member's snapshot day, an addition's day). The rule reads the
-    doses it always reads (linked doses for a whole-herd or course round,
-    every linkage for a void catch-up).
+    snapshot (each as of the later of its date and the round's due date, so
+    a dose given while the round was open is its own dose, whatever date the
+    vet set on it: hfu-08 verification round 2), then the snapshot's
+    pre-credit as of the day each animal was declared (a snapshot member's
+    snapshot day, an addition's day). The rule reads the doses it always
+    reads (linked doses for a whole-herd or course round, every linkage for
+    a void catch-up).
     """
     for task in rounds:
         if task.status != TaskStatus.PENDING.value or not is_herd_round(task):
@@ -1003,17 +1183,11 @@ async def _excuse_departed_animals(
         for animal_id in departed:
             if await db.get(HealthRoundExclusion, (task.id, animal_id)) is not None:
                 continue
-            recorded = set(
-                (
-                    await db.execute(
-                        select(HealthRoundCoverage.component).where(
-                            HealthRoundCoverage.task_id == task.id,
-                            HealthRoundCoverage.animal_id == animal_id,
-                        )
-                    )
-                ).scalars()
-            )
-            if recorded.issuperset(round_.required_components):
+            # Covered or deferred on every component (herd-round-deferrals-
+            # and-spacing): nothing is asked, so no exclusion.
+            if (await settled_components(db, task.id, animal_id)).issuperset(
+                round_.required_components
+            ):
                 continue
             animal = animals[animal_id]
             db.add(
@@ -1026,6 +1200,7 @@ async def _excuse_departed_animals(
                         date=(animal.status_date or business_day).isoformat(),
                     ),
                     recorded_by_id=user.id,
+                    exclusion_kind=ExclusionKind.LEFT_THE_HERD.value,
                 )
             )
     await db.flush()
@@ -1043,8 +1218,9 @@ class _Pair:
 def _herd_window_round(task: Task, component: str) -> bool:
     """A round whose rule is the herd window for ``component``: a whole-herd
     round, a quarantine catch-up, or a void catch-up asking it by the herd
-    rule."""
-    if not is_herd_round(task) or is_young_stock_round(task):
+    rule. Never an owed-dose round (herd-round-deferrals-and-spacing): its
+    own rule is the owed dose's."""
+    if not is_herd_round(task) or is_young_stock_round(task) or is_owed_session_round(task):
         return False
     if is_void_catch_up_round(task):
         listed = void_catch_up_of(task.title_args)
@@ -1073,8 +1249,10 @@ async def decide_void_doses(
     ACTIVE animal, exactly one outcome, in this order:
 
     0. a label or a programme that never repeats (the pre-kidding course, the
-       anti-coccidial drench): a live same-day twin covers it; otherwise
-       NOT_ASKED_AGAIN;
+       anti-coccidial drench, deworming since health-07): a live same-day twin
+       covers it, or (a programme) an open round or a pending protocol duty of
+       her batch asks it, as step 2 reads them (a deworming round the voided
+       dose answered asks her again): nothing; otherwise NOT_ASKED_AGAIN;
     1. the rule: the herd rule anchored on the day the latest closed herd
        round that lost it took her in, when a closed herd round lost it and
        no open round did; otherwise her schedule;
@@ -1088,6 +1266,14 @@ async def decide_void_doses(
     8. ask_again unticked: ASK_AGAIN_OFF;
     9. a catch-up round, one per distinct set of (programme, rule, anchor),
        at most MAX_BATCH_COUNT animals each (OVER_LIMIT past it).
+
+    kidding-litter-and-colostrum (register Q6): for ET, after step 2, an
+    ACTIVE kid whose kidding stored no colostral ET protection and whose ET
+    valid window opens after the business day (early_et_void_standing) is
+    asked by its PENDING 7-day ET duty (nothing), or, with no live ET dose,
+    owed its early ET now, never AGE: with ``ask_again`` its kid_early_et
+    duty is issued again (reissue_kid_early_et_duty), unticked it is
+    ASK_AGAIN_OFF. Every other pair keeps the ladder above.
     """
     by_name = {template.name: template for template in templates}
     pairs: dict[tuple[int, str], _Pair] = {}
@@ -1156,11 +1342,15 @@ async def decide_void_doses(
 
     # Step 0 and the rule, per pair.
     to_rule: dict[tuple[int, str], tuple[CatchUpRule, date | None]] = {}
+    never_repeats: dict[str, list[int]] = defaultdict(list)
     for (animal_id, name), pair in sorted(pairs.items()):
         template = by_name.get(name)
         if pair.is_label or template is None or not template.repeat_months:
             if not await _has_same_day_twin(db, farm.id, pair.voided):
-                report(animal_id, name, "NOT_ASKED_AGAIN")
+                if pair.is_label or template is None:
+                    report(animal_id, name, "NOT_ASKED_AGAIN")
+                else:
+                    never_repeats[name].append(animal_id)
             continue
         rows = [row for row in lost if row.animal_id == animal_id and row.component == name]
         pending = any(
@@ -1186,34 +1376,39 @@ async def decide_void_doses(
         else:
             to_rule[(animal_id, name)] = ("schedule", None)
 
+    # Step 0's programmes that never repeat: nothing asks them again unless
+    # an open round or a pending protocol duty still does.
+    for name, ids in sorted(never_repeats.items()):
+        asked = await _asked_elsewhere(db, farm.id, name, ids, business_day)
+        for animal_id in sorted(ids):
+            if animal_id not in asked:
+                report(animal_id, name, "NOT_ASKED_AGAIN")
+
     by_component: dict[str, list[int]] = defaultdict(list)
     for animal_id, name in to_rule:
         by_component[name].append(animal_id)
     decided: dict[tuple[int, str], bool] = {}
+    # Colostrally unprotected kids below ET's valid window with no live ET
+    # dose and no 7-day ET duty: owed their early ET now (register Q6).
+    early_owed: list[int] = []
     for name, ids in sorted(by_component.items()):
         template = by_name[name]
         # 2. Who already asks.
-        asked = set(
-            (
-                await db.execute(
-                    select(Animal.id).where(
-                        Animal.farm_id == farm.id,
-                        Animal.id.in_(sorted(ids)),
-                        owed_by_another_round_clause(
-                            name, exclude_task_id=None, young_stock_only=False, since=None
-                        ),
-                    )
-                )
-            ).scalars()
-        )
-        asked |= await owed_by_batch_protocol_ids(
-            db,
-            farm.id,
-            name,
-            [animal_id for animal_id in ids if animal_id not in asked],
-            business_day,
-        )
-        remaining = [animal_id for animal_id in sorted(ids) if animal_id not in asked]
+        asked = await _asked_elsewhere(db, farm.id, name, ids, business_day)
+        if name == ET_TEMPLATE:
+            standing_early = await early_et_void_standing(
+                db,
+                farm.id,
+                [animals[animal_id] for animal_id in sorted(ids) if animal_id not in asked],
+                on=business_day,
+            )
+            asked |= standing_early.pending
+            early_owed.extend(sorted(standing_early.owed))
+        remaining = [
+            animal_id
+            for animal_id in sorted(ids)
+            if animal_id not in asked and not (name == ET_TEMPLATE and animal_id in early_owed)
+        ]
         if not remaining:
             continue
         # 3. Not due yet for her age, and no dose.
@@ -1254,6 +1449,10 @@ async def decide_void_doses(
                             HealthRoundExclusion.farm_id == farm.id,
                             HealthRoundExclusion.task_id.in_(sorted({row.task_id for row in lost})),
                             HealthRoundExclusion.animal_id.in_(sorted({key[0] for key in owing})),
+                            # herd-round-deferrals-and-spacing: only an
+                            # exclusion that ends the dose; an OTHER one is
+                            # owed at the next session (owed_doses asks it).
+                            HealthRoundExclusion.exclusion_kind.in_(sorted(ENDING_EXCLUSION_KINDS)),
                         )
                     )
                 ).all()
@@ -1302,12 +1501,19 @@ async def decide_void_doses(
                 UnaskedDose(animal_id, animals[animal_id].tag_number, name, "ASK_AGAIN_OFF")
                 for animal_id, name, _rule, _anchor in candidates
             ),
+            *(
+                UnaskedDose(animal_id, animals[animal_id].tag_number, ET_TEMPLATE, "ASK_AGAIN_OFF")
+                for animal_id in early_owed
+            ),
         ],
         key=_unasked_order,
     )
     if not ask_again:
         outcome.unasked = list(outcome.unasked_without_ask_again)
         return
+    # Asked again: the kid's 7-day ET duty, before any catch-up round.
+    for animal_id in early_owed:
+        await reissue_kid_early_et_duty(db, farm.id, animals[animal_id], on=business_day)
     # One catch-up per distinct owed set of (programme, rule, anchor).
     owed_sets: dict[int, set[tuple[str, CatchUpRule, date | None]]] = defaultdict(set)
     for animal_id, name, rule, anchor in candidates:
@@ -1349,6 +1555,47 @@ async def decide_void_doses(
         catch_up.animal_ids = [animal_id for animal_id in listed if animal_id in targets]
         outcome.catch_ups.append(catch_up)
     outcome.unasked = sorted(unasked, key=_unasked_order)
+
+
+async def _asked_elsewhere(
+    db: AsyncSession, farm_id: int, name: str, ids: Sequence[int], business_day: date
+) -> set[int]:
+    """Which of ``ids`` an open round (owed_by_another_round_clause) or a
+    pending quarantine-protocol duty of their batch (owed_by_batch_protocol_ids)
+    still asks for programme ``name``: the void's step 2, and step 0's for a
+    programme that never repeats."""
+    asked = set(
+        (
+            await db.execute(
+                select(Animal.id).where(
+                    Animal.farm_id == farm_id,
+                    Animal.id.in_(sorted(ids)),
+                    owed_by_another_round_clause(
+                        name, exclude_task_id=None, young_stock_only=False, since=None
+                    ),
+                )
+            )
+        ).scalars()
+    )
+    asked |= await owed_by_batch_protocol_ids(
+        db,
+        farm_id,
+        name,
+        [animal_id for animal_id in sorted(ids) if animal_id not in asked],
+        business_day,
+    )
+    # herd-round-deferrals-and-spacing: a dose the one deferral rule held
+    # back, or a hand exclusion of kind OTHER left, is asked by the farm's
+    # next owed-dose round (owed_doses), never by a void catch-up.
+    remaining = [animal_id for animal_id in sorted(ids) if animal_id not in asked]
+    if remaining:
+        asked |= {
+            animal_id
+            for animal_id, programme in await owed_doses(
+                db, farm_id, animal_ids=remaining, programmes=[name]
+            )
+        }
+    return asked
 
 
 def _set_key(owed: frozenset[tuple[str, CatchUpRule, date | None]]) -> list[tuple[str, str, str]]:

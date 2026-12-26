@@ -11,14 +11,13 @@ import type { HealthRepeatCheckInType } from './healthRepeatCheckInType';
  * with this product on this date (same type) drop out of the review.
  *
  * The product is how the sets of an unlinked pen treatment are tracked; it
- * is matched without case or surrounding spaces.
+ * is matched without case or surrounding spaces. medicine-register: the
+ * registered products picked (product_ids) stand for their canonical name,
+ * whatever order they were picked in; exactly one of the two is sent.
  */
 export interface HealthRepeatCheckIn {
   type: HealthRepeatCheckInType;
   date: string;
-  /**
-     * @minLength 1
-     * @maxLength 120
-     */
-  product_name: string;
+  product_name?: string | null;
+  product_ids?: number[] | null;
 }

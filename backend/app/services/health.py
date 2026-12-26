@@ -1,21 +1,25 @@
 """Health / vaccination schedule."""
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
-from sqlalchemy import Integer, column, literal, select, true, union_all, values
+from sqlalchemy import Integer, and_, column, literal, or_, select, true, union_all, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
+    SCHEDULE_EVENT_TYPES,
     Animal,
     Farm,
     HealthEvent,
+    HealthEventProduct,
     HealthEventType,
+    KidEntry,
     MovementRestrictionAction,
+    ProgrammeTier,
     Task,
     TaskCategory,
     Transaction,
@@ -24,8 +28,16 @@ from ..models import (
     VaccineTemplate,
     live_health_event,
 )
-from ..seed import VACCINE_TEMPLATES
+from ..models.medicine_reference import RESERVE_CODES
+from ..seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from ..utils import add_months, allocate_money, money, today, utcnow
+from .vaccine_course import (
+    counted_course_doses,
+    dam_et_protected,
+    early_course_dose_counts,
+    merge_near_duplicates,
+    valid_dose_from,
+)
 
 # HealthEvent.type → TransactionCategory: what P&L bucket the spend belongs in.
 # TREATMENT/FOOTBATH/VITAMIN/EXAM/FECAL_EXAM → VET (consultation, clinical and
@@ -48,6 +60,46 @@ _HEALTH_TYPE_TO_TX_CATEGORY: dict[str, str] = {
 # appended as ": {tag_number}" display text and carries no programme meaning.
 PRE_KIDDING_VACCINE_TITLE = "Pre-kidding ET+TT vaccine"
 
+# kidding-litter-and-colostrum: the fixed phrases of the vaccine duties a
+# kidding puts on the board (services/kidding). Like the pre-kidding title,
+# each is followed by ": " and display text (tags, dates), which
+# protocol_phrase_of drops, so a tag naming a disease ("PPR-01") never
+# decides the duty's programme.
+#
+# A kid without colostral ET protection gets ET at 7 days old (register Q6),
+# with its booster dated 4 weeks later; the booster is its own duty only
+# while the kid is still in its dam's purchase quarantine. Both phrases name
+# ET alone: the dose is an ET dose, recorded against Enterotoxaemia (ET), and
+# an ET-only vial closes the duty (ET never waits for tetanus, register
+# H06-PARTIAL); a dose of the farm's ET + TT vial is recorded with a disease
+# target naming both, so the kid's tetanus row moves too. A dam whose answer
+# to her ET + TT after kidding gave ET only owes the tetanus after kidding
+# (services/kidding.close_answered_kidding_doses).
+KID_EARLY_ET_TITLE = "Early ET for a kid without colostral protection"
+KID_EARLY_ET_BOOSTER_TITLE = "Early ET booster for a kid in quarantine"
+# A dam whose ET course is not complete at kidding owes one ET + TT dose at
+# the first vaccination session from kidding + 14 (register Q4, the pregnancy
+# programme's "Kidding + 14"); one whose pre-kidding dose gave ET but no
+# tetanus owes the tetanus (H06-PARTIAL).
+POST_KIDDING_ET_TT_TITLE = "ET + TT after kidding"
+POST_KIDDING_TT_TITLE = "Tetanus (TT) after kidding"
+KID_EARLY_ET_KEY = "kid_early_et"
+KID_EARLY_ET_BOOSTER_KEY = "kid_early_et_booster"
+POST_KIDDING_ET_TT_KEY = "post_kidding_et_tt"
+POST_KIDDING_TT_KEY = "post_kidding_tt"
+# The next-due authority a colostrally unprotected kid's first ET dose below
+# the valid window is stored with, however it is recorded, unless the record
+# gives its own date (services/kidding.kid_early_et_first_doses): the booster
+# 4 weeks later is the farm's protocol for a kid without colostral protection.
+KID_EARLY_ET_NEXT_DUE_AUTHORITY = "Farm protocol: dam not protected"
+_FIXED_PHRASE_TITLES = (
+    PRE_KIDDING_VACCINE_TITLE,
+    KID_EARLY_ET_BOOSTER_TITLE,
+    KID_EARLY_ET_TITLE,
+    POST_KIDDING_ET_TT_TITLE,
+    POST_KIDDING_TT_TITLE,
+)
+
 # Herd-level VACCINE rounds whose programme items are server-owned data, not
 # title text (health-03). A young-stock cohort round names its components in
 # ``title_args["components"]`` (exact VaccineTemplate names, in course order);
@@ -68,10 +120,37 @@ QUARANTINE_CATCH_UP_ROUND_KEY = "quarantine_release_catch_up_round"
 # per-component rule are server-owned args (services/health_rounds
 # void_catch_up_of).
 VOID_CATCH_UP_ROUND_KEY = "health_record_void_catch_up_round"
+# herd-round-deferrals-and-spacing: the herd-level round the cadence issues on
+# a vaccination session day (the 1st or the 15th) or a Bakrid catch-up day for
+# the doses the one deferral rule held back and that are now owed
+# (services/health_rounds.owed_doses). Its components, the session and the
+# animals it lists are server-owned args (owed_session_of).
+OWED_DOSE_SESSION_ROUND_KEY = "owed_vaccine_dose_session"
+# The vet's look at a goat that failed the vaccination fitness check twice
+# (a HEALTH_CHECK duty routed to the VET role; services/health_rounds).
+VACCINE_FITNESS_VET_REVIEW_KEY = "vaccine_fitness_vet_review"
 
 
 def _words(text: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def target_is_blank(target: str | None) -> bool:
+    """health-06: the one definition of a blank disease target.
+
+    A target is blank when it has no recognised token, a word of ASCII
+    letters or digits (_words): empty, a dash, or a disease name written in
+    Telugu. A blank target names no programme, so it never matches or covers
+    one by its text: the linked duty, the chosen schedule template or the
+    confirmed ``schedule_components`` decide what the record names (what it
+    then counts for is record_programme_names: a pre-kidding dose counts for
+    its course, ET and Tetanus, whatever its ticks). Every
+    reader of a target's text goes through this rule
+    (target_matches_template, target_matches_task, target_matches_programme,
+    preferred_template_for_target, record_programme_names,
+    health_rounds.recorded_components and the record route).
+    """
+    return not _words(target or "")
 
 
 def _normalize(text: str) -> str:
@@ -97,7 +176,9 @@ def protocol_phrase_of(title: str) -> str:
     Generated titles wrap user text around a fixed protocol phrase: the
     quarantine schedule prefixes ``[Batch #{batch id}] `` (legacy rows may
     still carry a supplier-bearing ``[{supplier} #{batch id}] `` prefix) and
-    the pre-kidding duty appends ``: {tag number}``. A supplier or tag naming
+    the pre-kidding duty, and since kidding-litter-and-colostrum the
+    kidding's vaccine duties (_FIXED_PHRASE_TITLES), append ``: {tag}`` and
+    more display text. A supplier or tag naming
     another disease ("PPR Traders", a doe tagged "PPR-01") must never decide
     which programme item the duty belongs to, so both wrappers are removed
     before any alias scan.
@@ -110,8 +191,9 @@ def protocol_phrase_of(title: str) -> str:
         if closing != -1:
             phrase = phrase[closing + 1 :]
     phrase = phrase.strip()
-    if phrase.startswith(PRE_KIDDING_VACCINE_TITLE):
-        return PRE_KIDDING_VACCINE_TITLE
+    for fixed in _FIXED_PHRASE_TITLES:
+        if phrase.startswith(fixed):
+            return fixed
     return phrase
 
 
@@ -147,7 +229,52 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     if _has_alias(words, "ccpp", "contagious caprine pleuropneumonia"):
         return ("CCPP",)
     if et_matches and tt_matches:
+        # The combined ET + Tetanus vial is recorded against ET (the day-20
+        # duty; kidding-litter-and-colostrum: the ET + TT a dam owes after
+        # kidding).
         return ("Enterotoxaemia (ET)",)
+    # kidding-litter-and-colostrum: the kidding's single-vaccine duties, by
+    # their fixed phrase only (any other title naming ET or tetanus alone
+    # still names no programme): a kid's early ET and its quarantine booster
+    # are ET doses, and the tetanus a dam owes after kidding when her
+    # pre-kidding dose gave ET only (register H06-PARTIAL) a tetanus dose.
+    phrase = protocol_phrase_of(title)
+    if phrase in (KID_EARLY_ET_TITLE, KID_EARLY_ET_BOOSTER_TITLE):
+        return (ET_TEMPLATE,)
+    if phrase == POST_KIDDING_TT_TITLE:
+        return (TETANUS_TEMPLATE,)
+    return ()
+
+
+def combined_product_components(title: str, category: str) -> tuple[str, ...]:
+    """The vaccines one dose of a combined-product duty administers
+    (health-06): what its record must name or confirm to close the duty.
+
+    A VACCINE duty whose protocol phrase names both ET and tetanus is one
+    combined vial: the quarantine's day-20 "ET + Tetanus" duty and the
+    pre-kidding "ET+TT" duty and its booster administer (Enterotoxaemia
+    (ET), Tetanus (TT)). Its record must name both (target_matches_task) or
+    confirm both (``schedule_components``): ET alone, or a target the server
+    cannot read, never closes it, and there is no partial close (one vaccine
+    is recorded without the duty). Every other duty: (). Only the protocol
+    phrase is scanned, as by every alias rule; a herd round is never read
+    this way (its components are its round's).
+
+    This is not what the record counts for. That is programmes_given_by_task
+    (record_programme_names), which follows the record's link: the day-20
+    dose, linked to ET, counts for ET and TT; a pre-kidding dose counts for
+    its course and, since hfu-08 (register Q4), for ET and TT as well, so the
+    doe's ET and Tetanus schedule rows show it, and dose_gives_et reads it as
+    an ET dose. docs/field-workflows.md and docs/domain.md say so per duty,
+    held to this by tests/test_health_06_component_evidence.py.
+    """
+    if category != HealthEventType.VACCINE.value:
+        return ()
+    words = _words(protocol_phrase_of(title))
+    if _has_alias(words, "et", "enterotoxaemia", "enterotoxemia") and _has_alias(
+        words, "tt", "tetanus", "tetanus toxoid"
+    ):
+        return (ET_TEMPLATE, TETANUS_TEMPLATE)
     return ()
 
 
@@ -170,6 +297,25 @@ ET_TEMPLATE = "Enterotoxaemia (ET)"
 TETANUS_TEMPLATE = "Tetanus (TT)"
 PRE_KIDDING_ET_TEMPLATE = "ET + TT pre-kidding"
 ET_TEMPLATES: frozenset[str] = frozenset({ET_TEMPLATE, PRE_KIDDING_ET_TEMPLATE})
+# hfu-08 (register Q4: "the pre-kidding dose counts as ET and TT
+# everywhere"): a pre-kidding ET + TT dose is one vial of both vaccines, and
+# it is the doe's yearly ET and TT dose. Every dose reader counts it for these
+# programmes as well as for the pre-kidding course: record_programme_names
+# (the schedule page, a void, a catch-up), the herd rounds' credit
+# (services/health_rounds) and the kids' course (services/young_stock).
+PRE_KIDDING_COUNTS_AS: frozenset[str] = frozenset({ET_TEMPLATE, TETANUS_TEMPLATE})
+
+
+def dose_template_names(name: str) -> frozenset[str]:
+    """The programmes whose linked records are doses of ``name`` (hfu-08):
+    ``name`` itself, and for ET and Tetanus also the pre-kidding ET + TT
+    (PRE_KIDDING_COUNTS_AS). The set-based dose rules (a herd round's credit,
+    the kids' course) read the records linked to these templates."""
+    if name in PRE_KIDDING_COUNTS_AS:
+        return frozenset({name, PRE_KIDDING_ET_TEMPLATE})
+    return frozenset({name})
+
+
 # Two ET doses this close together are a double dose, not a course: the kids'
 # ET booster comes 18 or more days after the first dose (young_stock) and the
 # pre-kidding booster is scheduled 15 days after the first (services/breeding
@@ -317,12 +463,23 @@ def is_void_catch_up_round(task: Task) -> bool:
     )
 
 
+def is_owed_session_round(task: Task) -> bool:
+    """A herd-level round of owed doses (herd-round-deferrals-and-spacing)."""
+    return (
+        task.title_key == OWED_DOSE_SESSION_ROUND_KEY
+        and task.category == HealthEventType.VACCINE.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
 def has_server_owned_components(task: Task) -> bool:
     """A herd round whose programmes are its ``title_args["components"]``."""
     return (
         is_young_stock_round(task)
         or is_quarantine_catch_up_round(task)
         or is_void_catch_up_round(task)
+        or is_owed_session_round(task)
     )
 
 
@@ -366,7 +523,7 @@ def target_matches_programme(target: str, task: Task) -> bool:
     """
     if not has_server_owned_components(task):
         return target_matches_task(target, task.title, task.category)
-    if not _words(target):
+    if target_is_blank(target):
         return True
     return any(
         target_matches_template(target, component)
@@ -380,11 +537,11 @@ def preferred_template_for_target(target: str, template_names: tuple[str, ...]) 
     For a combined round (ET + HS) the closing event usually records a single
     component: bind the template whose programme the target actually names
     instead of defaulting to the pair's first element. A blank or unmatched
-    target falls back to the primary.
+    target falls back to the primary (health-06: blank by target_is_blank,
+    so a target the server cannot read names nothing).
     """
     if template_names:
-        target_words = _words(target)
-        if target_words:
+        if not target_is_blank(target):
             for name in template_names:
                 if target_matches_template(target, name):
                     return name
@@ -394,10 +551,12 @@ def preferred_template_for_target(target: str, template_names: tuple[str, ...]) 
 
 def target_matches_template(target: str, template_name: str) -> bool:
     """Validate only an explicitly supplied target; a blank target is filled
-    by the linked task's canonical template rather than guessed from a brand."""
-    target_words = _words(target)
-    if not target_words:
+    by the linked task's canonical template rather than guessed from a brand.
+    Blank is target_is_blank (health-06): a target with no recognised token
+    names nothing, so it matches whatever the record is linked to."""
+    if target_is_blank(target):
         return True
+    target_words = _words(target)
 
     et_matches = _has_alias(target_words, "et", "enterotoxaemia", "enterotoxemia")
     tt_matches = _has_alias(target_words, "tt", "tetanus", "tetanus toxoid")
@@ -452,11 +611,19 @@ def target_matches_task(target: str, title: str, category: str) -> bool:
 
     The schedule template alone is insufficient for quarantine's combined
     ET + Tetanus item because that duty deliberately reuses the seeded ET
-    template. A blank remains valid and is canonicalised by the API.
+    template. An empty target remains valid and is canonicalised by the API.
+
+    health-06: a non-empty target with no recognised token (target_is_blank:
+    a dash, or the name written in Telugu) names nothing this server can
+    read. On a combined-product duty (combined_product_components) it cannot
+    say the dose gave both vaccines, so it fails closed; the record route
+    then takes it only with both vaccines confirmed in
+    ``schedule_components``. On any other duty it names no other programme,
+    and the duty's own decides.
     """
+    if target_is_blank(target):
+        return not target.strip() or not combined_product_components(title, category)
     target_words = _words(target)
-    if not target_words:
-        return True
     task_words = _words(protocol_phrase_of(title))
     task_has_et = _has_alias(task_words, "et", "enterotoxaemia", "enterotoxemia")
     task_has_tt = _has_alias(task_words, "tt", "tetanus", "tetanus toxoid")
@@ -530,21 +697,92 @@ async def validated_template(
     template_name: str | None,
     event_type: str,
 ) -> VaccineTemplate | None:
-    """Return an exact seeded template or reject a free-form override."""
+    """Return an exact seeded template or reject a free-form override.
+
+    health-07: a template is recorded as its own ``event_type`` (DEWORMING
+    for deworming, TREATMENT for the anti-coccidial drench, VACCINE for every
+    vaccine), so a drench is no longer filed as a vaccine.
+    """
     if not template_name:
         return None
-    if event_type not in {HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value}:
-        raise ValueError("A schedule template is valid only for vaccine or deworming events")
+    if event_type not in SCHEDULE_EVENT_TYPES:
+        raise ValueError(
+            "A schedule template is valid only for vaccine, deworming or treatment events"
+        )
     template = (
         await db.execute(select(VaccineTemplate).where(VaccineTemplate.name == template_name))
     ).scalar_one_or_none()
     if template is None:
         raise ValueError("Unknown schedule template")
-    if template.name == "Deworming" and event_type != HealthEventType.DEWORMING.value:
-        raise ValueError("Deworming template requires a DEWORMING event")
-    if template.name != "Deworming" and event_type != HealthEventType.VACCINE.value:
+    if template.event_type != event_type:
+        if template.event_type == HealthEventType.DEWORMING.value:
+            raise ValueError("Deworming template requires a DEWORMING event")
+        if template.event_type == HealthEventType.TREATMENT.value:
+            raise ValueError("Treatment template requires a TREATMENT event")
         raise ValueError("Vaccine template requires a VACCINE event")
     return template
+
+
+async def canonical_treatment_programme(db: AsyncSession, name: str | None) -> str | None:
+    """The TREATMENT programme (health-07: the anti-coccidial drench) a
+    treatment's schedule name names, as record_programme_names reads it
+    (``_normalize``: case and spacing), or None (one statement).
+
+    medicine-register (I28): the record route and the medicine check store
+    and link that programme's exact name in its place, so the medicine rules,
+    the link and every dose reader name the same programme ("anti-coccidial
+    drench" is the drench, its 116-day floor and its heap included); any
+    other schedule name on a treatment stays free text."""
+    wanted = _normalize(name or "")
+    if not wanted:
+        return None
+    names = (
+        await db.execute(
+            select(VaccineTemplate.name)
+            .where(VaccineTemplate.event_type == HealthEventType.TREATMENT.value)
+            .order_by(VaccineTemplate.id)
+        )
+    ).scalars()
+    return next((str(found) for found in names if _normalize(str(found)) == wanted), None)
+
+
+@dataclass(frozen=True)
+class RowMedicine:
+    """One goat's medicine facts in a submission (medicine-register): what
+    she was given and her hold, computed by services/medicines from her own
+    given products, stored on her row in the same INSERT. ``product_links``
+    are (product_id, position, given) in canonical position order."""
+
+    substances: tuple[str, ...]
+    withdrawal_until: date | None
+    withdrawal_rule_until: date | None
+    withdrawal_rule: str | None
+    course_days: int | None
+    manure_heap_until: date | None
+    medicine_cautions: tuple[str, ...]
+    product_links: tuple[tuple[int, int, bool], ...] = ()
+    # medicine-fu-01: how the row's prescription stands (PRESCRIBED, MISSING,
+    # SELLER; None: no antibiotic, NSAID, tick fever medicine or refused
+    # drug), and each given product's dose basis (product_id -> the dose the
+    # medicine check showed, services/medicines.ProductDose).
+    prescription_state: str | None = None
+    product_doses: Mapping[int, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class NextDueOverride:
+    """One animal's own next-due provenance in a submission
+    (kidding-litter-and-colostrum, register Q6): a colostrally unprotected
+    kid's first ET dose below the valid window is stored with its booster
+    dated 28 days later on the farm protocol, while the submission's other
+    animals keep the date the form gave. The four values satisfy
+    ck_health_events_next_due_provenance together: a dated next-due always
+    carries its schedule's name and an authority, and the name its id."""
+
+    next_due_date: date
+    next_due_authority: str
+    schedule_template_id: int
+    schedule_template_name: str
 
 
 async def record_health_event(
@@ -577,14 +815,53 @@ async def record_health_event(
     notes: str,
     purchase_batch_id: int | None = None,
     created_by_id: int | None = None,
+    restriction_target: str | None = None,
+    next_due_overrides: Mapping[int, NextDueOverride] | None = None,
+    medicines: Mapping[int, RowMedicine] | None = None,
+    withdrawal_authority: str | None = None,
+    dosed_on: date | None = None,
+    no_medicine_given: bool = False,
+    prescription_ref: str | None = None,
+    reserve_justification_kind: str | None = None,
+    reserve_justification: str | None = None,
+    deferral_reasons: Mapping[int, Sequence[str]] | None = None,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
     Shares are exact and non-negative even when the total is smaller than the
     animal count; an explicit ₹0 cost is stored as 0.00, not NULL.
+
+    ``restriction_target`` (health-06): the suspicion's words for a movement
+    restriction this record places, when the record itself stores its
+    linked duty's canonical target in place of a target the server cannot
+    read (the entered text, often Telugu); ``disease_target`` otherwise.
+
+    ``next_due_overrides`` (kidding-litter-and-colostrum): an animal in the
+    map is stored with its own next-due date, authority and schedule
+    (NextDueOverride), in the same INSERT; every other animal keeps the
+    shared values. The cost split, the entry, the ledger row and any
+    restriction are the submission's as before.
+
+    ``medicines`` (medicine-register): an animal in the map is stored with
+    its own substances, withdrawal (the rule's date, its basis and the
+    effective date), course, manure-heap date and acknowledged cautions, and
+    its product links are inserted after the first flush. An animal not in
+    the map keeps the shared ``withdrawal_until`` and the substances the
+    column's default recognises. ``withdrawal_authority``, ``dosed_on`` and
+    ``no_medicine_given`` are the submission's.
+
+    medicine-fu-01: a row in ``medicines`` stores its prescription state and,
+    only when it has one, the submission's ``prescription_ref`` (the vet is
+    ``vet_name``); a reserve antibiotic's justification only on a row giving
+    a reserve (AMEG category B) drug; each given product link its dose basis.
+
+    ``deferral_reasons`` (herd-round-deferrals-and-spacing): an animal in the
+    map is a vaccine dose given while the one deferral rule left her out
+    ('Vaccinated anyway'), stored with the reasons it overrode.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
-    if suspected_scheduled_disease and not disease_target.strip():
+    suspicion = restriction_target if restriction_target is not None else disease_target
+    if suspected_scheduled_disease and not suspicion.strip():
         raise ValueError("A suspected scheduled disease requires a disease target")
     costs: list[Decimal | None] = []
     if exact_total_cost is not None and animals:
@@ -593,7 +870,11 @@ async def record_health_event(
         costs.extend([None] * len(animals))
     events = []
     placed_restrictions: list[tuple[Animal, HealthEvent]] = []
+    overrides = next_due_overrides or {}
+    row_medicines = medicines or {}
     for animal, per_animal_cost in zip(animals, costs, strict=True):
+        own = overrides.get(animal.id)
+        medicine = row_medicines.get(animal.id)
         event = HealthEvent(
             farm_id=farm.id,
             animal_id=animal.id,
@@ -606,10 +887,16 @@ async def record_health_event(
             route=route or None,
             vet_name=vet_name or None,
             cost=per_animal_cost,
-            next_due_date=next_due_date,
-            schedule_template_name=schedule_template_name or None,
-            schedule_template_id=schedule_template_id,
-            next_due_authority=next_due_authority or None,
+            next_due_date=own.next_due_date if own is not None else next_due_date,
+            schedule_template_name=(
+                own.schedule_template_name if own is not None else schedule_template_name or None
+            ),
+            schedule_template_id=(
+                own.schedule_template_id if own is not None else schedule_template_id
+            ),
+            next_due_authority=(
+                own.next_due_authority if own is not None else next_due_authority or None
+            ),
             product_lot=product_lot or None,
             product_manufactured_on=product_manufactured_on,
             product_expires_on=product_expires_on,
@@ -617,13 +904,34 @@ async def record_health_event(
             certificate_number=certificate_number or None,
             official_tag_number=official_tag_number or None,
             administered_by=administered_by or None,
-            withdrawal_until=withdrawal_until,
+            withdrawal_until=(
+                medicine.withdrawal_until if medicine is not None else withdrawal_until
+            ),
             suspected_scheduled_disease=suspected_scheduled_disease,
             authority_notified_at=authority_notified_at,
             isolation_started_at=isolation_started_at,
             notes=notes or None,
             created_by_id=created_by_id,
+            withdrawal_authority=withdrawal_authority or None,
+            dosed_on=dosed_on,
+            no_medicine_given=no_medicine_given,
         )
+        overrode = (deferral_reasons or {}).get(animal.id)
+        if overrode:
+            event.deferral_reasons = list(overrode)
+        if medicine is not None:
+            event.substances = list(medicine.substances)
+            event.withdrawal_rule_until = medicine.withdrawal_rule_until
+            event.withdrawal_rule = medicine.withdrawal_rule
+            event.course_days = medicine.course_days
+            event.manure_heap_until = medicine.manure_heap_until
+            event.medicine_cautions = list(medicine.medicine_cautions)
+            event.prescription_state = medicine.prescription_state
+            if medicine.prescription_state is not None:
+                event.prescription_ref = prescription_ref or None
+                if reserve_justification_kind and set(medicine.substances) & set(RESERVE_CODES):
+                    event.reserve_justification_kind = reserve_justification_kind
+                    event.reserve_justification = reserve_justification or None
         db.add(event)
         events.append(event)
         if suspected_scheduled_disease:
@@ -642,12 +950,32 @@ async def record_health_event(
     # (trg_health_events_void_once refuses moving a set entry).
     for event in events:
         event.entry_id = events[0].id
+    for animal, event in zip(animals, events, strict=True):
+        medicine = row_medicines.get(animal.id)
+        for product_id, position, given in medicine.product_links if medicine else ():
+            basis = medicine.product_doses.get(product_id) if medicine and given else None
+            db.add(
+                HealthEventProduct(
+                    health_event_id=event.id,
+                    product_id=product_id,
+                    farm_id=farm.id,
+                    position=position,
+                    given=given,
+                    dose_weight_kg=basis.weight_kg if basis is not None else None,
+                    dose_weight_on=basis.weight_on if basis is not None else None,
+                    dose_band_kg=basis.band_kg if basis is not None else None,
+                    dose_mg_per_kg=basis.mg_per_kg if basis is not None else None,
+                    dose_mg=basis.mg if basis is not None else None,
+                    dose_ml=basis.ml if basis is not None else None,
+                    dose_dilute=basis.dilute if basis is not None else None,
+                )
+            )
     placed_at = utcnow()
     for animal, event in placed_restrictions:
         place_movement_restriction(
             db,
             animal,
-            disease_target=disease_target,
+            disease_target=suspicion,
             restriction_reason="Scheduled-disease suspicion recorded in health log",
             action_reference=f"Health event #{event.id}",
             acted_by_id=created_by_id,
@@ -809,6 +1137,25 @@ class ProgrammeSpec(Protocol):
     @property
     def repeat_months(self) -> float | None: ...
 
+    # health-07: the programme's tier, upper age and event type.
+    @property
+    def programme_tier(self) -> str: ...
+
+    @property
+    def max_age_months(self) -> float | None: ...
+
+    @property
+    def event_type(self) -> str: ...
+
+    # hfu-08: how a whole-herd round credits an earlier dose (PrecreditRule,
+    # or None for a programme no herd round asks for) and whether a dose
+    # given young is repeated once the animal is older (register Q1).
+    @property
+    def precredit_rule(self) -> str | None: ...
+
+    @property
+    def juvenile_revaccination(self) -> bool: ...
+
 
 @dataclass(frozen=True)
 class SeededProgramme:
@@ -818,13 +1165,29 @@ class SeededProgramme:
     first_dose_age_months: float | None
     booster_weeks: float | None
     repeat_months: float | None
+    programme_tier: str = ProgrammeTier.CORE.value
+    max_age_months: float | None = None
+    event_type: str = HealthEventType.VACCINE.value
+    precredit_rule: str | None = None
+    juvenile_revaccination: bool = False
 
 
-# The seeded programmes (app.seed.VACCINE_TEMPLATES, pinned to the
-# vaccine_templates rows by tests/test_health_void_dose_rule.py): what a duty's
-# dose gives is read against these (programmes_given_by_task) without a query.
+# The seeded programmes (app.seed.VACCINE_TEMPLATES and
+# VACCINE_TEMPLATE_METADATA, pinned to the vaccine_templates rows by
+# tests/test_health_void_dose_rule.py): what a duty's dose gives is read
+# against these (programmes_given_by_task) without a query.
 SEEDED_PROGRAMMES: tuple[SeededProgramme, ...] = tuple(
-    SeededProgramme(name, first_age, booster, repeat)
+    SeededProgramme(
+        name,
+        first_age,
+        booster,
+        repeat,
+        programme_tier=VACCINE_TEMPLATE_METADATA[name].programme_tier,
+        max_age_months=VACCINE_TEMPLATE_METADATA[name].max_age_months,
+        event_type=VACCINE_TEMPLATE_METADATA[name].event_type,
+        precredit_rule=VACCINE_TEMPLATE_METADATA[name].precredit_rule,
+        juvenile_revaccination=VACCINE_TEMPLATE_METADATA[name].juvenile_revaccination,
+    )
     for name, first_age, booster, repeat, _note in VACCINE_TEMPLATES
 )
 
@@ -836,6 +1199,19 @@ def is_schedule_programme(programme: ProgrammeSpec) -> bool:
     return programme.first_dose_age_months is not None or bool(programme.repeat_months)
 
 
+def record_counts_as(programme: ProgrammeSpec, event_type: str) -> bool:
+    """A record of ``event_type`` can be a dose of ``programme``: one of its
+    own event type (health-07: vaccine_templates.event_type), or for a
+    TREATMENT programme (the anti-coccidial drench) a VACCINE record filed
+    before the drench was recorded as a treatment."""
+    if programme.event_type == event_type:
+        return True
+    return (
+        programme.event_type == HealthEventType.TREATMENT.value
+        and event_type == HealthEventType.VACCINE.value
+    )
+
+
 def record_programme_names(
     *,
     linked: str | None,
@@ -845,23 +1221,31 @@ def record_programme_names(
     disease_target: str | None,
     programmes: Sequence[ProgrammeSpec],
 ) -> tuple[str, ...]:
-    """The programmes a VACCINE or DEWORMING record is a dose of (hfu-09).
+    """The programmes a VACCINE, DEWORMING or TREATMENT record is a dose of (hfu-09).
 
     The one definition every dose reader that reads a record's text shares:
     the schedule page (load_dose_evidence), a void's evidence and its
     catch-up's credit, what a batch protocol duty gives
     (programmes_given_by_task) and the open-round same-day twin.
 
-    * Not a VACCINE or DEWORMING record: none.
-    * Deworming counts only for a DEWORMING record, every other programme
-      only for a VACCINE record.
+    * Not a VACCINE, DEWORMING or TREATMENT record: none.
+    * A record counts only for a programme of its own event type
+      (record_counts_as): Deworming only for a DEWORMING record, the
+      anti-coccidial drench for a TREATMENT record (or a VACCINE record filed
+      before health-07), every vaccine only for a VACCINE record.
+    * A TREATMENT record counts only for the TREATMENT programme it is
+      linked to or names exactly (``schedule_template_name``): a treatment's
+      product and target never stand for a dose.
     * A record linked to a schedule programme (``linked``) counts for it and
       for every schedule programme its product or target names (text_named):
       the day-20 ET-linked "Enterotoxaemia (ET) + Tetanus (TT)" dose gave
       tetanus too, and a TT-linked "ET + TT" gave ET.
-    * A record linked to a programme off the schedule (the pre-kidding
-      ET + TT course) counts for that course only (hfu-01 Q4: it is no ET
-      dose for the May round or the June booster).
+    * A record linked to a programme off the schedule counts for that
+      programme. A pre-kidding ET + TT record (linked to the course or naming
+      it) also counts for ET and Tetanus (hfu-08, register Q4: one vial of
+      both, and the doe's yearly ET and TT dose; PRE_KIDDING_COUNTS_AS).
+      Before hfu-08 it counted for its own course only, so the May round and
+      the June booster round asked her for ET again.
     * An unlinked record with a recorded programme name counts for exactly
       that name (the schedule's compatibility rule), and an unlinked record
       without one for every schedule programme its text names.
@@ -871,16 +1255,62 @@ def record_programme_names(
     a round records it (target_matches_template), so a record that covers a
     round's component always counts for it here too.
     """
-    if event_type not in (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value):
-        return ()
+    return _with_pre_kidding_parts(
+        _record_programme_names(
+            linked=linked,
+            event_type=event_type,
+            schedule_template_name=schedule_template_name,
+            product_name=product_name,
+            disease_target=disease_target,
+            programmes=programmes,
+        ),
+        programmes,
+    )
 
-    def kind_matches(name: str) -> bool:
-        return (name == "Deworming") == (event_type == HealthEventType.DEWORMING.value)
+
+def _with_pre_kidding_parts(
+    names: tuple[str, ...], programmes: Sequence[ProgrammeSpec]
+) -> tuple[str, ...]:
+    """``names``, and when they include the pre-kidding ET + TT course, also
+    the programmes it counts as (PRE_KIDDING_COUNTS_AS) among
+    ``programmes``."""
+    if PRE_KIDDING_ET_TEMPLATE not in names:
+        return names
+    known = {programme.name for programme in programmes}
+    return tuple(sorted(set(names) | (PRE_KIDDING_COUNTS_AS & known)))
+
+
+def _record_programme_names(
+    *,
+    linked: str | None,
+    event_type: str,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    disease_target: str | None,
+    programmes: Sequence[ProgrammeSpec],
+) -> tuple[str, ...]:
+    """record_programme_names before the pre-kidding course's parts are added."""
+    if event_type not in SCHEDULE_EVENT_TYPES:
+        return ()
+    if event_type == HealthEventType.TREATMENT.value:
+        if linked is not None:
+            spec = next((programme for programme in programmes if programme.name == linked), None)
+            return (linked,) if spec is not None and record_counts_as(spec, event_type) else ()
+        recorded = _normalize((schedule_template_name or "").strip())
+        if not recorded:
+            return ()
+        return tuple(
+            sorted(
+                programme.name
+                for programme in programmes
+                if programme.event_type == event_type and _normalize(programme.name) == recorded
+            )
+        )
 
     target = disease_target or ""
 
     def text_named(programme: ProgrammeSpec) -> bool:
-        if not is_schedule_programme(programme) or not kind_matches(programme.name):
+        if not is_schedule_programme(programme) or not record_counts_as(programme, event_type):
             return False
         if _legacy_event_matches(
             programme.name,
@@ -890,7 +1320,7 @@ def record_programme_names(
             disease_target=disease_target,
         ):
             return True
-        return bool(_words(target)) and target_matches_template(target, programme.name)
+        return not target_is_blank(target) and target_matches_template(target, programme.name)
 
     if linked is None:
         recorded = (schedule_template_name or "").strip()
@@ -900,7 +1330,7 @@ def record_programme_names(
                     {
                         programme.name
                         for programme in programmes
-                        if kind_matches(programme.name)
+                        if record_counts_as(programme, event_type)
                         and _legacy_event_matches(
                             programme.name,
                             event_type=event_type,
@@ -942,7 +1372,7 @@ def programmes_given_by_task(title: str, category: str) -> tuple[str, ...]:
     The duty's dose is recorded against its template (template_name_for_task)
     with its canonical target (canonical_target_for_task), so it gives what
     record_programme_names reads in that record: the day-20 ET + Tetanus
-    duty gives ET and TT, a pre-kidding duty its own course.
+    duty gives ET and TT, a pre-kidding duty its course, ET and TT (hfu-08).
     """
     linked = template_name_for_task(title, category)
     if linked is None:
@@ -984,6 +1414,106 @@ def round_component_parts(
     return None
 
 
+# health-06: the record route's refusals of a linked record whose disease
+# target names nothing it can read (target_is_blank), and of a
+# schedule_components it cannot take. Byte-pinned by
+# tests/test_health_06_component_evidence.py; the health page maps the first
+# (server-error-phrases.ts), the only one its form can meet.
+COMBINED_TARGET_UNREADABLE_DETAIL = (
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the disease target names "
+    "neither: write both (for example 'ET + TT'), leave it blank, or confirm both in "
+    "schedule_components"
+)
+ROUND_TARGET_UNREADABLE_DETAIL = (
+    "The disease target names none of this round's vaccines: say which vaccine this record "
+    "gives (schedule_template_name or schedule_components)"
+)
+SCHEDULE_COMPONENTS_UNKNOWN_DETAIL = (
+    "schedule_components may name only the vaccines this duty asks for"
+)
+SCHEDULE_COMPONENTS_COMBINED_DETAIL = (
+    "This duty's vaccine gives ET and Tetanus (TT) in one dose: schedule_components must list both"
+)
+SCHEDULE_COMPONENTS_ONE_VACCINE_DETAIL = (
+    "Record each vaccine of this round on its own: only a combined ET + Tetanus vial covers "
+    "two of its vaccines in one record"
+)
+SCHEDULE_COMPONENTS_TARGET_DETAIL = (
+    "The disease target names other vaccines than schedule_components"
+)
+SCHEDULE_COMPONENTS_TEMPLATE_DETAIL = (
+    "The schedule template must be the vaccine schedule_components names (Enterotoxaemia (ET) "
+    "for a combined ET + Tetanus vial)"
+)
+
+
+def round_components_target(components: Sequence[str]) -> str | None:
+    """The disease target a herd-round record covering ``components`` is
+    stored under (health-06): its one vaccine's name, or both halves of a
+    combined vial's target (COMBINED_ROUND_TARGETS, "Enterotoxaemia (ET) +
+    Tetanus (TT)"), which every evidence reader reads as a dose of each;
+    None for any other set."""
+    if len(components) == 1:
+        return components[0]
+    wanted = set(components)
+    return next(
+        (
+            target
+            for target, parts in COMBINED_ROUND_TARGETS.items()
+            if len(parts) == len(components) and set(parts) == wanted
+        ),
+        None,
+    )
+
+
+def round_components_link(components: Sequence[str]) -> str:
+    """The programme a herd-round record covering ``components`` is linked
+    to: its one vaccine, or a combined vial's first part (ET, as the round's
+    pen review names it, HealthRoundCombinedTargetOut.template). The caller
+    passes a set round_components_target accepts."""
+    combined = round_components_target(components)
+    if len(components) > 1 and combined is not None:
+        return COMBINED_ROUND_TARGETS[combined][0]
+    return components[0]
+
+
+def confirmed_schedule_components(
+    requested: Sequence[str],
+    components: Sequence[str],
+    *,
+    combined: bool,
+    herd_round: bool,
+) -> tuple[str, ...]:
+    """The vaccines a linked record's ``schedule_components`` confirms (health-06).
+
+    The health form's ticks say which of a duty's vaccines were given, in
+    any language: a target the server cannot read (target_is_blank) then
+    still records exactly what was given. ``components`` are what the
+    linked duty asks for: a herd round's required components, both vaccines
+    of a combined-product duty (combined_product_components), or the duty's
+    one programme. Returned in the duty's order:
+
+    * every name is one of them;
+    * a combined product (``combined``) is one dose of both: both are listed;
+    * a herd round's record gives one vaccine (ET and HS are two vaccines,
+      recorded one at a time, hfu-09), or both halves of a combined vial
+      the round asks for (round_components_target), as its pen review takes
+      it. A record is linked to one programme, and the herd rounds' credit
+      of an earlier dose reads that link, so two separate vaccines in one
+      record would leave the other unread there.
+
+    Raises ValueError with the refusal's detail.
+    """
+    wanted = set(requested)
+    if not wanted or not wanted <= set(components):
+        raise ValueError(SCHEDULE_COMPONENTS_UNKNOWN_DETAIL)
+    if combined and wanted != set(components):
+        raise ValueError(SCHEDULE_COMPONENTS_COMBINED_DETAIL)
+    if herd_round and len(wanted) > 1 and round_components_target(sorted(wanted)) is None:
+        raise ValueError(SCHEDULE_COMPONENTS_ONE_VACCINE_DETAIL)
+    return tuple(name for name in components if name in wanted)
+
+
 @dataclass(frozen=True)
 class DoseRecord:
     """One live dose record counted for a programme."""
@@ -1006,6 +1536,15 @@ class ProgrammeEvidence:
 
 _NO_EVIDENCE = ProgrammeEvidence()
 _DOSE_TYPES = (HealthEventType.VACCINE.value, HealthEventType.DEWORMING.value)
+# health-07: a TREATMENT record is a dose of a programme only when it names
+# one (the anti-coccidial drench), so the scan reads only those treatments.
+_SCHEDULED_TREATMENT = and_(
+    HealthEvent.type == HealthEventType.TREATMENT.value,
+    or_(
+        HealthEvent.schedule_template_id.is_not(None),
+        HealthEvent.schedule_template_name.is_not(None),
+    ),
+)
 
 
 def _dose_key(dose: DoseRecord) -> tuple[date, int]:
@@ -1022,7 +1561,9 @@ async def load_dose_evidence(
 ) -> dict[int, dict[int, ProgrammeEvidence]]:
     """Each animal's live dose evidence per programme, dated ``upto`` or before.
 
-    Two statements over the animals' live VACCINE and DEWORMING records:
+    Two statements over the animals' live VACCINE and DEWORMING records, and
+    the TREATMENT records that cite a programme (health-07: the
+    anti-coccidial drench is recorded as a treatment):
 
     * a bounded probe of the records LINKED to each programme: the newest two
       and the earliest per animal and programme (at most three rows each),
@@ -1064,7 +1605,7 @@ async def load_dose_evidence(
                 HealthEvent.farm_id == farm_id,
                 HealthEvent.animal_id == wanted.c.animal_id,
                 HealthEvent.schedule_template_id == wanted.c.template_id,
-                HealthEvent.type.in_(_DOSE_TYPES),
+                HealthEvent.type.in_(SCHEDULE_EVENT_TYPES),
                 HealthEvent.date <= upto,
                 live_health_event(),
             )
@@ -1113,7 +1654,7 @@ async def load_dose_evidence(
         .where(
             HealthEvent.farm_id == farm_id,
             HealthEvent.animal_id == scan_animals.c.animal_id,
-            HealthEvent.type.in_(_DOSE_TYPES),
+            or_(HealthEvent.type.in_(_DOSE_TYPES), _SCHEDULED_TREATMENT),
             HealthEvent.date <= upto,
             live_health_event(),
         )
@@ -1123,8 +1664,9 @@ async def load_dose_evidence(
     )
     by_name = {template.name: template for template in templates}
     # A record's linkage is read against every programme, not only those
-    # asked for: a record linked to the pre-kidding course counts for that
-    # course alone, never as text for ET or TT.
+    # asked for: a record linked to the pre-kidding course counts for its
+    # course, and as an ET and a Tetanus dose (hfu-08, register Q4:
+    # PRE_KIDDING_COUNTS_AS), as record_programme_names reads it.
     every_programme = list((await db.execute(select(VaccineTemplate))).scalars())
     names_by_id = {template.id: template.name for template in every_programme}
     for row in (
@@ -1170,6 +1712,12 @@ async def load_dose_evidence(
     return evidence
 
 
+# health-07: the schedule row's statuses. NOT_APPLICABLE: a programme this
+# farm does not run by age for this animal (a CONDITIONAL, TRIGGERED or
+# ADVISORY programme with no dose recorded, or a row past its upper age).
+SCHEDULE_STATUSES = ("DONE", "OVERDUE", "UPCOMING", "UNKNOWN", "NOT_APPLICABLE")
+
+
 @dataclass(frozen=True)
 class ScheduleStanding:
     """One row of the per-animal schedule (GET /api/health/schedule)."""
@@ -1179,8 +1727,61 @@ class ScheduleStanding:
     last_done: date | None
     next_due: date | None
     status: str
-    # The latest dose the row reads, cited when a round credits it.
+    # The latest counted dose the row reads, cited when a round credits it.
     latest_dose_id: int | None
+    # health-07: a dose was recorded below the programme's valid window and
+    # does not count (services/vaccine_course).
+    below_min_age_dose: bool = False
+    programme_tier: str = ProgrammeTier.CORE.value
+
+
+def _early_primary(template: ProgrammeSpec, dose: DoseRecord, dam_protected: bool | None) -> bool:
+    """``dose``, below ``template``'s valid window, is an early course's
+    primary (services/vaccine_course.early_course_dose_counts)."""
+    return early_course_dose_counts(
+        template.name,
+        booster_weeks=template.booster_weeks,
+        dose_date=dose.event_date,
+        next_due_date=dose.next_due_date,
+        next_due_authority=dose.next_due_authority,
+        et_programme=template.name == ET_TEMPLATE,
+        dam_et_protected=dam_protected,
+    )
+
+
+def counted_schedule_doses(
+    template: ProgrammeSpec,
+    evidence: ProgrammeEvidence | None,
+    dob: date | None,
+    *,
+    dam_et_protected: bool | None = None,
+) -> tuple[list[DoseRecord], list[DoseRecord]]:
+    """(every dose of ``template`` the evidence holds, the doses that count),
+    oldest first: the counting of schedule_standing (see its docstring).
+
+    The one counting rule of the schedule page and the kids' course
+    (hfu-08 verification round 1): young_stock.with_early_courses loads the
+    doses this counts for every animal with an early-course-shaped record,
+    so the kids' rounds count a dose below the valid window exactly when
+    the animal's schedule row does.
+    """
+    evidence = evidence or _NO_EVIDENCE
+    by_id = {dose.event_id: dose for dose in evidence.doses}
+    if evidence.primary is not None:
+        by_id.setdefault(evidence.primary.event_id, evidence.primary)
+    ordered = sorted(by_id.values(), key=_dose_key)
+    valid_from = (
+        valid_dose_from(template.name, template.first_dose_age_months, dob)
+        if template.event_type == HealthEventType.VACCINE.value
+        else None
+    )
+    counted = counted_course_doses(
+        ordered,
+        dose_date=lambda dose: dose.event_date,
+        valid_from=valid_from,
+        early_primary=lambda dose: _early_primary(template, dose, dam_et_protected),
+    )
+    return ordered, counted
 
 
 def schedule_standing(
@@ -1188,116 +1789,226 @@ def schedule_standing(
     evidence: ProgrammeEvidence | None,
     dob: date | None,
     reference_date: date,
+    *,
+    dam_et_protected: bool | None = None,
 ) -> ScheduleStanding:
     """The schedule page's row for ``template`` from an animal's evidence.
 
-    Status: DONE (dose recorded, next due today or later) / OVERDUE (due
-    date passed, or a lone dose's booster missed) / UPCOMING (first dose not
-    yet due) / UNKNOWN (an age-based programme, no birth date, no dose). The
-    newest two doses and the earliest decide it: a lone first dose's
-    booster date anchors on its own date; a vet-set next-due date on the
-    latest dose is authoritative (hfu-16: a lone dose's vet date is its
-    booster date).
+    Counting (health-07, services/vaccine_course, register H07-VALUES): a
+    vaccine's dose counts only from its valid window (the first-dose age
+    less 14 days, or 7 for a live vaccine), or below it as an early course's
+    primary (an inactivated programme with a booster, a dated booster 14-42
+    days later, and for ET a dam not known to have protected the kid:
+    ``dam_et_protected`` True means she did, None that no dam is recorded)
+    and as that course's later doses (counted_course_doses).
+    A dose below the window that does not count sets ``below_min_age_dose``.
+    Deworming and the drench count every recorded dose. Counted doses less
+    than 14 days apart are one dose, the earliest; a counted dose at least 14
+    days after the earliest completes the course (course boosted).
+
+    Status (CORE): DONE (dose counted, next due today or later) / OVERDUE
+    (due date passed, or an unboosted course's booster date passed) /
+    UPCOMING (first dose not yet due) / UNKNOWN (an age-based programme, no
+    birth date, no dose) / NOT_APPLICABLE (no dose and past the programme's
+    upper age). A CONDITIONAL, TRIGGERED or ADVISORY programme is never
+    OVERDUE (register H07-TIERS): NOT_APPLICABLE with no counted dose,
+    otherwise DONE while the dose still covers the animal and UPCOMING once
+    its next date has passed.
+
+    An unboosted course's booster date anchors on its earliest counted dose;
+    a vet-set next-due date on the latest counted dose (or a near-duplicate
+    of it) is authoritative (hfu-16: an unboosted course's vet date is its
+    booster date). Repeats run from the earliest dose of the latest group.
+
+    The counting is counted_schedule_doses, which the kids' course reads
+    too (young_stock.with_early_courses).
     """
-    evidence = evidence or _NO_EVIDENCE
+    tier = template.programme_tier
     first_due = (
         add_months(dob, template.first_dose_age_months)
         if dob and template.first_dose_age_months is not None
         else None
     )
-    done = list(evidence.doses[:2])
-    last_event = done[0] if done else None
-    last_done = last_event.event_date if last_event is not None else None
-    # Before any dose, show the planned DOB-derived booster date. Once the
-    # first real dose exists, its actual administration date becomes the
-    # anchor; otherwise a late primary dose can make its booster appear to
-    # have happened in the past and jump straight to the repeat cadence.
-    primary_event = evidence.primary
-    first_administered = primary_event.event_date if primary_event is not None else None
-    booster_due: date | None
-    if template.booster_weeks and first_administered is not None:
-        booster_due = first_administered + _booster_interval(template.booster_weeks)
-    else:
-        booster_due = (
-            first_due + _booster_interval(template.booster_weeks)
-            if first_due and template.booster_weeks
-            else None
-        )
-    next_due = None
-    authoritative_next_due = (
-        last_event.next_due_date
-        if last_event is not None
-        and last_event.next_due_date is not None
-        and last_event.next_due_authority
-        else None
+    ordered, counted = counted_schedule_doses(
+        template, evidence, dob, dam_et_protected=dam_et_protected
     )
-    if authoritative_next_due is not None and len(done) == 1 and booster_due is not None:
-        # hfu-16: a lone dose's vet-set date is its booster date, as in
-        # the young-stock booster rounds (young_stock.booster_date); the
-        # computed date beside it contradicted what the rounds ask for.
+    below_min_age_dose = len(counted) < len(ordered)
+    last_done = ordered[-1].event_date if ordered else None
+    interval = _booster_interval(float(template.booster_weeks)) if template.booster_weeks else None
+    if not counted:
+        # Before any counted dose, show the planned DOB-derived booster date.
+        booster_due = first_due + interval if first_due and interval else None
+        past_max_age = (
+            dob is not None
+            and template.max_age_months is not None
+            and reference_date > add_months(dob, template.max_age_months)
+        )
+        status: str
+        if tier != ProgrammeTier.CORE.value or past_max_age:
+            status = "NOT_APPLICABLE"
+        elif first_due is None and dob is None and template.first_dose_age_months is not None:
+            # Age-based template but the animal's DOB is unknown → no date can
+            # be computed; not the same as "due now" (that's for a herd-wide
+            # recurring item with no age-based dose).
+            status = "UNKNOWN"
+        elif first_due is None or first_due < reference_date:
+            status = "OVERDUE"
+        else:
+            status = "UPCOMING"
+        return ScheduleStanding(
+            first_due=first_due,
+            booster_due=booster_due,
+            last_done=last_done,
+            next_due=None,
+            status=status,
+            latest_dose_id=None,
+            below_min_age_dose=below_min_age_dose,
+            programme_tier=tier,
+        )
+    groups = merge_near_duplicates(counted, lambda dose: dose.event_date)
+    boosted = len(groups) > 1
+    latest_group = groups[-1]
+    # Once the first counted dose exists, its actual date is the booster's
+    # anchor; otherwise a late primary dose could make its booster appear to
+    # have happened in the past and jump straight to the repeat cadence.
+    booster_due = groups[0][0].event_date + interval if interval else None
+    authoritative_next_due = next(
+        (
+            dose.next_due_date
+            for dose in reversed(latest_group)
+            if dose.next_due_date is not None and dose.next_due_authority
+        ),
+        None,
+    )
+    if authoritative_next_due is not None and not boosted and booster_due is not None:
+        # hfu-16: an unboosted course's vet-set date is its booster date, as
+        # in the young-stock booster rounds (young_stock.course_booster_date).
         booster_due = authoritative_next_due
+    next_due: date | None
     if authoritative_next_due is not None:
         next_due = authoritative_next_due
-    elif len(done) == 1 and booster_due is not None:
+    elif not boosted and booster_due is not None:
         next_due = booster_due
-    elif last_done and template.repeat_months:
-        next_due = add_months(last_done, int(template.repeat_months))
+    elif template.repeat_months:
+        next_due = add_months(latest_group[0].event_date, int(template.repeat_months))
+    else:
+        next_due = None
     booster_missed = (
         authoritative_next_due is None
-        and len(done) == 1
+        and not boosted
         and booster_due is not None
         and booster_due < reference_date
     )
-    if booster_missed:
-        # First dose recorded but the booster window lapsed with no second
-        # matching event — DONE would hide the missed booster.
-        status = "OVERDUE"
-    elif done and not next_due:
-        status = "DONE"
-    elif done:
-        # `not next_due` was handled above, so next_due is set here.
-        status = "DONE" if (next_due is not None and next_due >= reference_date) else "OVERDUE"
-    elif first_due is None and dob is None and template.first_dose_age_months is not None:
-        # Age-based template but the animal's DOB is unknown → no date can
-        # be computed; not the same as "due now" (that's for herd-wide
-        # recurring items like Deworming, which have no age-based dose).
-        status = "UNKNOWN"
-    elif first_due is None:
-        # Herd-wide recurring item with no age-based first dose (Deworming)
-        # and nothing recorded yet → due now.
-        status = "OVERDUE"
-    elif first_due < reference_date:
-        status = "OVERDUE"
+    covered = not booster_missed and (next_due is None or next_due >= reference_date)
+    if tier == ProgrammeTier.CORE.value:
+        status = "DONE" if covered else "OVERDUE"
     else:
-        status = "UPCOMING"
+        status = "DONE" if covered else "UPCOMING"
     return ScheduleStanding(
         first_due=first_due,
         booster_due=booster_due,
         last_done=last_done,
         next_due=next_due,
         status=status,
-        latest_dose_id=last_event.event_id if last_event is not None else None,
+        latest_dose_id=counted[-1].event_id,
+        below_min_age_dose=below_min_age_dose,
+        programme_tier=tier,
     )
 
 
 def owes_on_schedule(standing: ScheduleStanding, day: date) -> bool:
-    """The schedule row asks for a dose on ``day``: OVERDUE or UNKNOWN, or
-    DONE with its next due date on or before ``day`` (a dose due today is
-    owed, as every round counts it, though the page still shows DONE)."""
+    """The schedule row asks for a dose on ``day``: a CORE row OVERDUE or
+    UNKNOWN, or DONE with its next due date on or before ``day`` (a dose due
+    today is owed, as every round counts it, though the page still shows
+    DONE). A CONDITIONAL, TRIGGERED or ADVISORY row never asks (health-07)."""
+    if standing.programme_tier != ProgrammeTier.CORE.value:
+        return False
     if standing.status in ("OVERDUE", "UNKNOWN"):
         return True
     return standing.status == "DONE" and standing.next_due is not None and standing.next_due <= day
 
 
+async def et_dam_protection(
+    db: AsyncSession, farm_id: int, animals: Sequence[Animal]
+) -> dict[int, bool | None]:
+    """Whether each animal's dam protected it against ET through her
+    colostrum: ``{animal_id: True/False}``, or None when no dam or no birth
+    date is recorded.
+
+    kidding-litter-and-colostrum: a kid's own record decides first. Its
+    kidding stored the kid's colostral ET protection
+    (KidEntry.colostral_et_protected: the dam BOOSTED, colostrum within 2 h,
+    not rejected; register Q6's kid programme), so a kid of a BOOSTED dam that
+    had no colostrum, or that she rejected, is unprotected like a kid of an
+    unprotected dam: its day-7 ET counts as its early course. An animal with
+    no stored flag (farm-born before the flag, or entered as born on the farm
+    without a kidding record) falls back to register Q6's kidding test on its
+    dam's doses (services/vaccine_course dam_et_protected): her live ET and
+    pre-kidding ET + TT records (load_dose_evidence, so an "ET + TT" record
+    counts), dated on or before the animal's birth."""
+    births = {
+        animal.id: (animal.dam_id, animal.date_of_birth or animal.estimated_dob)
+        for animal in animals
+    }
+    result: dict[int, bool | None] = dict.fromkeys(births)
+    stored: dict[int, bool] = (
+        {
+            int(animal_id): bool(flag)
+            for animal_id, flag in (
+                await db.execute(
+                    select(KidEntry.animal_id, KidEntry.colostral_et_protected).where(
+                        KidEntry.farm_id == farm_id,
+                        KidEntry.animal_id.in_(sorted(births)),
+                        KidEntry.colostral_et_protected.is_not(None),
+                    )
+                )
+            ).all()
+            if animal_id is not None
+        }
+        if births
+        else {}
+    )
+    result.update(stored)
+    asked = {
+        animal_id: (dam_id, born)
+        for animal_id, (dam_id, born) in births.items()
+        if dam_id is not None and born is not None and animal_id not in stored
+    }
+    if not asked:
+        return result
+    templates = list(
+        (
+            await db.execute(select(VaccineTemplate).where(VaccineTemplate.name.in_(ET_TEMPLATES)))
+        ).scalars()
+    )
+    upto = max(born for _dam, born in asked.values())
+    evidence = await load_dose_evidence(
+        db, farm_id, sorted({dam_id for dam_id, _born in asked.values()}), templates, upto=upto
+    )
+    for animal_id, (dam_id, born) in asked.items():
+        dates: set[date] = set()
+        for template in templates:
+            found = evidence.get(dam_id, {}).get(template.id, _NO_EVIDENCE)
+            primary = (found.primary,) if found.primary is not None else ()
+            dates.update(
+                dose.event_date for dose in (*found.doses, *primary) if dose.event_date <= born
+            )
+        result[animal_id] = dam_et_protected(sorted(dates), born)
+    return result
+
+
 async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> list[dict[str, Any]]:
     """Per-animal vaccination schedule from seeded VaccineTemplates.
-    Status: DONE (event recorded) / OVERDUE (due date passed) / UPCOMING.
+    Status: DONE / OVERDUE / UPCOMING / UNKNOWN / NOT_APPLICABLE
+    (schedule_standing).
 
-    Each row is schedule_standing over load_dose_evidence (hfu-09): the
-    newest two counted doses plus the earliest (primary) per programme, from
-    live records only. That bounded set distinguishes a lone first dose from
-    a completed booster, preserves the actual booster anchor, and derives the
-    latest repeat/authority date without lifetime-volume memory growth.
+    Each row is schedule_standing over load_dose_evidence (hfu-09): every
+    counted dose the loader read plus the earliest (primary) per programme,
+    from live records only. That bounded set distinguishes a lone first dose
+    from a completed booster, preserves the actual booster anchor, and
+    derives the latest repeat/authority date without lifetime-volume memory
+    growth. ET reads whether the animal's dam protected it
+    (et_dam_protection, health-07).
     """
     farm = await db.get(Farm, animal.farm_id)
     reference_date = today(farm.timezone) if farm is not None else today()
@@ -1308,10 +2019,19 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
     evidence = (
         await load_dose_evidence(db, animal.farm_id, [animal.id], templates, upto=reference_date)
     ).get(animal.id, {})
+    dam_protected = (
+        (await et_dam_protection(db, animal.farm_id, [animal]))[animal.id]
+        if animal.dam_id is not None
+        else None
+    )
     rows: list[dict[str, Any]] = []
     for template in templates:
         standing = schedule_standing(
-            template, evidence.get(template.id), animal.effective_dob, reference_date
+            template,
+            evidence.get(template.id),
+            animal.effective_dob,
+            reference_date,
+            dam_et_protected=dam_protected if template.name == ET_TEMPLATE else None,
         )
         rows.append(
             {
@@ -1322,6 +2042,8 @@ async def vaccination_schedule_for_animal(db: AsyncSession, animal: Animal) -> l
                 "next_due": standing.next_due,
                 "status": standing.status,
                 "latest_dose_id": standing.latest_dose_id,
+                "below_min_age_dose": standing.below_min_age_dose,
+                "programme_tier": standing.programme_tier,
             }
         )
     return rows

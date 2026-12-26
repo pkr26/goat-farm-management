@@ -345,11 +345,13 @@ one-off steps run in this order; the farm side is the
 2. Roll out. The first cadence sweep runs
    `GOATFARM_CADENCE_MATERIALIZATION_INTERVAL_SECONDS` (300 by default) after the API
    starts. Besides the rounds the diagnostic listed, it creates this month's kids'
-   first-vaccination and booster rounds with the 120-day catch-up. They list every
-   grower that still lacks a recorded valid dose and whose first-dose date falls
-   between 120 days before this month's 1st and the 8th: growers up to about 7 months
-   old (about 8 for ET). They also list every animal, adults included, whose only
-   recorded FMD, ET or Goat Pox dose has its booster date in that window. A grower
+   first-vaccination and booster rounds with the 240-day catch-up (hfu-08, register Q6).
+   They list every grower that still lacks a recorded valid dose and whose first-dose
+   date falls between 240 days before this month's 1st and the 8th: growers up to about
+   12 months old (about 10 for ET, first given at 2 months). They also list every animal,
+   adults included, whose FMD or ET course is unboosted (one recorded valid dose, or two
+   less than 14 days apart) with its booster date in that window, a doe in her quiet
+   period around kidding excepted (Goat Pox and PPR, live vaccines, have no booster). A grower
    further past its first-dose date is in no kids' round, and a lone dose whose booster
    date is older is in no booster round: its first ask is the next whole-herd round of
    the vaccine. Right after the rollout, before the repair and before the crew works any
@@ -425,8 +427,10 @@ SMS digest shows. Before anyone works such a round:
    the fixed code gives it, "— listed animals only" in place of "— all animals"). A
    credited dose may be one given months ago: a dose given on or after the round's due
    date is counted as the round's dose, as it would be had it been recorded after the
-   upgrade. A dose from before the due date is counted only when it is recent (within
-   half its repeat interval of today); otherwise the round asks for it now. It is not
+   upgrade. A dose from before the due date is counted only while it still covers the
+   animal until the vaccine's next whole-herd round, by the round's credit rule as of
+   today (hfu-08, [Clinical sign-off](clinical-signoff.md) Q1); otherwise the round asks
+   for it now. It is not
    counted when the animal has had a later dose of that vaccine, when the dose's repeat
    date, booster date or vet's next-due date has since come (the round asks for that
    dose now), or when it was a kid's dose given too young for the kids' course to count
@@ -437,8 +441,8 @@ SMS digest shows. Before anyone works such a round:
      `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
      exclusion is permanent, because the release never re-adds an excluded animal and
      no catch-up round follows for a round that listed it. Leave them listed and dose
-     them through the round after release. From a round that asks them only for FMD, ET
-     or Goat Pox, excluding the arrivals is safe: their protocol gives the priming dose
+     them through the round after release. From a round that asks them only for FMD or
+     ET, excluding the arrivals is safe: their protocol gives the priming dose
      and the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
      vaccination schedule, is also fine. Arrival kids under 4 months were left out of the
@@ -770,9 +774,11 @@ would reopen the hole, and the previous API simply finds them revoked.
 
 Revision `e7b9d1f3a5c8` adds `tablet_devices`. A tablet set up from now on is enrolled: it
 keeps its own worker-roster budget, so nobody elsewhere can empty its name list by using
-up the farm's anonymous budget. Tablets pinned before the upgrade are not enrolled (nothing
-is backfilled) and keep today's anonymous path, now with the saved name list as a
-fallback. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
+up the farm's anonymous budget, and PIN sign-in on it has budgets of its own too
+(tab-fu-01), so nobody elsewhere can lock its workers out with wrong PINs either. Tablets
+pinned before the upgrade are not enrolled (nothing is backfilled) and keep today's
+anonymous path, now with the saved name list as a fallback; on them both can still
+happen. Enrol each one once: on the tablet, tap "Manager: set this tablet up for another
 farm" below the names, sign in as the owner or a team manager, and choose the same farm
 again. The Team page's "Worker tablets" card then lists it. The new knobs
 `GOATFARM_WORKER_ROSTER_DEVICE_MAX_ATTEMPTS` (default `120`) and
@@ -963,6 +969,153 @@ changed after normalized content was claimed") is now screened when it is upload
 again; before, every later upload of it was refused as "already screened". The worker's
 cycle log line now carries `budget_deferred=`, and each photo that ends unscreened logs
 `code=UPLOAD_NEVER_ARRIVED` or `code=PHOTO_REMOVED_BEFORE_SCREENING` with its image id.
+
+### Tablets pick up every release (duties-12)
+
+Until this release a tablet kept its offline sign-in page (`/worker/login`) and its
+saved-shift page (`/worker/offline`) from the day it was set up, unless that very page
+was reloaded with signal. A browser reinstalls a service worker only when its script URL
+or bytes change, and `sw.js` is the same file in every release, so a release refreshed
+only the page being opened, which on a tablet is the board. Offline and Telugu fixes never
+reached those two pages, and after two releases that changed the Telugu text they could
+open offline on the "Language could not load" screen. The worker pages now register the
+service worker as `/sw.js?build=<build id>`, the id each page also carries in its
+`herdly-build` meta tag, so every release installs a fresh worker that saves that
+release's copy of every worker page ([Worker tablet app](field-workflows.md#worker-tablet-app)).
+
+- Nothing to run: there is no migration and no API change. A tablet updates the first
+  time a worker page loads with signal after the rollout (opening the app from the home
+  screen, or reloading it). Until then, and while it has no signal, it keeps working
+  offline on its previous pages.
+- Every release from now on has each tablet download the three worker pages again, with
+  their scripts and that release's Telugu text.
+- Only the service worker's page cache is replaced. Unsent duties and receipts, a pending
+  End shift, the pinned farm and the saved name list stay on the tablet.
+- Keep the `no-store` header for `/sw.js` in `next.config.ts`: it covers the versioned
+  URL too. Anything in front of the edge must pass `/sw.js?build=...` through with its
+  query string and must not cache it.
+- To see which build a server is handing out, compare this before and after the rollout:
+
+  ```bash
+  curl -fsS http://127.0.0.1:3000/worker/login | grep -o '<meta[^>]*herdly-build[^>]*>'
+  ```
+
+CI checks every build: its end-to-end run loads `/worker/login` from the production build
+in Chromium and WebKit and requires the registered service worker to be `/sw.js?build=`
+with that page's own `herdly-build` id, served with `Cache-Control: no-store`, and every
+offline worker page cached from the same build. The phone and tablet device runs check
+the registered worker as well.
+
+### Tablet work is dated when it was done (duties-02)
+
+The worker tablet now sends, with each Done or Skip, the moment the worker tapped it or
+recorded it as an offline draft (`performed_at` on `POST /api/tasks/{id}/complete`, which
+takes an optional body, and on `/skip`). The server dates the work by it within its
+bounds ([Worker tablet app](field-workflows.md#worker-tablet-app)), so `completed_at`
+and `skipped_at` now mean when the work was done (bounded), not when the server heard
+about it. The time a saved action reached the server stays in the idempotency records
+and the request log.
+
+- Nothing to run: there is no migration, and the API change is additive.
+- The API must be up before any tablet loads the new web app. An older API refuses a
+  Skip that carries the time (422, its body is strict) and the tablet keeps that Skip as
+  "Needs checking"; it ignores the time on a Done and dates it on arrival. The rollout
+  above already starts the new backend first (the frontend waits for a healthy
+  backend). On a rollback, roll the frontend back together with or before the backend.
+- Actions a tablet saved before the upgrade carry no time: they are dated when they
+  arrive, as before, and their replays still match the results their first attempts
+  committed (the request fingerprint without a time is unchanged).
+- A tablet clock more than 5 minutes fast, or an action saved more than 7 days earlier,
+  is dated on arrival. A clock running slow can date work early by its error, but never
+  before a scheduled duty's due date. Set each tablet's date and time to automatic.
+
+### A slow sign-in renewal no longer signs everyone out (security-12)
+
+Until this release, a refresh of the sign-in that took more than 10 seconds (a weak 4G
+signal at the farm, a cell handover) was abandoned by the web app. When the server had
+already rotated the refresh cookie, the browser dropped the new one, and the next refresh
+presented the used cookie after the server's 3-second grace: the server revoked the whole
+session as stolen (`auth.refresh.family_revoked`, an alertable event), every open tab was
+signed out, and the tablet lost the worker's offline duty list. Now the web app keeps a
+slow refresh running for up to 20 seconds under its auth-cookie lock, sends one that was
+never answered once more at once, and the API hands a just-rotated cookie's unused
+successor back for 30 seconds ([Authentication](authentication.md#access-and-refresh-sessions)).
+
+- Nothing to run: there is no migration and no API contract change. Deploy in either
+  order: the new web app with an older API is no worse than before, and an older web app
+  only gains from the wider grace.
+- `GOATFARM_REFRESH_REUSE_GRACE_SECONDS` now defaults to `30` (was `3`; `30` is its
+  maximum). The production compose files do not forward it, so the API uses the default.
+  A `backend/.env` copied from an older `backend/.env.example` pins it at `3` for an API
+  started from a checkout: delete that line or set it to `30`.
+- The trade-off: a stolen refresh cookie replayed within 30 seconds of a legitimate
+  rotation, before the browser uses the new cookie, now receives the same new cookie
+  instead of revoking the session (the window was 3 seconds). A replay after the browser
+  used the new cookie, or after 30 seconds, still revokes the whole session and raises
+  the alert.
+- A refresh can hold the browser's auth-cookie lock for about 30 seconds on a dead link
+  (it was 10). A sign-in, sign-out (End shift) or refresh asked for meanwhile, in the same
+  tab or another tab of the same browser, waits for it within its 62-second wait, and its
+  own time limit (15 seconds for a sign-out) starts only once it holds the lock. So the
+  server hears an End shift made during a slow renewal up to about 20 seconds late (30 if
+  the renewal was being sent again). On a dead link the next worker's PIN sign-in waits
+  for the renewal, the End shift's sign-out and the PIN pad's own retry of it: up to about
+  35 seconds after the PIN is entered on the tablet (about 20 seconds in the previous
+  release), and up to about 55 seconds when the renewal was running in another tab of the
+  same browser; with still more sign-ins or sign-outs queued from other tabs it can run
+  out of its 62-second wait, and the PIN pad then shows its "Too many attempts" message
+  although the PIN can be entered again once the queue clears. On a slow but working link
+  it waits only for the renewal's answer and a round trip or two. A sign-out also ends a
+  sign-in that another tab of the same browser started before it and finished after it.
+
+### Quarantine duties left open by an owner's correction (health-09)
+
+The owner's history correction (`history_override` on `POST /api/animals/{id}/move`)
+may take a bought goat out of `QUARANTINE` while its batch's protocol is untouched. Until
+this release the batch's duties then stayed pending with no way to close them (a linked
+dose reaches only the batch's goats in quarantine, a batch duty could not be skipped while
+the batch had any goat in the herd, and the release needs every duty done): overdue on the
+board and the dashboard until the goat left the farm. The same happened when the last goat
+still in quarantine died or was sold after another had been taken out. From this release
+the app closes a batch's pending duties as soon as none of its goats is left in quarantine
+(system-skipped, "No batch animals remain in quarantine (owner history correction)"), and
+the owner's correction that puts a goat back reopens them while nothing had been worked
+(see [Domain model](domain.md)). There is no migration and no API contract change.
+
+Batches stranded before the upgrade are closed by a one-off script, once, after the
+rollout. It records exactly what the app now records at a correction or departure, and
+nothing else: no goat moves and no dose is written.
+
+1. Run the dry-run for the farm. It writes nothing (`--verbose` lists, under each batch's
+   line, the duties it would close):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --verbose
+   ```
+
+2. Go through it with the farm owner. Each line is one batch with a pending duty and none
+   of its goats in quarantine: `closed=` (how many duties it closes),
+   `outside_quarantine=` (the batch's goats still in the herd, by ear tag) and `reason=`.
+   "... (owner history correction)" means nothing of the protocol had been worked: the
+   owner can still put a goat back with the same correction into `QUARANTINE`, which
+   reopens the duties. "...; its protocol had started" means some duty had been worked:
+   those goats can no longer be put back. `release_kept=True` means kids born in quarantine
+   still wait there: the day-45 release stays and is completed on its date, as usual, to
+   move them on.
+3. With the owner's agreement, record it (one transaction per batch; re-running it is a
+   no-op, and a run that stops part-way keeps the batches it already closed):
+
+   ```bash
+   docker compose --env-file /secure/goatfarm.production.env \
+     -f docker-compose.production.yml run --rm --no-deps migrate \
+     python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --apply
+   ```
+
+From a checkout the same commands are
+`.venv/bin/python scripts/close_stranded_quarantine_protocols.py --farm-id 7 --verbose`
+and `... --farm-id 7 --apply`, run from `backend/`.
 
 ## Proxy trust
 

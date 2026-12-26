@@ -1804,6 +1804,10 @@ async def test_profile_health_events_listed(client: httpx.AsyncClient) -> None:
             "date": iso(today()),
             "type": "TREATMENT",
             "product_name": "Oxytetracycline",
+            # medicine-fu-01 (pa-22): an antibiotic is recorded with the
+            # prescribing vet and the prescription's reference.
+            "vet_name": "Dr Rao",
+            "prescription_ref": "Rx 1",
         },
         headers=owner,
     )

@@ -218,7 +218,10 @@ describe("one Telugu word for deworming (te-fu-02 D1, independent)", () => {
   it("keeps the worm check a check and doses only the kids the results or the vet call for", () => {
     const value = TE["taskGen.kid_weaning_parasite_check"]!;
     expect(value.startsWith("పాలు మాన్పించే రోజు పురుగుల పరీక్ష: {tag} పిల్లలు")).toBe(true);
-    expect(value).toContain(`వెట్ చెప్పిన పిల్లలకే ${DEWORM} వేయండి`);
+    // kidding-litter-and-colostrum re-baseline (register LITTER-CHECKS): the
+    // decided rule (400 eggs per gram: every kid; else FAMACHA 3+) in place
+    // of "the kids the results or the vet call for".
+    expect(value).toContain(`గ్రాముకు 400 లేదా ఎక్కువ గుడ్లు ఉంటే ప్రతి పిల్లకు ${DEWORM}`);
     // Exactly one dewormer mention: the check itself is not a dose.
     expect(value.split(DEWORM).length - 1).toBe(1);
   });
@@ -232,8 +235,11 @@ describe("the strings te-fu-02 changed keep their meaning and their placeholders
   });
 
   it("changed no English text beyond the new programme label", () => {
+    // health-08-worm-checks rewrote the round as the worm check (register Q8,
+    // CAL-DEWORMING): its English deworms only the goats and pens the rules
+    // pick, so the Telugu keeps the deworming word.
     expect(EN["taskGen.deworming_round"]).toBe(
-      "Deworming round ({month} {year}) — adults; kids 1–6 months every 3 months",
+      "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
     );
     expect(EN["taskGen.quarantine_deworm"]).toBe("Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC");
     expect(EN["kidding.dialog.navelLabel"]).toBe("{young} {index} navel dipped (7% iodine)");

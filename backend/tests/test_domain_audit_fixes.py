@@ -137,10 +137,9 @@ async def test_schedule_inference_uses_words_and_first_dose_anchors_booster(
         product_name="FMD vaccine",
     )
     fmd = row_by_name(await get_schedule(client, owner, first_dose["id"]), "FMD")
-    # FMD's seeded booster_weeks is 3.5; timedelta(weeks=3.5) truncates to 24
-    # days (date arithmetic drops the timedelta's sub-day remainder), but the
-    # schedule rounds the 24.5-day interval half-up to 25.
-    actual_booster = today() + timedelta(days=25)
+    # FMD's seeded booster is 4 weeks (28 days) since health-07, anchored on
+    # the actual first dose.
+    actual_booster = today() + timedelta(days=28)
     assert fmd["booster_due"] == actual_booster.isoformat()
     assert fmd["next_due"] == actual_booster.isoformat()
 
@@ -1147,6 +1146,10 @@ async def test_sale_correction_respects_medicine_withdrawal(client: httpx.AsyncC
             "type": "TREATMENT",
             "date": (today() - timedelta(days=10)).isoformat(),
             "withdrawal_until": (today() - timedelta(days=5)).isoformat(),
+            # medicine-register: a treatment naming no medicine holds 28
+            # days (CAL-BAKRID B); this ended hold is typed shorter on the
+            # vet's authority, the subject being the sale-correction fence.
+            "withdrawal_authority": "Test vet, Rx 2",
         },
         headers=owner,
     )
@@ -1183,7 +1186,13 @@ async def _treat(
     event_date: date,
     withdrawal_until: date,
 ) -> None:
-    """Record a treatment whose medicine withdrawal ends on ``withdrawal_until``."""
+    """Record a treatment whose medicine withdrawal ends on ``withdrawal_until``.
+
+    medicine-register: a treatment naming no medicine now holds 28 days by
+    the register's rule (CAL-BAKRID B), so a shorter typed date carries a
+    vet's authority, and the Bakrid lot's caution is acknowledged: these
+    tests are about the fences reading the date, not about the rule.
+    """
     resp = await client.post(
         "/api/health/events",
         json={
@@ -1192,6 +1201,10 @@ async def _treat(
             "type": "TREATMENT",
             "date": event_date.isoformat(),
             "withdrawal_until": withdrawal_until.isoformat(),
+            "withdrawal_authority": "Test vet, Rx 1",
+            "medicine_cautions_acknowledged": [
+                {"kind": "BAKRID_WITHDRAWAL", "animal_id": animal_id}
+            ],
         },
         headers=headers,
     )

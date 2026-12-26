@@ -573,9 +573,16 @@ async def test_create_response_shape(client: httpx.AsyncClient) -> None:
         "animal_tag",
         "needs_verification",
         "action_url",
+        # duties-05: closes only through its record form (False for OTHER).
+        "requires_form",
+        # medicine-register: the health form a treatment duty opens ("Record
+        # a treatment"); None for OTHER.
+        "treatment_record_url",
     }
     assert duty["needs_verification"] is False  # OTHER never needs verification
     assert duty["action_url"] is None
+    assert duty["requires_form"] is False
+    assert duty["treatment_record_url"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -723,8 +730,12 @@ async def test_legacy_impossible_recurrence_returns_409_without_successor(
     # In normal present-day requests the stricter future-recurring guard rejects
     # this row first, so model the day on which the occurrence is actually due.
     monkeypatch.setattr("app.api.tasks.today", lambda _timezone=None: date.max)
+    # Only the skip takes a reason: since duties-02 the completion's optional
+    # body is strict (its one field is the device's time for the work).
     response = await client.post(
-        f"/api/tasks/{task_id}/{action}", json={"reason": "seasonal standdown"}, headers=owner
+        f"/api/tasks/{task_id}/{action}",
+        json={"reason": "seasonal standdown"} if action == "skip" else None,
+        headers=owner,
     )
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == "Recurring duty cannot schedule a representable next date"
@@ -2089,9 +2100,11 @@ async def test_future_recurring_occurrence_cannot_be_completed_or_skipped(
     )
 
     for action in ("complete", "skip"):
+        # Only the skip takes a reason: since duties-02 the completion's
+        # optional body is strict (its one field is the device's time).
         response = await client.post(
             f"/api/tasks/{successor['id']}/{action}",
-            json={"reason": "seasonal standdown"},
+            json={"reason": "seasonal standdown"} if action == "skip" else None,
             headers=owner,
         )
         assert response.status_code == 409, response.text
@@ -2286,8 +2299,12 @@ async def test_legacy_personal_recurrence_resolves_retained_role_before_spawn(
             headers=owner,
         )
         assert deactivated.status_code == 200, deactivated.text
+        # Only the skip takes a reason: since duties-02 the completion's
+        # optional body is strict (its one field is the device's time).
         response = await client.post(
-            f"/api/tasks/{duty['id']}/{action}", json={"reason": "seasonal standdown"}, headers=peer
+            f"/api/tasks/{duty['id']}/{action}",
+            json={"reason": "seasonal standdown"} if action == "skip" else None,
+            headers=peer,
         )
         assert response.status_code == 200, response.text
         async with get_sessionmaker()() as db:
@@ -3071,6 +3088,9 @@ async def test_generated_vaccine_duty_completed_via_health_form(client: httpx.As
         if row["category"] == "VACCINE" and row["animal_id"] == animal_id
     )
     assert duty["action_url"] == f"/health/new?task_id={duty['id']}&animal_id={animal_id}"
+    # herd-round-deferrals-and-spacing re-baseline: on gestation day 140 she is
+    # due to kid within 2 weeks, so the one deferral rule leaves her out of
+    # every vaccine (QUIET_PERIOD); the record names her as already given it.
     resp = await client.post(
         "/api/health/events",
         json={
@@ -3079,6 +3099,7 @@ async def test_generated_vaccine_duty_completed_via_health_form(client: httpx.As
             "type": "VACCINE",
             "product_name": "PPR",
             "task_id": duty["id"],
+            "vaccine_deferral_given_ids": [animal_id],
         },
         headers=owner,
     )

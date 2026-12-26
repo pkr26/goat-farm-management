@@ -246,9 +246,72 @@ async def test_background_digest_delivers_a_normal_eligible_farm_once_and_report
     assert summaries == [f"digest farm={farm_id} sent=1 skipped=0"]
 
 
+async def _assert_closed_at_creation(db: AsyncSession, task: Task) -> None:
+    """A duty the first sweep closed is a VACCINE herd round closed at
+    creation, attributed to nobody, each of its non-excluded (target,
+    component) units settled by coverage or a vaccine_deferrals row."""
+    from app.models import (
+        HealthRound,
+        HealthRoundCoverage,
+        HealthRoundExclusion,
+        HealthRoundTarget,
+        VaccineDeferral,
+    )
+
+    assert task.status == "DONE", (task.title_key, task.status)
+    assert task.auto_generated and task.completed_by_id is None, task.title_key
+    assert task.category == "VACCINE", task.title_key
+    round_ = await db.get(HealthRound, task.id)
+    assert round_ is not None, task.title_key
+    excluded = set(
+        (
+            await db.execute(
+                select(HealthRoundExclusion.animal_id).where(
+                    HealthRoundExclusion.task_id == task.id
+                )
+            )
+        ).scalars()
+    )
+    targets = [
+        int(animal_id)
+        for animal_id in (
+            await db.execute(
+                select(HealthRoundTarget.animal_id).where(HealthRoundTarget.task_id == task.id)
+            )
+        ).scalars()
+        if animal_id not in excluded
+    ]
+    settled = {
+        (int(animal_id), str(component))
+        for animal_id, component in (
+            await db.execute(
+                select(HealthRoundCoverage.animal_id, HealthRoundCoverage.component).where(
+                    HealthRoundCoverage.task_id == task.id
+                )
+            )
+        ).all()
+    } | {
+        (int(animal_id), str(programme))
+        for animal_id, programme in (
+            await db.execute(
+                select(VaccineDeferral.animal_id, VaccineDeferral.programme).where(
+                    VaccineDeferral.task_id == task.id
+                )
+            )
+        ).all()
+    }
+    for animal_id in targets:
+        for component in round_.required_components:
+            assert (animal_id, component) in settled, (task.title_key, animal_id, component)
+
+
 async def test_contended_cadence_yields_then_materializes_real_farm_duties(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A contended cadence page yields, then materializes the farm's duties.
+
+    matrix: HRDS-CONTENDED-CADENCE
+    """
     farm_ids = await _farms(1, with_animals=True)
     actual_page = run_maintenance_page
     probes = 0
@@ -293,7 +356,16 @@ async def test_contended_cadence_yields_then_materializes_real_farm_duties(
                     .scalars()
                     .all()
                 )
-                assert tasks and all(task.status == "PENDING" for task in tasks)
+                # herd-round-deferrals-and-spacing repair 1: the fixture's doe
+                # bought today may be in kid with no adult PPR dose (R2 (c),
+                # R4), so a herd round whose every unit is settled closes DONE
+                # at creation: the sweep still yields, then writes real duties.
+                assert tasks
+                assert any(task.status == "PENDING" for task in tasks)
+                for task in tasks:
+                    if task.status == "PENDING":
+                        continue
+                    await _assert_closed_at_creation(observer, task)
             raise asyncio.CancelledError
 
         monkeypatch.setattr(main, "run_maintenance_page", observed_page)

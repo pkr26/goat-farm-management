@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { daysAgo, e2eCredentials, monthsAgo } from "./helpers";
+import { daysAgo, e2eCredentials, expectServiceWorkerForServedBuild, monthsAgo } from "./helpers";
 
 /**
  * Worker tablet journey on a Pixel 7 (ITEM 2 Phase 2, 2026-09-21 playbook):
@@ -170,6 +170,8 @@ test.describe("worker tablet", () => {
     // current-shift snapshot have committed. The next page was never visited.
     await page.evaluate(() => navigator.serviceWorker.ready);
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    // duties-12 release check on the tablet devices: the worker is this build's URL.
+    await expectServiceWorkerForServedBuild(page);
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("herdly:offline-shift:v1") !== null)).toBe(true);
 
     // --- Complete OFFLINE: save an untrusted, non-replayable draft. -------
@@ -209,9 +211,25 @@ test.describe("worker tablet", () => {
     } else await context.setOffline(false);
     await page.goto("/worker");
     const confirmDraft = page.locator('[data-testid^="worker-confirm-offline-"]');
-    const receiptDetails = page.locator("details").filter({ has: confirmDraft });
-    await receiptDetails.locator("summary").click();
+    // duties-10: the saved-duties panel opens by itself while a saved duty
+    // needs review (this draft), so the worker finds Confirm without a tap; a
+    // tap on the panel's title would close it.
+    await expect(page.getByTestId("worker-receipts-panel")).toHaveAttribute("open", "", { timeout: 20_000 });
     await expect(confirmDraft).toBeVisible({ timeout: 20_000 });
+    // duties-11: before the worker confirms it, the draft names its duty (the
+    // title the offline page showed), says it is a Done, and is marked as
+    // recorded without sign-in (language-independent hooks).
+    const draftRow = page.locator("li", { has: confirmDraft });
+    await expect(draftRow).toContainText(`Tablet duty ${suffix}`);
+    await expect(draftRow).toHaveAttribute("data-kind", "complete");
+    await expect(draftRow.locator('[data-testid^="worker-receipt-offline-"]')).toBeVisible();
+    // duties-09: until the worker confirms the draft, the duty's card says it
+    // needs checking and its Done is locked, so a second tap cannot save a
+    // second action next to the draft.
+    await expect(page.getByTestId(`worker-duty-${dutyId}`)).toHaveAttribute(
+      "data-outbox-state", "review", { timeout: 20_000 },
+    );
+    await expect(page.getByTestId(`complete-${dutyId}`)).toBeDisabled();
 
     // Reauthentication alone is not consent to attribute the physical
     // tablet user's offline action to this worker.
@@ -238,6 +256,9 @@ test.describe("worker tablet", () => {
         { timeout: 30_000 },
       )
       .toBe(`DONE|${me.user_id}`);
+    // duties-09: once the outbox has sent it, the board reloads and the duty
+    // done offline leaves the board instead of coming back with its Done.
+    await expect(page.getByTestId(`worker-duty-${dutyId}`)).toHaveCount(0, { timeout: 30_000 });
 
     // End shift closes the cached shift and returns to the tablet login.
     await page.getByTestId("end-shift").click();

@@ -352,7 +352,10 @@ async def test_largest_int32_purchase_batch_id_is_still_treatable(
         )
         await db.commit()
 
-    batch = await make_batch(client, owner, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe of unknown age may be in kid: no unnamed
+    # vaccine) does not leave the batch out of the record this test makes.
+    batch = await make_batch(client, owner, count=2, sex="M")
     assert batch["id"] == 2_147_483_647
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
@@ -447,15 +450,56 @@ async def test_linked_batch_health_prelocks_active_animals_outside_quarantine(
     assert response.status_code == 409, response.text
 
 
+LEFT_QUARANTINE_REASON = "No batch animals remain in quarantine (owner history correction)"
+
+
+async def _protocol_rows(batch_id: int) -> list[Task]:
+    async with get_sessionmaker()() as db:
+        return list(
+            (
+                await db.execute(
+                    select(Task).where(Task.purchase_batch_id == batch_id).order_by(Task.id)
+                )
+            ).scalars()
+        )
+
+
+def _closed_by_the_correction(task: Task) -> bool:
+    return (
+        task.status == "SKIPPED"
+        and task.skipped_by_id is None
+        and task.skipped_at is not None
+        and task.skip_reason == LEFT_QUARANTINE_REASON
+        and task.completed_at is None
+    )
+
+
+def _untouched(task: Task) -> bool:
+    return (
+        task.status == "PENDING"
+        and task.skipped_at is None
+        and task.skip_reason is None
+        and task.completed_at is None
+    )
+
+
 async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
     client: httpx.AsyncClient,
 ) -> None:
-    """History correction stays possible only while the full protocol is pristine."""
+    """History correction stays possible only while the full protocol is pristine.
+
+    health-09 (be-animals-1): taking the batch's last goat out of quarantine
+    closes its protocol, all eleven duties system-skipped with the
+    correction's reason, so none is left overdue and none can be worked; the
+    mirror correction reopens them. Work recorded inside quarantine still
+    blocks the correction.
+    """
     owner = await owner_with_farm(client)
     batch = await make_batch(client, owner, count=1, create_animals=True)
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
     animal = detail.json()["animals"][0]
+    assert len(detail.json()["tasks"]) == 11
 
     move_out = {
         "to_bucket": "FOUNDATION",
@@ -468,6 +512,19 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
         headers=owner,
     )
     assert moved.status_code == 200, moved.text
+    closed = await _protocol_rows(batch["id"])
+    assert len(closed) == 11
+    assert all(_closed_by_the_correction(task) for task in closed), [
+        (task.title, task.status, task.skip_reason) for task in closed
+    ]
+    first_protocol_task = detail.json()["tasks"][0]
+    refused_completion = await client.post(
+        f"/api/tasks/{first_protocol_task['id']}/complete",
+        headers=owner,
+    )
+    assert refused_completion.status_code == 409, refused_completion.text
+    assert refused_completion.json()["detail"] == "Task is not pending"
+
     pristine_reentry = await client.post(
         f"/api/animals/{animal['id']}/move",
         json={
@@ -478,14 +535,10 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
         headers=owner,
     )
     assert pristine_reentry.status_code == 200, pristine_reentry.text
+    reopened = await _protocol_rows(batch["id"])
+    assert [task.id for task in reopened] == [task.id for task in closed]
+    assert all(_untouched(task) for task in reopened)
 
-    moved_again = await client.post(
-        f"/api/animals/{animal['id']}/move",
-        json=move_out,
-        headers=owner,
-    )
-    assert moved_again.status_code == 200, moved_again.text
-    first_protocol_task = detail.json()["tasks"][0]
     completed = await client.post(
         f"/api/tasks/{first_protocol_task['id']}/complete",
         headers=owner,
@@ -494,15 +547,53 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
 
     refused = await client.post(
         f"/api/animals/{animal['id']}/move",
-        json={
-            "to_bucket": "QUARANTINE",
-            "history_override": True,
-            "reason": "Late correction must not evade completed protocol work",
-        },
+        json=move_out,
         headers=owner,
     )
     assert refused.status_code == 409, refused.text
     assert "protocol has started, ended, or is incomplete" in refused.json()["detail"]
+    after = await _protocol_rows(batch["id"])
+    assert [task.status for task in after].count("PENDING") == 10
+
+
+async def test_two_head_batch_closes_when_last_quarantine_animal_dies_after_override(
+    client: httpx.AsyncClient,
+) -> None:
+    """A is overridden out while B keeps the protocol open; B dies before any
+    duty was worked, and the protocol closes (health-09). Before the fix the
+    sweep saw A ACTIVE in FOUNDATION and left all eleven duties PENDING and
+    unworkable. A, put back, reopens them."""
+    owner = await owner_with_farm(client)
+    batch = await make_batch(client, owner, count=2, create_animals=True)
+    detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
+    assert detail.status_code == 200, detail.text
+    first, second = (int(animal["id"]) for animal in detail.json()["animals"])
+
+    moved = await client.post(
+        f"/api/animals/{first}/move",
+        json={"to_bucket": "FOUNDATION", "history_override": True, "reason": "Bought earlier"},
+        headers=owner,
+    )
+    assert moved.status_code == 200, moved.text
+    assert all(_untouched(task) for task in await _protocol_rows(batch["id"]))
+
+    died = await client.post(
+        f"/api/animals/{second}/status", json={"new_status": "DEAD"}, headers=owner
+    )
+    assert died.status_code == 200, died.text
+    closed = await _protocol_rows(batch["id"])
+    assert len(closed) == 11
+    assert all(_closed_by_the_correction(task) for task in closed), [
+        (task.title, task.status, task.skip_reason) for task in closed
+    ]
+
+    back = await client.post(
+        f"/api/animals/{first}/move",
+        json={"to_bucket": "QUARANTINE", "history_override": True, "reason": "Put her back"},
+        headers=owner,
+    )
+    assert back.status_code == 200, back.text
+    assert all(_untouched(task) for task in await _protocol_rows(batch["id"]))
 
 
 async def test_batch_animal_cannot_reenter_an_incomplete_protocol(
@@ -545,12 +636,17 @@ async def test_batch_animal_cannot_reenter_an_incomplete_protocol(
 async def test_batch_animal_cannot_reenter_after_recorded_protocol_facts(
     client: httpx.AsyncClient,
 ) -> None:
-    """Completion or rejection facts on a still-PENDING protocol row refuse re-entry."""
+    """Completion or rejection facts on a still-PENDING protocol row refuse re-entry.
+
+    health-09: a second goat still in quarantine keeps the protocol open while
+    the first is outside (the last one out closes it), so the facts are
+    stamped on rows that are still PENDING, exactly as before.
+    """
     owner = await owner_with_farm(client)
     identity = await client.get("/api/auth/me", headers=owner)
     assert identity.status_code == 200, identity.text
     owner_id = identity.json()["id"]
-    batch = await make_batch(client, owner, count=1, create_animals=True)
+    batch = await make_batch(client, owner, count=2, create_animals=True)
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
     animal = detail.json()["animals"][0]
@@ -565,6 +661,7 @@ async def test_batch_animal_cannot_reenter_after_recorded_protocol_facts(
         headers=owner,
     )
     assert moved.status_code == 200, moved.text
+    assert all(_untouched(task) for task in await _protocol_rows(batch["id"]))
     reentry = {
         "to_bucket": "QUARANTINE",
         "history_override": True,
@@ -621,6 +718,47 @@ async def test_batch_animal_cannot_reenter_after_recorded_protocol_facts(
     stored = await client.get(f"/api/animals/{animal['id']}", headers=owner)
     assert stored.status_code == 200, stored.text
     assert stored.json()["animal"]["current_bucket"] == "FOUNDATION"
+
+
+async def test_batch_animal_cannot_reopen_a_closed_row_carrying_completion_facts(
+    client: httpx.AsyncClient,
+) -> None:
+    """health-09: only a row the system closed with nothing recorded on it is
+    reopened. A closed row stamped with completion facts (legacy data) keeps
+    the whole protocol closed and the goat outside."""
+    owner = await owner_with_farm(client)
+    identity = await client.get("/api/auth/me", headers=owner)
+    assert identity.status_code == 200, identity.text
+    owner_id = identity.json()["id"]
+    batch = await make_batch(client, owner, count=1, create_animals=True)
+    detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
+    assert detail.status_code == 200, detail.text
+    animal = detail.json()["animals"][0]
+    moved = await client.post(
+        f"/api/animals/{animal['id']}/move",
+        json={"to_bucket": "FOUNDATION", "history_override": True, "reason": "Bought earlier"},
+        headers=owner,
+    )
+    assert moved.status_code == 200, moved.text
+    closed = await _protocol_rows(batch["id"])
+    assert all(_closed_by_the_correction(task) for task in closed)
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(Task)
+            .where(Task.id == closed[0].id)
+            .values(completed_by_id=owner_id, completed_at=utcnow())
+        )
+        await db.commit()
+
+    refused = await client.post(
+        f"/api/animals/{animal['id']}/move",
+        json={"to_bucket": "QUARANTINE", "history_override": True, "reason": "Put her back"},
+        headers=owner,
+    )
+    assert refused.status_code == 409, refused.text
+    assert "protocol has started, ended, or is incomplete" in refused.json()["detail"]
+    after = await _protocol_rows(batch["id"])
+    assert [task.status for task in after] == ["SKIPPED"] * 11
 
 
 async def test_batch_reentry_locks_only_its_own_batch(client: httpx.AsyncClient) -> None:
@@ -706,9 +844,14 @@ async def test_batch_reentry_ignores_tasks_outside_its_batch(client: httpx.Async
 async def test_batch_reentry_refusal_states_both_halves_of_its_reason(
     client: httpx.AsyncClient,
 ) -> None:
-    """The refusal body names the animal, the batch and the protocol, verbatim."""
+    """The refusal body names the animal, the batch and the protocol, verbatim.
+
+    health-09: a second goat keeps the protocol open in quarantine, so the
+    duty is worked there while the first is outside (taking a one-head
+    batch's only goat out closes its protocol instead).
+    """
     owner = await owner_with_farm(client)
-    batch = await make_batch(client, owner, count=1, create_animals=True)
+    batch = await make_batch(client, owner, count=2, create_animals=True)
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
     animal = detail.json()["animals"][0]

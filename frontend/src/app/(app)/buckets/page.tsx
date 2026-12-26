@@ -27,6 +27,7 @@ import { ApiError } from "@/lib/api-client";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatNumber } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { withReturnTo } from "@/lib/permission-navigation";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { safeAppPath } from "@/lib/utils";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
@@ -102,7 +103,12 @@ function BucketCard({ row, canViewAnimals }: { row: BucketBoardRow; canViewAnima
                 <TableRow key={a.id}>
                   <TableCell>
                     {canViewAnimals ? (
-                      <Link href={`/animals/${a.id}`} className="text-primary underline">
+                      // duties-06 (UI-030): the profile's back link says
+                      // 'Back to pens'.
+                      <Link
+                        href={withReturnTo(`/animals/${a.id}`, "/buckets")}
+                        className="text-primary underline"
+                      >
                         {a.tag_number}
                       </Link>
                     ) : (

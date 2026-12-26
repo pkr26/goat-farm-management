@@ -106,10 +106,12 @@ describe("AuthProvider bootstrap — refresh failure handling", () => {
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login"));
   });
 
-  it("a farms failure after a valid refresh does not partially commit the user", async () => {
+  it("a refused farm list after a valid refresh does not partially commit the user", async () => {
+    // security-11: an authoritative refusal (403). A transient failure keeps
+    // the session with the farms unavailable (the next test).
     server.use(
       http.get("/api/auth/farms", () =>
-        HttpResponse.json({ detail: "temporarily unavailable" }, { status: 503 }),
+        HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
       ),
     );
 
@@ -120,6 +122,27 @@ describe("AuthProvider bootstrap — refresh failure handling", () => {
     );
     expect(screen.getByTestId("user")).toHaveTextContent("none");
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login"));
+  });
+
+  it("a transient farms failure after a valid refresh commits the user with no farm, not half a session", async () => {
+    // security-11 (fe-session-transport-1): signed in, farms unavailable. No
+    // farm is selected (nothing farm-scoped can be sent), and no /login trip.
+    server.use(
+      http.get("/api/auth/farms", () =>
+        HttpResponse.json({ detail: "temporarily unavailable" }, { status: 503 }),
+      ),
+    );
+
+    renderWithProviders(<Probe />);
+
+    await waitFor(
+      () => expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+      { timeout: 5000 },
+    );
+    expect(screen.getByTestId("user")).toHaveTextContent(TEST_USER.email);
+    expect(screen.getByTestId("farmId")).toHaveTextContent("none");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replaceMock).not.toHaveBeenCalledWith("/login");
   });
 });
 

@@ -49,7 +49,7 @@ from app.services.health import (
     dose_gives_et,
 )
 from app.services.health_rounds import (
-    NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY,
+    NO_ALBENDAZOLE_BEFORE_GESTATION_DAY,
     ensure_round_snapshot,
     pregnancy_note_kinds,
 )
@@ -235,7 +235,7 @@ async def test_a_doe_past_gestation_day_45_is_marked_only_for_the_live_vaccines(
     reviews mark her LIVE_VACCINE; the day-40 FMD (killed) marks nobody."""
     owner = await owner_with_farm(client)
     bought = today() - timedelta(days=3)
-    batch_id, (doe, _mate) = await buy_batch(client, owner, bought, count=2)
+    batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
     await record_on_arrival(doe, gestation_day=50, recorded_on=bought)
 
     assert (
@@ -244,9 +244,24 @@ async def test_a_doe_past_gestation_day_45_is_marked_only_for_the_live_vaccines(
         )
         == []
     )
-    for key in ("quarantine_ppr_vaccine", "quarantine_goat_pox_vaccine"):
-        body = await review(client, owner, batch_id, await duty(owner, batch_id, key))
-        assert notes_of(body) == [(doe, "LIVE_VACCINE", 53)], key
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # replaced the LIVE_VACCINE mark. The day-10 PPR lists her unmarked (PPR
+    # waits only from gestation day 90); the day-30 Goat Pox leaves her out,
+    # in kid (LIVE_VACCINE_POSSIBLE_PREGNANCY), and her batch mate too, bought
+    # as an adult and not yet scanned open.
+    ppr = await review(
+        client, owner, batch_id, await duty(owner, batch_id, "quarantine_ppr_vaccine")
+    )
+    assert notes_of(ppr) == []
+    assert ppr["target_animal_ids"] == [doe, mate]
+    pox = await review(
+        client, owner, batch_id, await duty(owner, batch_id, "quarantine_goat_pox_vaccine")
+    )
+    assert notes_of(pox) == []
+    assert sorted((d["animal_id"], d["reason"]) for d in pox["deferred"]) == [
+        (doe, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+        (mate, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+    ]
     fmd = await duty(owner, batch_id, "quarantine_fmd_vaccine")
     assert notes_of(await review(client, owner, batch_id, fmd)) == []
 
@@ -262,7 +277,7 @@ async def test_the_marks_read_the_records_date(client: httpx.AsyncClient) -> Non
     assert notes_of(await review(client, owner, batch_id, deworm)) == []
     two_days_ago = today() - timedelta(days=2)
     body = await review(client, owner, batch_id, deworm, event_date=iso(two_days_ago))
-    assert notes_of(body) == [(doe, "NO_BENZIMIDAZOLE", NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY - 1)]
+    assert notes_of(body) == [(doe, "NO_BENZIMIDAZOLE", NO_ALBENDAZOLE_BEFORE_GESTATION_DAY - 1)]
 
 
 async def test_a_herd_deworming_round_marks_an_early_pregnant_doe(
@@ -356,8 +371,11 @@ async def test_a_vaccine_round_carries_no_deworming_mark(client: httpx.AsyncClie
 def test_the_mark_kinds_follow_the_programmes() -> None:
     assert pregnancy_note_kinds(["Deworming"], batch_duty=True) == {"NO_BENZIMIDAZOLE"}
     assert pregnancy_note_kinds(["Deworming"], batch_duty=False) == {"NO_BENZIMIDAZOLE"}
-    assert pregnancy_note_kinds(["PPR"], batch_duty=True) == {"LIVE_VACCINE"}
-    assert pregnancy_note_kinds(["Goat Pox"], batch_duty=True) == {"LIVE_VACCINE"}
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # replaced the LIVE_VACCINE mark (a doe in kid is left out of a live
+    # vaccine), so a live vaccine's review carries no pregnancy mark.
+    assert pregnancy_note_kinds(["PPR"], batch_duty=True) == frozenset()
+    assert pregnancy_note_kinds(["Goat Pox"], batch_duty=True) == frozenset()
     assert pregnancy_note_kinds([ET], batch_duty=True) == {"PRE_KIDDING_ET"}
     assert pregnancy_note_kinds(["FMD"], batch_duty=True) == frozenset()
     # Herd vaccine rounds carry no live-vaccine mark (Q14); a herd round's ET
@@ -365,9 +383,9 @@ def test_the_mark_kinds_follow_the_programmes() -> None:
     # round can come days before it).
     assert pregnancy_note_kinds(["PPR", "Goat Pox"], batch_duty=False) == frozenset()
     assert pregnancy_note_kinds(["PPR", "Goat Pox", ET], batch_duty=False) == {"PRE_KIDDING_ET"}
-    assert NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY == 45
+    assert NO_ALBENDAZOLE_BEFORE_GESTATION_DAY == 45
     # The earliest a pregnancy can be recorded falls inside that window.
-    assert MIN_CONFIRMATION_GESTATION_DAYS < NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY
+    assert MIN_CONFIRMATION_GESTATION_DAYS < NO_ALBENDAZOLE_BEFORE_GESTATION_DAY
 
 
 async def test_open_pregnancy_days_reads_open_confirmed_unkidded_pregnancies(
@@ -686,17 +704,23 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
     client: httpx.AsyncClient,
 ) -> None:
     """Q4's example: a doe's pre-kidding booster six days before the May
-    ET + HS round. The round's ET review names her before anyone doses (its HS
-    review does not), and the round's ET record for her pen needs the vet's
-    word."""
+    ET + HS round. hfu-08 re-baseline (register Q4: the pre-kidding dose
+    counts as ET everywhere): the round credits her ET from that dose, so it
+    asks her for HS only. The review's mark still guards an ET-containing
+    dose the round's credit cannot read: a pen mate's ET + TT dose recorded
+    six days ago without its template (the credit reads linked doses only).
+    The round's ET review names that goat before anyone doses (its HS review
+    does not), and the round's ET record for her pen needs the vet's word."""
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     doe = json_int((await make_animal(client, owner, tag="Q4-DOE"))["id"])
+    typed = json_int((await make_animal(client, owner, tag="Q4-TYPED"))["id"])
     other = json_int((await make_animal(client, owner, tag="Q4-OTHER"))["id"])
     six_days_ago = today() - timedelta(days=6)
     assert (
         await et_dose(client, owner, doe, six_days_ago, template=PRE_KIDDING_ET)
     ).status_code == 201
+    assert (await unlinked_et_dose(client, owner, typed, six_days_ago)).status_code == 201
     async with get_sessionmaker()() as db:
         round_task = Task(
             farm_id=farm_id,
@@ -728,16 +752,16 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
         return json_object(resp.json())
 
     et_review = await pen_review(ET)
-    assert et_review["target_animal_ids"] == [doe, other]
+    assert et_review["target_animal_ids"] == [typed, other]
     assert et_review["recent_et_doses"] == [
-        {"animal_id": doe, "animal_tag": "Q4-DOE", "date": iso(six_days_ago)}
+        {"animal_id": typed, "animal_tag": "Q4-TYPED", "date": iso(six_days_ago)}
     ]
     assert (await pen_review("Haemorrhagic Septicaemia (HS)"))["recent_et_doses"] == []
     refused = await record_round_component(
         client, owner, round_id, bucket="FOUNDATION", component=ET, on=today()
     )
     assert refused.status_code == 409, refused.text
-    assert refused.json()["params"]["tags"] == ["Q4-DOE"]
+    assert refused.json()["params"]["tags"] == ["Q4-TYPED"]
     hs = await record_round_component(
         client,
         owner,
@@ -749,16 +773,38 @@ async def test_a_herd_et_round_review_marks_a_doe_after_her_pre_kidding_dose(
     assert hs.status_code == 201, hs.text
 
 
+async def unlinked_et_dose(
+    client: httpx.AsyncClient, headers: Headers, animal_id: int, on: date
+) -> httpx.Response:
+    """An ET + TT dose recorded without a schedule template: its text names
+    ET and TT, so the record stays unlinked, and the herd rounds' credit
+    (linked doses only) cannot read it, while the ET repeat guard does."""
+    return await client.post(
+        EVENTS,
+        json={
+            "scope": "animal",
+            "animal_id": animal_id,
+            "type": "VACCINE",
+            "disease_target": "ET + TT",
+            "date": iso(on),
+        },
+        headers=headers,
+    )
+
+
 async def q4_round(client: httpx.AsyncClient) -> tuple[Headers, int, int, int]:
-    """Q4's example on a fresh farm: a doe (FOUNDATION) whose pre-kidding
-    booster was six days ago, a pen mate, and a started ET + HS round due
-    today. Returns (owner, doe, other, round id)."""
+    """Q4's example on a fresh farm: a doe (FOUNDATION) whose ET + TT dose
+    was six days ago, a pen mate, and a started ET + HS round due today.
+    Returns (owner, doe, other, round id). hfu-08 re-baseline: her dose is
+    recorded without its template, so the round still asks her for ET (a
+    linked pre-kidding dose is her ET dose since hfu-08, register Q4, and
+    the round credits it)."""
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     doe = json_int((await make_animal(client, owner, tag="Q4-DOE"))["id"])
     other = json_int((await make_animal(client, owner, tag="Q4-OTHER"))["id"])
     assert (
-        await et_dose(client, owner, doe, today() - timedelta(days=6), template=PRE_KIDDING_ET)
+        await unlinked_et_dose(client, owner, doe, today() - timedelta(days=6))
     ).status_code == 201
     async with get_sessionmaker()() as db:
         round_task = Task(
@@ -1095,7 +1141,10 @@ async def test_a_round_dose_after_a_backdated_duty_record_keeps_the_animal_on_it
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     bought = today() - timedelta(days=35)
-    batch_id, animals = await buy_batch(client, owner, bought, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid for 213 days and the one deferral rule leaves
+    # her out of goat pox (a live vaccine) on the round and the duty alike.
+    batch_id, animals = await buy_batch(client, owner, bought, count=2, sex="M")
     # The round needs a member of its own; the batch is in quarantine.
     await make_animal(client, owner, tag="HERD-1")
     async with get_sessionmaker()() as db:
@@ -1174,14 +1223,19 @@ async def test_the_documented_overlap_range_is_what_the_code_gives(
 
 def test_q14_states_each_mark_with_the_codes_numbers() -> None:
     """docs/clinical-signoff.md Q14 gains one sentence per mark; its options
-    stay open."""
+    stay on the page (signoff-answers: decided on 18 December 2026)."""
     from .test_clinical_signoff_doc import decision_fields, squash
 
     current = squash(decision_fields("Q14")["Current behaviour"])
     for phrase in (
-        f"a doe below gestation day {NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY} on the dose day "
-        'is marked "no albendazole: use the closantel option, or ask the vet"',
-        "a pregnant doe is marked at any gestation day: ask the vet before this live vaccine",
+        # health-07 (register H07-VALUES): the farm's drug in the albendazole's place.
+        f"a doe below gestation day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} on the dose day "
+        "is marked \"no albendazole for this doe: fenbendazole in its place, with the farm's "
+        'second dewormer"',
+        # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+        # replaced the live-vaccine mark.
+        "On the day-10 PPR and day-30 Goat Pox no mark is shown any more: the deferral rule "
+        "above leaves her out of the live vaccine instead, and the review lists why",
         f"pending and due within {ET_REPEAT_WINDOW_DAYS} days of the dose day, or overdue, is "
         "marked with its date: give one ET dose and record it once",
         f"within {ET_REPEAT_WINDOW_DAYS} days of another, before or after it",
@@ -1192,7 +1246,7 @@ def test_q14_states_each_mark_with_the_codes_numbers() -> None:
     assert "nothing links it to her pregnancy" not in current
     options = squash(decision_fields("Q14")["Options"])
     assert "Leave a doe recorded pregnant out of the quarantine's albendazole" in options
-    assert decision_fields("Q14")["Answer"].strip().startswith("Open")
+    assert decision_fields("Q14")["Answer"].strip().startswith("Decided 2026-12-18: ")
 
 
 def test_q14_and_the_field_guide_say_the_booster_after_a_late_first_dose_is_saved() -> None:
@@ -1232,8 +1286,11 @@ def test_the_field_guide_explains_the_marks() -> None:
     section = guide.split("## A pregnant doe in quarantine", 1)[1].split("\n## ", 1)[0]
     flat = " ".join(section.split())
     for phrase in (
-        f"below day {NO_BENZIMIDAZOLE_BEFORE_GESTATION_DAY} of her pregnancy",
-        '"Pregnant (day 95): ask the vet before this live vaccine."',
+        f"below day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} of her pregnancy",
+        # herd-round-deferrals-and-spacing re-baseline: the guide's P4 says
+        # which vaccines wait for her, in place of the live-vaccine mark.
+        "She gets no Goat Pox while she is, or may be, in kid, no PPR from day 90 of her "
+        "pregnancy, and no vaccine at all from 2 weeks before kidding to 2 weeks after",
         "Give one ET dose, record it once, and ask the vet which",
         f"within {ET_REPEAT_WINDOW_DAYS} days of another",
         "The vet ordered another ET dose",

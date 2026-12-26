@@ -753,6 +753,8 @@ describe("HealthPage", () => {
     const save = within(dialog).getByRole("button", { name: "Save event" });
     const submitInvalid = async (label: string | RegExp, value: string, message: string) => {
       fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+      // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+      await waitFor(() => expect(save).toBeEnabled());
       await user.click(save);
       expect(await within(dialog).findByText(message)).toBeInTheDocument();
       expect(postBody).toBeNull();
@@ -841,6 +843,8 @@ describe("HealthPage", () => {
       target: { value: "n".repeat(4_000) },
     });
 
+    // medicine-register repair (I24): a backdated record waits for the medicine check to settle.
+    await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
     await waitFor(() => expect(postBody).not.toBeNull());
     expect(postBody).toMatchObject({
@@ -1058,7 +1062,10 @@ describe("HealthPage", () => {
       purchase_batch_id: null,
       expected_animal_ids: [3, 4],
     });
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING" }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } }]);
   });
 
   it("clears a linked animal duty before previewing a bucket scope", async () => {
@@ -1079,7 +1086,10 @@ describe("HealthPage", () => {
     );
 
     await waitFor(() => expect(previewBodies).toHaveLength(1));
-    expect(previewBodies[0]).toEqual({ scope: "bucket", bucket: "BREEDING" });
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies[0]).toEqual({ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } });
   });
 
   it("posts a batch-scoped event with the batch id", async () => {
@@ -1100,7 +1110,10 @@ describe("HealthPage", () => {
       bucket: null,
       expected_animal_ids: [3, 4],
     });
-    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2 }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2, vaccine: { date: farmToday() } }]);
   });
 
   it("auto-opens a bare purchase-batch deep link on the batch scope", async () => {
@@ -1652,7 +1665,10 @@ describe("HealthPage", () => {
       type: "VACCINE",
       task_id: null,
     });
-    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 3 }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 3, vaccine: { date: farmToday() } }]);
   });
 
   it("forgets duty-prefill metadata when a dialog is closed and reopened", async () => {

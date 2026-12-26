@@ -141,6 +141,13 @@ class Task(Base):
     due_date: Mapped[date]
     status: Mapped[str] = mapped_column(String(10), default=TaskStatus.PENDING.value)
     animal_id: Mapped[int | None] = mapped_column(ForeignKey("animals.id"), index=True)
+    # The mark of a step of a purchase batch's quarantine protocol: the
+    # day-45 release, the occupied-batch skip guard, batch_protocol_state and
+    # the protocol closure read every linked row as one. Its only writer is
+    # services._common._add_protocol_task (spawn_next_occurrence copies an
+    # existing row's); tests/test_task_batch_link_writers.py fails on any
+    # other writer in the app, the scripts or a migration's SQL. A duty that
+    # is about a batch names it in title_args (medicine-fu-01 repair).
     purchase_batch_id: Mapped[int | None] = mapped_column(
         ForeignKey("purchase_batches.id"), index=True
     )

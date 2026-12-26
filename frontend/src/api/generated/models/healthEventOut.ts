@@ -6,6 +6,7 @@
  */
 import type { HealthEventOutRoute } from './healthEventOutRoute';
 import type { HealthEventOutType } from './healthEventOutType';
+import type { HealthEventProductOut } from './healthEventProductOut';
 
 export interface HealthEventOut {
   id: number;
@@ -41,4 +42,19 @@ export interface HealthEventOut {
   voided_by_id?: number | null;
   void_reason?: string | null;
   entry_id?: number | null;
+  substances?: string[];
+  withdrawal_rule_until?: string | null;
+  withdrawal_rule?: string | null;
+  withdrawal_authority?: string | null;
+  course_days?: number | null;
+  manure_heap_until?: string | null;
+  medicine_cautions?: string[];
+  dosed_on?: string | null;
+  no_medicine_given?: boolean;
+  products?: HealthEventProductOut[];
+  prescription_ref?: string | null;
+  reserve_justification_kind?: string | null;
+  reserve_justification?: string | null;
+  prescription_state?: string | null;
+  deferral_reasons?: string[];
 }

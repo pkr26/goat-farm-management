@@ -34,9 +34,17 @@ SICK = "Sick - vet deferred"
 
 
 async def _herd(client: httpx.AsyncClient, headers: Headers) -> tuple[int, int, int]:
-    """The finding's cohort: G-003 and G-004 in Breeding, a snapshotted PPR round."""
-    g3 = json_int((await make_animal(client, headers, tag="G-003", bucket="BREEDING"))["id"])
-    g4 = json_int((await make_animal(client, headers, tag="G-004", bucket="BREEDING"))["id"])
+    """The finding's cohort: G-003 and G-004 in Breeding, a snapshotted PPR round.
+
+    herd-round-deferrals-and-spacing re-baseline: bucks, since a doe in
+    BREEDING may be in kid and the one deferral rule leaves her out of PPR
+    until her service, scan or kidding is recorded (the round would close)."""
+    g3 = json_int(
+        (await make_animal(client, headers, tag="G-003", sex="M", bucket="BREEDING"))["id"]
+    )
+    g4 = json_int(
+        (await make_animal(client, headers, tag="G-004", sex="M", bucket="BREEDING"))["id"]
+    )
     task_id = await _seed_herd_round_task(headers, PPR_ROUND)
     return g3, g4, task_id
 

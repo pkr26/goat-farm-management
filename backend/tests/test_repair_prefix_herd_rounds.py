@@ -379,9 +379,9 @@ async def test_newborns_leave_the_herd_round_and_the_kids_course_doses_them(
 ) -> None:
     """The November Goat Pox round declared on 1 Nov listed a kid born on
     1 Oct. Dosing it from that list gives a live dose at one month, and the
-    course doses the kid again at 3 months (the early dose is no valid
+    course doses the kid again at 4 months (the early dose is no valid
     primary dose). The repair excludes only the kid; a round whose remaining
-    target is a newborn closes; the kid's 3-month round still asks for it."""
+    target is a newborn closes; the kid's 4-month round still asks for it."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -425,14 +425,15 @@ async def test_newborns_leave_the_herd_round_and_the_kids_course_doses_them(
     ppr_task = await _task(ppr)
     assert (ppr_task.status, ppr_task.completed_by_id) == ("DONE", owner_id)
 
-    # The kid reaches 3 months on 1 Jan 2026: its first-dose round lists it
-    # and asks for every 3-month dose, Goat Pox and PPR included.
-    freeze_business_date(monkeypatch, date(2026, 1, 1))
+    # The kid reaches 4 months on 1 Feb 2026 (health-07): its first-dose
+    # round lists it and asks for every 4-month dose, Goat Pox and PPR
+    # included.
+    freeze_business_date(monkeypatch, date(2026, 2, 1))
     await run_ensure(farm_id)
     (first,) = [
         task
         for task in await young_stock_rounds(farm_id, FIRST_DOSE)
-        if task.title_args.get("age_months") == 3
+        if task.title_args.get("age_months") == 4
     ]
     assert kid in await round_target_ids(first.id)
     assert [row for row in await _coverage(first.id) if row[0] == kid] == []
@@ -442,15 +443,18 @@ async def test_newborns_leave_the_herd_round_and_the_kids_course_doses_them(
     assert lines == []
 
 
-async def test_age_gate_spares_ccpp_and_kids_already_dosed(
+async def test_age_gate_spares_deworming_and_kids_already_dosed(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a course programme gates: the CCPP and deworming rounds keep
-    every age. A kid that already holds the round's dose keeps its recorded
-    evidence."""
+    """Since health-07 every round is gated by its programmes' first-dose
+    ages (register Q5): the repair's age gate excludes the one-month kid
+    from the CCPP round (CCPP's placeholder 3 months). The deworming round
+    keeps every age here (the repair's age gate settles vaccine rounds only).
+    A kid that already holds the round's dose keeps its recorded evidence."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
+    owner_id = await _owner_id(client, headers)
     kid = json_int(
         (await make_kid(client, headers, "CCPP-KID", sex="M", born=date(2025, 10, 1)))["id"]
     )
@@ -474,15 +478,17 @@ async def test_age_gate_spares_ccpp_and_kids_already_dosed(
 
     _totals, lines = await _run(script, farm_id, apply=True)
 
-    assert lines == []
-    for task_id in (ccpp, deworm, pox):
+    assert lines == [_line(farm_id, ccpp, age_gate=1)]
+    assert await _exclusions(ccpp) == [(kid, script["AGE_GATE_REASON"], owner_id)]
+    for task_id in (deworm, pox):
         assert await _exclusions(task_id) == []
     assert await _coverage(pox) == [(dosed, "Goat Pox", event_id)]
 
 
-async def test_et_hs_round_gates_at_ets_four_months(client: httpx.AsyncClient) -> None:
-    """ET + HS is gated at ET's first-dose age, as the fixed snapshot is: a
-    kid of three and a half months leaves it for the 4-month kids' round."""
+async def test_et_hs_round_gates_at_four_months(client: httpx.AsyncClient) -> None:
+    """ET + HS is gated at the oldest first-dose age of its programmes, HS's
+    4 months since health-07 (ET's is 2), as the fixed snapshot is: a kid of
+    three and a half months leaves it (its ET comes from the kids' rounds)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -528,7 +534,7 @@ async def test_a_lone_protocol_fmd_dose_counts_only_until_its_booster_date(
     client: httpx.AsyncClient, days_since_arrival: int, booster_ahead: bool
 ) -> None:
     """The day-40 protocol FMD dose primes the course; its booster falls due
-    3.5 weeks later. Released on day 45, the arrivals owe nothing before that
+    28 days later. Released on day 45, the arrivals owe nothing before that
     date: a round dose now would be a premature second dose. From that date
     the round's FMD dose is their booster, so the round keeps asking."""
     script = _load()

@@ -11,12 +11,19 @@ import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import security
+from app import audit, security
 from app.api import auth as auth_api
 from app.core.config import Settings, get_settings
 from app.db import get_sessionmaker
 from app.deps import active_membership
-from app.models import Farm, FarmMembership, RefreshSession, TotpRecoveryCode, User
+from app.models import (
+    Farm,
+    FarmMembership,
+    RefreshSession,
+    SecurityEvent,
+    TotpRecoveryCode,
+    User,
+)
 from app.ratelimit import auth_limiter
 from app.schemas.common import MAX_INT32_ID
 from app.security import (
@@ -304,6 +311,99 @@ async def test_pin_logout_from_a_compacted_predecessor_commits_family_revocation
     set_refresh_cookie(client, successor)
     assert (await client.post("/api/auth/refresh")).status_code == 401
     assert (await client.get("/api/team", headers=owner)).status_code == 200
+
+
+async def _alarm_count() -> int:
+    """The stolen-session alarms raised so far (auth.refresh.family_revoked)."""
+    async with get_sessionmaker()() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(SecurityEvent)
+                .where(SecurityEvent.event == "auth.refresh.family_revoked")
+            )
+            or 0
+        )
+
+
+@pytest.mark.parametrize("bearer", ["fresh", "expired"])
+@pytest.mark.parametrize("presented", ["successor", "consumed-in-grace", "consumed-after-grace"])
+async def test_pin_logout_with_the_click_time_bearer_revokes_the_family(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, presented: str, bearer: str
+) -> None:
+    """security-12: End shift's logout queued behind a slow refresh, as the
+    server sees it. The tablet sends the bearer installed at the tap, minted
+    before the rotation and, after 30 idle minutes, expired; the cookie is
+    whichever the jar holds when the refresh lets the cookie lock go: the
+    successor if its answer landed, otherwise the consumed predecessor, inside
+    the 30 s grace or after it. Every pair ends the whole family, raises no
+    stolen-session alarm and, for the expired bearer, charges no invalid-token
+    budget."""
+    _configure(monkeypatch, refresh_reuse_grace_seconds=30)
+    owner = await owner_with_farm(client, f"s12-logout-{presented}-{bearer}@farm.in")
+    membership, farm = await _make_pin_worker(
+        client, owner, email=f"s12-logout-worker-{presented}-{bearer}@farm.in"
+    )
+    login = await _worker_login(client, farm, membership, "4321")
+    assert login.status_code == 200, login.text
+    tap_bearer = login.json()["access_token"]
+    predecessor = _cookie(client)
+    rotated = await client.post("/api/auth/refresh")
+    assert rotated.status_code == 200, rotated.text
+    successor = _cookie(client)
+    assert successor != predecessor
+    if presented == "consumed-after-grace":
+        async with get_sessionmaker()() as db:
+            await db.execute(
+                update(RefreshSession)
+                .where(RefreshSession.jti == _claims(predecessor).jti)
+                .values(consumed_at=utcnow() - timedelta(seconds=31))
+            )
+            await db.commit()
+    alarms = await _alarm_count()
+    if bearer == "expired":
+        payload, expired = security._decode_payload_result(tap_bearer, "access")
+        assert payload is not None and not expired
+        after_expiry = datetime.fromtimestamp(int(payload["exp"]), UTC) + timedelta(minutes=2)
+
+        class ClockDateTime(datetime):
+            @classmethod
+            def now(cls, tz: tzinfo | None = None) -> Self:
+                return cls.fromtimestamp(after_expiry.timestamp(), tz)
+
+        # Only the 30-minute access token expires: the 12 h PIN refresh
+        # session and the API's own clock are untouched.
+        monkeypatch.setattr(security, "datetime", ClockDateTime)
+        decoded = security.decode_access_claims_result(tap_bearer)
+        assert decoded.claims is None and decoded.expired
+        _configure(monkeypatch, auth_rate_limit_enabled=True, auth_rate_limit_max_attempts=1)
+        auth_limiter.clear()
+        audit.drain_transient_security_signals()
+    cookie = successor if presented == "successor" else predecessor
+    set_refresh_cookie(client, cookie)
+    logged_out = await client.post(
+        "/api/auth/logout", headers={"Authorization": f"Bearer {tap_bearer}"}
+    )
+    assert logged_out.status_code == 204, logged_out.text
+    if bearer == "expired":
+        signals = audit.drain_transient_security_signals()
+        assert signals.get("auth.token.invalid", 0) == 0, signals
+        assert signals.get("auth.refresh.invalid", 0) == 0, signals
+        # The expired bearer was not charged to the invalid-token budget:
+        # the same pair again is a 204, not that budget's 429.
+        set_refresh_cookie(client, cookie)
+        again = await client.post(
+            "/api/auth/logout", headers={"Authorization": f"Bearer {tap_bearer}"}
+        )
+        assert again.status_code == 204, again.text
+    assert await _family_revoked(predecessor)
+    assert await _family_revoked(successor)
+    assert await _alarm_count() == alarms
+    _configure(monkeypatch, auth_rate_limit_enabled=False)
+    for ended in (predecessor, successor):
+        set_refresh_cookie(client, ended)
+        assert (await client.post("/api/auth/refresh")).status_code == 401
+    assert await _alarm_count() == alarms
 
 
 def _invalid_code(secret: str) -> str:

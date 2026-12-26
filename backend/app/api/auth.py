@@ -1130,7 +1130,9 @@ async def worker_roster(
     # from request.cookies, so the OpenAPI operation is unchanged). Its calls skip both anonymous
     # budgets below and are charged a budget of their own, so callers elsewhere cannot empty the
     # farm tablet's name list. A missing, malformed, unknown, revoked or idle-expired cookie, and
-    # another farm's, take the anonymous path exactly as before.
+    # another farm's, take the anonymous path exactly as before. The same cookie also gives PIN
+    # sign-in on that tablet budgets of its own (tab-fu-01, worker_login), so failures from
+    # elsewhere never lock its workers out; it unlocks nothing without the PIN.
     device_token = presented_tablet_token(request)
     device = await live_tablet_device(db, farm_id, device_token)
     if device is not None:
@@ -1251,12 +1253,40 @@ async def worker_login(
     After a correct PIN, an account with active TOTP or a required password change
     receives a distinct 403 directing it to the appropriate authentication flow."""
     s = get_settings()
-    identity_key = f"{_client_key(request)}|{payload.farm_id}|{payload.membership_id}"
-    # IP-agnostic per-membership budget: rotating source addresses cannot reset
-    # it. This is a bounded-window hard ceiling, so verification stops after
-    # the budget rather than accepting the eventual correct guess.
-    account_key = f"{payload.farm_id}|{payload.membership_id}"
-    spray_key = f"{_client_key(request)}|{payload.farm_id}"
+    # tab-fu-01: PIN sign-in on a tablet a manager enrolled for THIS farm (its device cookie is read
+    # from request.cookies, so the OpenAPI operation is unchanged) is charged device-keyed buckets
+    # of the anonymous ones' sizes and window instead of them: identity per (device, farm,
+    # membership), spray per (device, farm), and a per-worker ceiling per (device, membership) in
+    # WORKER_PIN_DEVICE_ACCOUNT_SCOPE. Failures from anywhere else never spend them, so nobody who
+    # read the roster can lock the shed tablet's crew out by spending a worker's address-free
+    # ceiling. The tablet's own failures spend no anonymous bucket either: this path never checks,
+    # charges or resets one. A missing, malformed, doubled, unknown, revoked or idle-expired cookie,
+    # and another farm's, take the anonymous path with exactly its old keys. The cookie unlocks
+    # nothing without the PIN.
+    # Trade-off: per worker, the most guesses per window are 30 anonymous plus 30 per live enrolled
+    # tablet (10 in practice: a device serves one farm, so its identity bucket binds first). That is
+    # negligible against 12-digit production PINs; enrolment is manager-only and capped at 50 live
+    # tablets per farm (api/team.py MAX_LIVE_TABLETS_PER_FARM).
+    # The lookup is one indexed SELECT, made only for exactly one well-formed cookie; the rollback
+    # after the credential snapshot below still ends its read transaction before Argon2.
+    device = await live_tablet_device(db, payload.farm_id, presented_tablet_token(request))
+    if device is None:
+        identity_key = f"{_client_key(request)}|{payload.farm_id}|{payload.membership_id}"
+        # IP-agnostic per-membership budget: rotating source addresses cannot reset
+        # it. This is a bounded-window hard ceiling, so verification stops after
+        # the budget rather than accepting the eventual correct guess.
+        account_scope = WORKER_PIN_ACCOUNT_SCOPE
+        account_key = f"{payload.farm_id}|{payload.membership_id}"
+        spray_key = f"{_client_key(request)}|{payload.farm_id}"
+        blocked_scope = WORKER_PIN_SCOPE
+    else:
+        # Plain strings now: the rollbacks below expire the ORM row.
+        device_digest = device.token_sha256
+        identity_key = f"dev:{device_digest}|{payload.farm_id}|{payload.membership_id}"
+        account_scope = WORKER_PIN_DEVICE_ACCOUNT_SCOPE
+        account_key = f"{device_digest}|{payload.membership_id}"
+        spray_key = f"dev:{device_digest}|{payload.farm_id}"
+        blocked_scope = WORKER_PIN_DEVICE_ACCOUNT_SCOPE
 
     def _hard_blocked() -> bool:
         return bool(
@@ -1275,7 +1305,7 @@ async def worker_login(
                     s.worker_pin_rate_limit_window_seconds,
                 )
                 or auth_limiter.is_blocked(
-                    WORKER_PIN_ACCOUNT_SCOPE,
+                    account_scope,
                     account_key,
                     s.worker_pin_rate_limit_max_attempts * WORKER_PIN_ACCOUNT_LIMIT_MULTIPLIER,
                     s.worker_pin_rate_limit_window_seconds,
@@ -1284,7 +1314,7 @@ async def worker_login(
         )
 
     if _hard_blocked():
-        metrics.record_auth_rate_limit_rejection(WORKER_PIN_SCOPE)
+        metrics.record_auth_rate_limit_rejection(blocked_scope)
         raise _too_many_attempts(s.worker_pin_rate_limit_window_seconds)
 
     generic = HTTPException(status_code=401, detail="Invalid PIN.")
@@ -1301,7 +1331,7 @@ async def worker_login(
                 max_attempts=s.worker_pin_rate_limit_max_attempts,
             )
             auth_limiter.record(
-                WORKER_PIN_ACCOUNT_SCOPE,
+                account_scope,
                 account_key,
                 s.worker_pin_rate_limit_window_seconds,
                 max_attempts=s.worker_pin_rate_limit_max_attempts
@@ -1354,7 +1384,7 @@ async def worker_login(
         # have recorded the threshold immediately before releasing its slot; no expensive work
         # starts from a stale limiter observation.
         if _hard_blocked():
-            metrics.record_auth_rate_limit_rejection(WORKER_PIN_SCOPE)
+            metrics.record_auth_rate_limit_rejection(blocked_scope)
             raise _too_many_attempts(s.worker_pin_rate_limit_window_seconds)
         pin_work_started = True
         ok, _needs_rehash = await reservation.run(
@@ -1377,7 +1407,7 @@ async def worker_login(
     async def _failed() -> NoReturn:
         await _charge_failure_ledgers()
         if s.auth_rate_limit_enabled and auth_limiter.is_blocked(
-            WORKER_PIN_ACCOUNT_SCOPE,
+            account_scope,
             account_key,
             s.worker_pin_rate_limit_max_attempts * WORKER_PIN_ACCOUNT_LIMIT_MULTIPLIER,
             s.worker_pin_rate_limit_window_seconds,
@@ -1385,7 +1415,7 @@ async def worker_login(
             # The request that consumes the last allowance announces the
             # temporary lock immediately; later requests are rejected before
             # another expensive verification.
-            metrics.record_auth_rate_limit_rejection(WORKER_PIN_ACCOUNT_SCOPE)
+            metrics.record_auth_rate_limit_rejection(account_scope)
             raise _too_many_attempts(s.worker_pin_rate_limit_window_seconds)
         raise generic
 
@@ -1482,9 +1512,11 @@ async def worker_login(
     if s.auth_rate_limit_enabled:
         # A success clears only the failure counts of the membership that authenticated; the (IP,
         # farm) spray bucket is NEVER reset by a success — same rule as _reset_login_failures, so
-        # one valid PIN cannot refresh an attacker's spray budget.
+        # one valid PIN cannot refresh an attacker's spray budget. On an enrolled tablet these are
+        # its own identity and per-worker buckets: its spray bucket stays, and nothing anonymous
+        # is cleared, so a sign-in on the tablet never refreshes anyone else's budget.
         auth_limiter.reset(WORKER_PIN_SCOPE, identity_key)
-        auth_limiter.reset(WORKER_PIN_ACCOUNT_SCOPE, account_key)
+        auth_limiter.reset(account_scope, account_key)
     return LoginOut(access_token=out.access_token, token_type=out.token_type, user=out.user)
 
 
@@ -2676,6 +2708,11 @@ TOTP_CHALLENGE_INVALID_SCOPE = "totp-challenge-invalid"
 # memberships cannot multiply the budget.
 WORKER_PIN_SCOPE = "worker-pin"
 WORKER_PIN_ACCOUNT_SCOPE = "worker-pin-account"
+# tab-fu-01: an enrolled tablet's PIN sign-ins are charged device-keyed buckets instead: the
+# identity and spray scopes keyed 'dev:<token_sha256>|<farm>[|<membership>]', and this per-worker
+# ceiling keyed '<token_sha256>|<membership>' (the account ceiling's size). Every budget refusal on
+# that path is counted under this scope.
+WORKER_PIN_DEVICE_ACCOUNT_SCOPE = "worker-pin-device-account"
 WORKER_PIN_ACCOUNT_LIMIT_MULTIPLIER = 3
 WORKER_PIN_SPRAY_SCOPE = "worker-pin-spray"
 WORKER_PIN_RESERVATION_SCOPE = "worker-pin-work"
