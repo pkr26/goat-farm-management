@@ -2303,9 +2303,10 @@ def single_drench_group(event_type: str, substances: Sequence[str]) -> bool:
 
 def json_array_literal(values: Sequence[str]) -> str:
     """The JSONB array literal of ``values`` for a CHECK (no quoting needed:
-    every code is [a-z_A-Z]+)."""
+    every code is [a-z_A-Z0-9]+, herd-round-deferrals-and-spacing's
+    FAMACHA_4_5 included)."""
     for value in values:
-        if not re.fullmatch(r"[A-Za-z_]+", value):
+        if not re.fullmatch(r"[A-Za-z0-9_]+", value):
             raise ValueError(f"not a vocabulary code: {value!r}")
     return "[" + ", ".join(f'"{value}"' for value in values) + "]"
 

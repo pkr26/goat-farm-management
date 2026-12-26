@@ -51,10 +51,18 @@ cautioned for a male of the lot (BAKRID_WITHDRAWAL), whatever names that
 row's hold, judged from its first dose day (the lot clause's own day) against
 every Bakrid the hold reaches, and once he is dosed he leaves the lot:
 ``qurbani_cohort`` and the dashboard's Qurbani count share one withdrawal
-clause (``withdrawal_clear_on``). Treatment is never withheld. The herd and
-booster rounds, the kids' rounds, the quarantine dose days and the FAMACHA
-rounds are put on it by later clusters. All dates are the farm's business
-dates, which callers supply.
+clause (``withdrawal_clear_on``). Treatment is never withheld.
+
+Since herd-round-deferrals-and-spacing every vaccine list reads it through
+the one deferral rule (services/vaccine_deferrals: BAKRID_FMD and
+BAKRID_VACCINE): the herd rounds, the kids' and booster rounds, the owed-dose
+rounds, a purchase batch's protocol duties, a goat's own vaccine duty and a
+one-goat or pen record leave a male of the lot out of FMD from
+``vaccine_hold_bakrid``'s 60 days and of every other vaccine from its 28
+days, and his doses are owed on ``bakrid_catch_up_day``, when the sweep's
+owed-dose round of that day asks them (services/cadence). The routine-FAMACHA
+hold (no routine scoring from Bakrid - 28 to the catch-up) belongs to
+tst-scores. All dates are the farm's business dates, which callers supply.
 """
 
 from collections.abc import Callable

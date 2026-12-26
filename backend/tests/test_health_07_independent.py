@@ -784,6 +784,12 @@ async def test_the_four_month_round_credits_fmd_ten_days_early_but_not_a_live_do
     for name in ("PPR", "Goat Pox"):
         await seed_dose(farm_id, seven_early, name, date(2025, 11, 19))
     await seed_dose(farm_id, fifteen_early, "FMD", date(2025, 11, 11))
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses are on
+    # record, so no kids' ET round asks their ET while the 4-month round asks
+    # their FMD (the one deferral rule holds FMD 7 days after an ET ask).
+    for kid in (ten_early, seven_early, fifteen_early):
+        await seed_dose(farm_id, kid, ET, born + timedelta(days=60))
+        await seed_dose(farm_id, kid, ET, born + timedelta(days=88))
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)

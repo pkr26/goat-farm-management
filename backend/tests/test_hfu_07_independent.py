@@ -672,8 +672,11 @@ async def test_a_two_kid_booster_round_keeps_asking_the_kid_that_lived(
         )
         for name in ("PPR", "Goat Pox"):
             await seed_dose(farm_id, kid_id, name, date(2025, 11, 3))
-        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 1))
-        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 26))
+        # herd-round-deferrals-and-spacing re-baseline: the ET course ends on
+        # 24 Dec (it was 1 and 26 Dec), outside the week before the 1 Jan
+        # sweep: the one deferral rule holds FMD 7 days after an ET dose.
+        await seed_dose(farm_id, kid_id, ET, date(2025, 11, 29))
+        await seed_dose(farm_id, kid_id, ET, date(2025, 12, 24))
         await seed_dose(farm_id, kid_id, "FMD", date(2025, 12, 11))
         kids.append(kid_id)
     freeze_business_date(monkeypatch, JANUARY)

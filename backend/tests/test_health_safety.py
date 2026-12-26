@@ -352,7 +352,10 @@ async def test_largest_int32_purchase_batch_id_is_still_treatable(
         )
         await db.commit()
 
-    batch = await make_batch(client, owner, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe of unknown age may be in kid: no unnamed
+    # vaccine) does not leave the batch out of the record this test makes.
+    batch = await make_batch(client, owner, count=2, sex="M")
     assert batch["id"] == 2_147_483_647
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text

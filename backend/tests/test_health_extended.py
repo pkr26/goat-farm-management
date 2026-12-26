@@ -27,6 +27,7 @@ from app.db import get_sessionmaker
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm, provisioned_worker_login
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_tasks_extended import add_worker, make_custom_role, worker_headers
 from .type_helpers import Headers, JsonObject, json_object, json_objects
 
@@ -139,6 +140,16 @@ async def complete_quarantine_prerequisites(
         if task["category"] == "BUCKET_MOVE":
             continue
         if task["category"] in {"VACCINE", "DEWORMING"}:
+            # herd-round-deferrals-and-spacing: the duty's own (linked) review,
+            # which leaves out the goats the one deferral rule defers today
+            # (the default all-female batch of unknown age gets no goat pox:
+            # its day-30 duty closes on an empty set).
+            reviewed = await client.post(
+                "/api/health/events/preview",
+                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task["id"]},
+                headers=headers,
+            )
+            assert reviewed.status_code == 200, reviewed.text
             response = await post_event(
                 client,
                 headers,
@@ -146,6 +157,7 @@ async def complete_quarantine_prerequisites(
                 purchase_batch_id=batch_id,
                 type=task["category"],
                 task_id=task["id"],
+                expected_animal_ids=reviewed.json()["target_animal_ids"],
             )
         else:
             response = await client.post(f"/api/tasks/{task['id']}/complete", headers=headers)
@@ -673,10 +685,31 @@ async def test_batch_scope_ends_with_quarantine_release(
         client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
     )
     assert resp.status_code == 400, resp.text
-    events = await record_event(
-        client, headers, scope="bucket", bucket="FOUNDATION", type="VACCINE"
+    # herd-round-deferrals-and-spacing repair 1 (RI9): the released does were
+    # bought 50 days ago, so the one deferral rule's bought-doe clause (may be
+    # in kid for 213 days) leaves them out of an unnamed vaccine: their
+    # protocol PPR dose is an adult PPR dose, so the first reason that reads
+    # one is PPR_POSSIBLE_PREGNANCY; the record names exactly those goats as
+    # already given it.
+    preview = await client.post(
+        "/api/health/events/preview",
+        json={"scope": "bucket", "bucket": "FOUNDATION"},
+        headers=headers,
     )
-    assert len(events) == 2
+    assert preview.status_code == 200, preview.text
+    saved = await post_vaccine_answering(
+        client,
+        headers,
+        {
+            "scope": "bucket",
+            "bucket": "FOUNDATION",
+            "type": "VACCINE",
+            "expected_animal_ids": preview.json()["target_animal_ids"],
+        },
+        given_anyway={animal["id"]: {"PPR_POSSIBLE_PREGNANCY"} for animal in detail["animals"]},
+    )
+    assert saved.status_code == 201, saved.text
+    assert len(saved.json()) == 2
 
 
 async def test_scope_excludes_dead_animals(client: httpx.AsyncClient) -> None:
@@ -2987,7 +3020,11 @@ async def test_batch_events_visible_in_health_log_with_batch_link(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await owner_with_farm(client)
-    batch = await make_batch(client, headers, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
+    batch = await make_batch(client, headers, count=2, sex="M")
     await record_event(
         client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
     )
@@ -3138,7 +3175,11 @@ async def test_schedule_last_done_uses_latest_matching_event(client: httpx.Async
 async def test_health_log_orders_across_mixed_scopes(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     animal = await make_animal(client, headers, tag="SOLO-1")
-    batch = await make_batch(client, headers, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
+    batch = await make_batch(client, headers, count=2, sex="M")
     old = today() - timedelta(days=5)
     await record_event(
         client, headers, animal_id=animal["id"], type="TREATMENT", date=iso(old), notes="old"
@@ -3271,12 +3312,17 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
     supplier named after a disease used to decide which programme item a
     quarantine duty belonged to."""
     headers = await owner_with_farm(client)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (a doe bought at 6 months or older, or of unknown
+    # age, may be in kid for 213 days: no live or unnamed vaccine) does not
+    # leave the batch out of the vaccine this test records.
     batch = await make_batch(
         client,
         headers,
         count=1,
         supplier="PPR Traders",
         date=iso(today() - timedelta(days=50)),
+        sex="M",
     )
     detail = await get_batch(client, headers, batch["id"])
     et_task = next(t for t in detail["tasks"] if "ET + Tetanus" in t["title"])
@@ -3299,6 +3345,9 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
     assert half.json()["detail"] == "Disease target does not match the linked task"
 
     # The correct entry is accepted and filed under the real programme item.
+    # herd-round-deferrals-and-spacing re-baseline: given 30 days ago, so the
+    # FMD dose below is not within the week after it (the one deferral rule
+    # holds FMD 7 days after an ET or tetanus dose, register CAL-FMD).
     events = await record_event(
         client,
         headers,
@@ -3308,6 +3357,7 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
         product_name="Raksha-ET",
         disease_target="ET + TT",
         task_id=et_task["id"],
+        date=iso(today() - timedelta(days=30)),
     )
     assert events[0]["schedule_template_name"] == "Enterotoxaemia (ET)"
 
@@ -3759,7 +3809,10 @@ async def test_schedule_templates_lists_the_only_names_events_accept(
         "/api/animals",
         json={
             "tag_number": "TPL-1",
-            "sex": "F",
+            # herd-round-deferrals-and-spacing re-baseline: a buck, since a doe
+            # in BREEDING or just bought may be in kid, and the one deferral
+            # rule leaves her out of a live vaccine such as the first template.
+            "sex": "M",
             "source": "PURCHASED",
             "current_bucket": "BREEDING",
         },

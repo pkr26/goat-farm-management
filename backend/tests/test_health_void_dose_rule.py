@@ -255,7 +255,9 @@ async def test_u04_a_dose_recorded_through_each_duty_gives_what_the_duty_gives(
     dose of exactly programmes_given_by_task(its duty)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    batch_id = await purchase_batch(client, owner, ago(44), count=1)
+    # herd-round-deferrals-and-spacing re-baseline: a buck, so every duty
+    # doses him (a bought doe may be in kid: no day-30 goat pox).
+    batch_id = await purchase_batch(client, owner, ago(44), count=1, sex="M")
     duties = sorted(
         (
             task
@@ -269,7 +271,14 @@ async def test_u04_a_dose_recorded_through_each_duty_gives_what_the_duty_gives(
     for duty in duties:
         previewed = await client.post(
             "/api/health/events/preview",
-            json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+            json={
+                "scope": "batch",
+                "purchase_batch_id": batch_id,
+                "task_id": duty.id,
+                # herd-round-deferrals-and-spacing: reviewed on the day it is
+                # recorded, as the writer judges the deferrals.
+                "event_date": duty.due_date.isoformat(),
+            },
             headers=owner,
         )
         (row,) = await record(

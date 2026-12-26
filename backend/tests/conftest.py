@@ -79,6 +79,8 @@ from app.db import get_engine, get_sessionmaker, reset_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.seed import seed_reference_data  # noqa: E402
 from app.services import bakrid_guard as _bakrid_guard  # noqa: E402
+from app.services import cadence as _cadence  # noqa: E402
+from app.services import health_rounds as _health_rounds  # noqa: E402
 from app.services import medicines as _medicines  # noqa: E402
 from app.simulation import market as _market  # noqa: E402
 
@@ -175,6 +177,34 @@ def _medicine_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPat
         return _bakrid_guard.guarded_bakrid(day)
 
     monkeypatch.setattr(_medicines, "guarded_bakrid", guarded)
+
+
+@pytest.fixture(autouse=True)
+def _deferral_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """herd-round-deferrals-and-spacing: the one deferral rule's Bakrid lot
+    (the facts loader's Qurbani lots, read through health_rounds'
+    vaccine_hold_bakrid and festival_hold_bakrid) and the cadence's catch-up
+    day see no Bakrid unless the test placed one, as the medicine path's do
+    (above): a vaccine test passes on any real date. A test that patches the
+    calendar gets the guard's own answer, read at call time. The pure rule
+    (services/vaccine_deferrals) is untouched: its tests build the lots by
+    hand."""
+
+    def placed(read: Callable[..., date | None]) -> Callable[..., date | None]:
+        def guarded(*args: object, **kwargs: object) -> date | None:
+            if _market.BAKRID_DATES_BY_YEAR is _REAL_BAKRID_CALENDAR:
+                return None
+            return read(*args, **kwargs)
+
+        return guarded
+
+    monkeypatch.setattr(
+        _health_rounds, "vaccine_hold_bakrid", placed(_bakrid_guard.vaccine_hold_bakrid)
+    )
+    monkeypatch.setattr(
+        _health_rounds, "festival_hold_bakrid", placed(_bakrid_guard.festival_hold_bakrid)
+    )
+    monkeypatch.setattr(_cadence, "guarded_bakrid", placed(_bakrid_guard.guarded_bakrid))
 
 
 @pytest.fixture(autouse=True)
@@ -301,6 +331,8 @@ IDEMPOTENCY_REQUIRED_PATHS = {
     "/api/feeding/inventory-add",  # normalized: /api/feeding/inventory/{id}/add
     "/api/feeding/records-void",  # normalized: /api/feeding/records/{id}/void
     "/api/health/events-void",  # normalized: /api/health/events/{id}/void
+    # herd-round-deferrals-and-spacing (R29): voiding a 'Not fit today' mark.
+    "/api/health/fitness-marks-void",  # normalized: /api/health/fitness-marks/{id}/void
     "/api/purchases/new",
     "/api/auth/farms",
 }
@@ -333,6 +365,8 @@ async def _auto_idempotency_key(request: httpx.Request) -> None:
         path = "/api/feeding/records-void"
     if re.fullmatch(r"/api/health/events/-?\d+/void", path):
         path = "/api/health/events-void"
+    if re.fullmatch(r"/api/health/fitness-marks/-?\d+/void", path):
+        path = "/api/health/fitness-marks-void"
     requires_key = path in IDEMPOTENCY_REQUIRED_PATHS or (
         path == "/api/animals" and AUTO_KEY_MANAGED_PURCHASE and _is_managed_purchase_body(request)
     )

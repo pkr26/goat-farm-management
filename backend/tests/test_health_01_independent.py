@@ -466,7 +466,12 @@ async def test_late_backfill_recovers_a_round_masked_by_a_batch_duty(
         for task in await herd_series(farm_id, "fmd_vaccination_round")
         if occurrence_of(task) == ("March", 2026)
     ]
-    assert [(task.due_date, task.status) for task in march] == [(date(2026, 3, 31), "PENDING")]
+    # herd-round-deferrals-and-spacing re-baseline: by the 10 May sweep the
+    # May ET + HS round asks the goat's ET, so the one deferral rule holds her
+    # FMD until 7 days after it (FMD_CLOSTRIDIAL_SPACING, register CAL-FMD):
+    # her last unit is deferred and the overdue March round closes, owing
+    # her FMD at a later session. It was still issued once, overdue.
+    assert [(task.due_date, task.status) for task in march] == [(date(2026, 3, 31), "DONE")]
     # The June worm check comes in June, and only then.
     assert await herd_series(farm_id, "deworming_round") == []
 

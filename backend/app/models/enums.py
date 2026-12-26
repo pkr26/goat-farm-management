@@ -397,3 +397,48 @@ class ScreeningFindingStatus(str, enum.Enum):
     PENDING_REVIEW = "PENDING_REVIEW"
     CONFIRMED = "CONFIRMED"
     REJECTED = "REJECTED"
+
+
+# herd-round-deferrals-and-spacing (register Q17, CAL-GOAT-POX, CAL-FMD,
+# CAL-BAKRID, Q2, Q14, H06-PARTIAL; principles audit pa-01): why the one
+# deferral rule (services/vaccine_deferrals.deferral_for) leaves a goat off a
+# vaccine list on a day, in precedence order. Stored on a deferral row
+# (vaccine_deferrals.reason) and on a dose given anyway
+# (health_events.deferral_reasons).
+class DeferralReason(str, enum.Enum):
+    DISEASE_HOLD = "DISEASE_HOLD"
+    QUIET_PERIOD = "QUIET_PERIOD"
+    BAKRID_FMD = "BAKRID_FMD"
+    BAKRID_VACCINE = "BAKRID_VACCINE"
+    MARKET_READY_FMD = "MARKET_READY_FMD"
+    PPR_LATE_PREGNANCY = "PPR_LATE_PREGNANCY"
+    PPR_POSSIBLE_PREGNANCY = "PPR_POSSIBLE_PREGNANCY"
+    LIVE_VACCINE_POSSIBLE_PREGNANCY = "LIVE_VACCINE_POSSIBLE_PREGNANCY"
+    PPR_PREGNANCY_DAY_UNKNOWN = "PPR_PREGNANCY_DAY_UNKNOWN"
+    EARLY_PREGNANCY = "EARLY_PREGNANCY"
+    FMD_CLOSTRIDIAL_SPACING = "FMD_CLOSTRIDIAL_SPACING"
+    FITNESS = "FITNESS"
+
+
+# The signs a crew's 'Not fit today' mark records (register Q17 decision 6:
+# FAMACHA 4-5, bottle jaw, body condition under 2, a rectal temperature of
+# 40.0 °C or more, visibly ill); vaccine_fitness_marks.signs.
+class FitnessSign(str, enum.Enum):
+    FAMACHA_4_5 = "FAMACHA_4_5"
+    BOTTLE_JAW = "BOTTLE_JAW"
+    BCS_UNDER_2 = "BCS_UNDER_2"
+    FEVER = "FEVER"
+    ILL = "ILL"
+
+
+# Why a goat was left out of a herd round by hand (principles audit pa-23
+# part 4; health_round_exclusions.exclusion_kind). OTHER (the default: not
+# found, tag unreadable, any reason-only exclusion) on a vaccine round is
+# owed at the next 1st or 15th session; NOT_ELIGIBLE (the vet's decision, or
+# too young) and NO_DOSE_OWED (the farm owner only) end the dose;
+# LEFT_THE_HERD is written only by the departure writers.
+class ExclusionKind(str, enum.Enum):
+    OTHER = "OTHER"
+    NOT_ELIGIBLE = "NOT_ELIGIBLE"
+    NO_DOSE_OWED = "NO_DOSE_OWED"
+    LEFT_THE_HERD = "LEFT_THE_HERD"

@@ -33,6 +33,7 @@ from app.services.dashboard import bakrid_hold_advisory
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferred_refusal
 from .medicine_register_helpers import (
     days_ago,
     make_goat,
@@ -195,7 +196,28 @@ async def test_m_b07_b08_every_hold_that_reaches_bakrid_is_cautioned(
         assert caution["params"] == expected, label
         assert caution["animal_id"] == animal_id, label
         assert [item["kind"] for item in checked.json()["cautions"]] == [BAKRID], label
-        refused = await record(client, owner, expect=None, animal_id=animal_id, **_jsonable(body))
+        # herd-round-deferrals-and-spacing repair 1 (RI9): the one deferral
+        # rule leaves a Bakrid-lot male out of every vaccine in the 28 days
+        # before Bakrid (BAKRID_VACCINE; FMD and an unnamed vaccine from
+        # Bakrid - 60, BAKRID_FMD). Only that documented refusal is answered:
+        # the vaccine given anyway is named, and the caution still holds.
+        given: dict[str, Any] = {}
+        if body["type"] == "VACCINE":
+            probe = await record(
+                client,
+                owner,
+                expect=None,
+                animal_id=animal_id,
+                medicine_cautions_acknowledged=ack(animal_id),
+                **_jsonable(body),
+            )
+            refused_for = deferred_refusal(probe)
+            assert set(refused_for) == {animal_id}, (label, probe.text)
+            assert refused_for[animal_id] in {"BAKRID_VACCINE", "BAKRID_FMD"}, (label, probe.text)
+            given = {"vaccine_deferral_given_ids": [animal_id]}
+        refused = await record(
+            client, owner, expect=None, animal_id=animal_id, **given, **_jsonable(body)
+        )
         assert refused.status_code == 409, (label, refused.text)
         assert reason(refused) == "MEDICINE_CAUTION" and kinds(refused) == [BAKRID], label
         assert await stored(animal_id) == [], label
@@ -205,6 +227,7 @@ async def test_m_b07_b08_every_hold_that_reaches_bakrid_is_cautioned(
             owner,
             animal_id=animal_id,
             medicine_cautions_acknowledged=ack(animal_id),
+            **given,
             **_jsonable(body),
         )
         (written,) = saved.json()
@@ -378,8 +401,14 @@ async def test_m_b11_pen_records_name_each_male_of_the_lot(
     pen = sorted([*males, female])
     body: dict[str, Any] = {"scope": "bucket", "bucket": "FOUNDATION", "type": "VACCINE"}
     body["product_ids"] = [ppr["id"]]
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # leaves the Bakrid-lot males out of every vaccine in the 28 days before
+    # Bakrid; each record names the males it doses as given anyway, and the
+    # caution still holds for them.
     # 1. Both males named.
-    refused = await record(client, owner, expect=409, expected_animal_ids=pen, **body)
+    refused = await record(
+        client, owner, expect=409, expected_animal_ids=pen, vaccine_deferral_given_ids=males, **body
+    )
     assert sorted(refused.json()["params"]["tags"]) == sorted([f"BK-P{n}" for n in range(2)])
     assert kinds(refused) == [BAKRID, BAKRID]
     # 2. One male left out of the record, the other acknowledged.
@@ -391,6 +420,7 @@ async def test_m_b11_pen_records_name_each_male_of_the_lot(
                 owner,
                 expected_animal_ids=sorted([males[1], female]),
                 medicine_cautions_acknowledged=ack(males[1]),
+                vaccine_deferral_given_ids=[males[1]],
                 **body,
             )
         ).json()
@@ -411,6 +441,7 @@ async def test_m_b11_pen_records_name_each_male_of_the_lot(
         "schedule_template_name": "PPR",
         "disease_target": "PPR",
         "product_ids": [ppr["id"]],
+        "vaccine_deferral_given_ids": other,
     }
     refused = await record(client, owner, expect=409, expected_animal_ids=other, **round_body)
     assert kinds(refused) == [BAKRID, BAKRID]
@@ -476,9 +507,16 @@ async def test_m_b11_a_linked_quarantine_batch_duty_names_its_lot_male(
         "disease_target": "PPR",
         "product_ids": [ppr["id"]],
     }
-    refused = await record(
-        client, owner, expect=409, expected_animal_ids=reviewed["target_animal_ids"], **duty_body
-    )
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # leaves the lot male out of every vaccine in the 28 days before Bakrid, so
+    # the review lists him under its left-out goats; the record names him as
+    # given anyway, and the caution still holds for him.
+    assert [item["animal_id"] for item in reviewed["deferred"]] == [lot_male]
+    given: dict[str, Any] = {
+        "expected_animal_ids": sorted([*reviewed["target_animal_ids"], lot_male]),
+        "vaccine_deferral_given_ids": [lot_male],
+    }
+    refused = await record(client, owner, expect=409, **given, **duty_body)
     assert kinds(refused) == [BAKRID]
     rows = {
         item["animal_id"]: item
@@ -486,8 +524,8 @@ async def test_m_b11_a_linked_quarantine_batch_duty_names_its_lot_male(
             await record(
                 client,
                 owner,
-                expected_animal_ids=reviewed["target_animal_ids"],
                 medicine_cautions_acknowledged=ack(lot_male),
+                **given,
                 **duty_body,
             )
         ).json()
@@ -506,6 +544,7 @@ async def test_m_b11_a_linked_quarantine_batch_duty_names_its_lot_male(
         disease_target="PPR",
         product_ids=[ppr["id"]],
         medicine_cautions_acknowledged=ack(lot_male),
+        vaccine_deferral_given_ids=[lot_male],
     )
     reviewed = await batch_review(client, owner, batch_id, duty)
     assert reviewed["target_animal_ids"] == [animals[1]]
@@ -766,15 +805,24 @@ async def test_m_b13_a_vaccine_without_a_hold_reads_no_lot(
         client, owner, "Nil PPR vaccine", kind="VACCINE", route="SC", goat=0, nil=True
     )
     buck = await male(client, owner, "BK-Z1", festival)
-    doe = (await make_goat(client, owner, "BK-Z2", age_days=500))["id"]
+    # herd-round-deferrals-and-spacing re-baseline: the goat outside the lot is
+    # a young male (under Qurbani age on Bakrid), not a doe: the one deferral
+    # rule reads a doe's pregnancy facts, which a male has none of, so only the
+    # lot differs between the two records.
+    young = await male(client, owner, "BK-Z2", festival, age_days=200)
     counts: list[int] = []
-    for animal_id in (buck, doe):
+    for animal_id in (buck, young):
+        # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+        # leaves the Bakrid-lot buck out of every vaccine in the 28 days before
+        # Bakrid; both records name their goat as given anyway, so they read
+        # the same.
         body = {
             "scope": "animal",
             "animal_id": animal_id,
             "type": "VACCINE",
             "disease_target": "PPR",
             "product_ids": [nil["id"]],
+            "vaccine_deferral_given_ids": [animal_id],
         }
         resp, reads = await _counted(client, "/api/health/events", body, owner)
         assert resp.status_code == 201, resp.text

@@ -65,7 +65,7 @@ from .test_hfu_05_independent import _head_round as _head_keyed_round
 from .test_hfu_05_independent import _load as _load_repair
 from .test_hfu_05_independent import _run as _run_repair
 from .test_repair_prefix_herd_rounds import _head_round as _legacy_round
-from .test_young_stock_course import ET, FIRST_DOSE, components_of, make_kid
+from .test_young_stock_course import ET, FIRST_DOSE, components_of, make_kid, seed_dose
 from .type_helpers import Headers, json_int
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -241,6 +241,11 @@ async def test_with_no_exclusion_a_section_two_line_names_no_hold(
     kid = json_int(
         (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2026, 3, 5)))["id"]
     )
+    # herd-round-deferrals-and-spacing re-baseline: her ET course is on record,
+    # so no kids' ET round asks her ET while the 4-month round asks her FMD
+    # (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    await seed_dose(farm_id, kid, ET, date(2026, 5, 4))
+    await seed_dose(farm_id, kid, ET, date(2026, 6, 1))
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
     four_month = await _four_month_round(farm_id)
@@ -323,6 +328,12 @@ async def test_the_repairs_own_exclusion_is_no_hold_on_a_first_dose_line(
     held = json_int(
         (await make_kid(client, headers, "KID-HELD", sex="F", born=date(2026, 7, 1)))["id"]
     )
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses are on
+    # record, so no kids' ET round asks their ET while the 4-month round asks
+    # their FMD (the one deferral rule holds FMD 7 days after an ET ask).
+    for kid in (gated, held):
+        await seed_dose(farm_id, kid, ET, date(2026, 8, 30))
+        await seed_dose(farm_id, kid, ET, date(2026, 9, 27))
     doe = json_int(
         (await make_animal(client, headers, "DOE-SEPT", date_of_birth="2022-05-01"))["id"]
     )

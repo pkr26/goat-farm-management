@@ -3,6 +3,7 @@ batch), per-animal vaccination schedule from seeded templates.
 
 Port of v1 app/routers/health.py."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from typing import Annotated, Any, NamedTuple, cast
@@ -32,6 +33,8 @@ from ..models import (
     TaskCategory,
     TaskStatus,
     TickCheck,
+    VaccineDeferral,
+    VaccineFitnessMark,
     VaccineTemplate,
     live_health_event,
 )
@@ -56,6 +59,7 @@ from ..schemas.common import (
     ET_REPEAT_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    VACCINE_DEFERRED_REASON,
     PostgresText,
     lifecycle_conflict,
     stale_state_conflict,
@@ -63,16 +67,33 @@ from ..schemas.common import (
 )
 from ..schemas.health import (
     DOSED_ON_RANGE_DETAIL,
+    EXCLUSION_KIND_ADDITION_DETAIL,
+    EXCLUSION_KIND_VACCINE_ONLY_DETAIL,
+    EXCLUSION_NO_DOSE_OWED_OWNER_DETAIL,
+    FITNESS_FEVER_TEMPERATURE_DETAIL,
+    FITNESS_MARK_ALREADY_VOIDED_DETAIL,
+    FITNESS_MARK_VOID_FORBIDDEN_DETAIL,
+    FITNESS_TEMPERATURE_IS_FEVER_DETAIL,
     GIVEN_BEFORE_PURCHASE_DATE_DETAIL,
     MAX_BULK_BUCKET_TARGETS,
     MAX_BULK_HEALTH_TARGETS,
+    OWED_ROUND_ADDITION_DETAIL,
     SCHEDULE_COMPONENTS_NEED_DUTY_DETAIL,
+    VACCINE_DEFERRAL_GIVEN_NOT_TARGET_DETAIL,
+    VACCINE_DEFERRED_DETAIL,
     AdministrationRouteStr,
     AlreadyDosedOut,
+    DiseaseHoldOut,
     DrenchGapCheckOut,
     DrenchVaccineGapOut,
+    EndedElsewhereOut,
     EtDoseOut,
     EtRepeatCheckOut,
+    FitnessMarkIn,
+    FitnessMarkListOut,
+    FitnessMarkOut,
+    FitnessMarkSummaryOut,
+    FitnessMarkVoidIn,
     HealthAnimalOptionListOut,
     HealthAnimalOptionOut,
     HealthBulkTargetIn,
@@ -100,6 +121,7 @@ from ..schemas.health import (
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
     MovementRestrictionHistoryOut,
+    OwedSessionOut,
     PregnancyNoteOut,
     RecentDoseOut,
     RoundAskOut,
@@ -108,6 +130,10 @@ from ..schemas.health import (
     ScheduleRowOut,
     ScheduleTemplateListOut,
     ScheduleTemplateOut,
+    VaccineDeferralCheckIn,
+    VaccineDeferralCheckOut,
+    VaccineDeferralOut,
+    VaccineReviewIn,
 )
 from ..schemas.medicines import (
     MedicineCautionOut,
@@ -176,8 +202,10 @@ from ..services.health import (
     combined_product_components,
     confirmed_schedule_components,
     dose_gives_et,
+    is_owed_session_round,
     is_pre_kidding_booster_duty,
     is_void_catch_up_round,
+    programmes_given_by_task,
     record_programme_names,
     record_programmes,
     round_component_parts,
@@ -186,24 +214,42 @@ from ..services.health import (
     target_is_blank,
 )
 from ..services.health_rounds import (
+    WAIVER_EXCLUSION_KINDS,
+    AnimalDeferrals,
+    DiseaseHold,
+    FitnessMarkAlreadyVoided,
+    FitnessMarkVoidForbidden,
     GapKind,
+    ListedDeferral,
     PregnancyNote,
     PregnancyNoteKind,
     RoundAsk,
+    add_fitness_marks,
     add_round_coverage,
+    apply_batch_deferrals,
+    apply_round_deferrals,
+    batch_deferral_programmes,
     batch_duties_asking,
     batch_duty_dose_templates,
     batch_duty_doses,
     batch_duty_programmes,
     credit_open_rounds,
+    decided_units,
     drench_vaccine_gaps,
+    ended_by_decision_clause,
+    ended_elsewhere,
     ensure_round_snapshot,
     gap_programmes_of,
     in_batch_quarantine_clause,
     is_herd_round,
     joins_released_batches,
+    list_deferrals,
+    may_void_fitness_mark,
+    open_disease_holds,
+    open_fitness_marks,
     open_round_task_ids,
     other_rounds_asking,
+    owed_session_of,
     precredit_round_coverage,
     pregnancy_note_kinds,
     pregnancy_notes,
@@ -211,9 +257,11 @@ from ..services.health_rounds import (
     require_round_targets,
     round_cohort_for_task,
     round_counts,
+    round_deferral_counts,
     round_eligibility_clause,
     round_is_complete,
     vaccine_record_gap_programmes,
+    void_fitness_mark,
 )
 from ..services.health_void import CatchUp, HealthVoidOutcome, UnaskedDose, void_health_events
 from ..services.kidding import (
@@ -266,6 +314,7 @@ from ..services.tick_checks import (
     validate_tick_check,
     void_tick_recheck,
 )
+from ..services.vaccine_deferrals import FEVER_THRESHOLD_C
 from ..services.young_stock import has_booster_round, next_due_short_gap_days
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today, utcnow
 from ._shared import sms_safe_text, visible_to, with_event_products
@@ -439,6 +488,157 @@ def _note_out(note: PregnancyNote) -> PregnancyNoteOut:
         kind=note.kind,
         due_date=note.due_date,
     )
+
+
+# herd-round-deferrals-and-spacing: a VACCINE_DEFERRED refusal names at most
+# this many goats in its sentence (its params name every one).
+VACCINE_DEFERRED_LISTED = 10
+
+
+def _deferral_out(animal_id: int, tag: str, listed: ListedDeferral) -> VaccineDeferralOut:
+    """A goat a list leaves out of one vaccine today (or on the dose day)."""
+    deferral = listed.deferral
+    return VaccineDeferralOut(
+        animal_id=animal_id,
+        animal_tag=tag,
+        programme=listed.programme,
+        reason=deferral.reason.value,
+        give_from=deferral.give_from,
+        give_from_estimated=deferral.estimated,
+        stored=listed.stored,
+        deferred_on=listed.deferred_on,
+        detail=dict(deferral.detail),
+    )
+
+
+def _stored_row_out(row: VaccineDeferral, tag: str) -> VaccineDeferralOut:
+    return VaccineDeferralOut(
+        animal_id=row.animal_id,
+        animal_tag=tag,
+        programme=row.programme,
+        reason=row.reason,
+        give_from=row.give_from,
+        give_from_estimated=row.give_from_estimated,
+        stored=True,
+        deferred_on=row.deferred_on,
+        detail=dict(row.detail or {}),
+    )
+
+
+def _hold_out(hold: DiseaseHold) -> DiseaseHoldOut:
+    return DiseaseHoldOut(
+        animal_id=hold.animal_id,
+        animal_tag=hold.animal_tag,
+        current_bucket=hold.current_bucket,
+        status=hold.status,
+        disease=hold.disease,
+        since=hold.since,
+    )
+
+
+async def _disease_holds_out(db: DbSession, farm_id: int) -> tuple[list[DiseaseHoldOut], int]:
+    """The farm's open disease holds every vaccine review shows (pa-01 (5))."""
+    holds, count = await open_disease_holds(db, farm_id)
+    return [_hold_out(hold) for hold in holds], count
+
+
+def _iso_or_blank(day: date | None) -> str:
+    return day.isoformat() if day is not None else ""
+
+
+def vaccine_deferred_refusal(named: list[tuple[Animal, AnimalDeferrals]]) -> HTTPException:
+    """herd-round-deferrals-and-spacing (I1): the 409 for a vaccine record
+    naming goats the one deferral rule leaves out on its dose day, in the
+    order given. Its params name every goat (ids as decimal strings, tags,
+    each one's first reason and owed-from day or '', aligned) and how many."""
+    listed = named[:VACCINE_DEFERRED_LISTED]
+    animals = ", ".join(
+        f"{animal.tag_number} ({judged.first().deferral.reason.value})" for animal, judged in listed
+    )
+    more = len(named) - len(listed)
+    if more:
+        animals = f"{animals} and {more} more"
+    return lifecycle_conflict(
+        detail=VACCINE_DEFERRED_DETAIL.format(animals=animals),
+        reason=VACCINE_DEFERRED_REASON,
+        params={
+            "animal_ids": [str(animal.id) for animal, _judged in named],
+            "tags": [animal.tag_number for animal, _judged in named],
+            "reasons": [judged.first().deferral.reason.value for _animal, judged in named],
+            "give_from": [_iso_or_blank(judged.first().deferral.give_from) for _a, judged in named],
+            "count": len(named),
+        },
+    )
+
+
+async def _round_target_deferrals(
+    db: DbSession,
+    task: Task,
+    round_: HealthRound,
+    rows: Sequence[tuple[HealthRoundTarget, Animal, HealthRoundExclusion | None]],
+    coverage: dict[int, list[str]],
+    business_day: date,
+    *,
+    open_round: bool,
+) -> dict[int, list[VaccineDeferralOut]]:
+    """herd-round-deferrals-and-spacing (R1, R22): each page target's
+    deferrals on a vaccine round: its stored rows, and on an open round the
+    one rule's live reasons today for its units still asked (one facts load
+    for the page)."""
+    if task.category != TaskCategory.VACCINE.value or not rows:
+        return {}
+    tags = {animal.id: animal.tag_number for _target, animal, _exclusion in rows}
+    out: dict[int, list[VaccineDeferralOut]] = {}
+    stored_units: set[tuple[int, str]] = set()
+    for row in (
+        await db.execute(
+            select(VaccineDeferral)
+            .where(
+                VaccineDeferral.farm_id == task.farm_id,
+                VaccineDeferral.task_id == task.id,
+                VaccineDeferral.animal_id.in_(sorted(tags)),
+            )
+            .order_by(VaccineDeferral.animal_id, VaccineDeferral.id)
+        )
+    ).scalars():
+        stored_units.add((row.animal_id, row.programme))
+        out.setdefault(row.animal_id, []).append(_stored_row_out(row, tags[row.animal_id]))
+    if not open_round:
+        return out
+    # RI12 (verification round 3): a unit a decision on another list ended is
+    # not asked here, so no live reason is shown for it.
+    ended = await decided_units(
+        db, round_, [animal.id for _target, animal, exclusion in rows if exclusion is None]
+    )
+    asked = {
+        animal.id: [
+            component
+            for component in round_.required_components
+            if component not in coverage.get(animal.id, [])
+            and (animal.id, component) not in stored_units
+            and (animal.id, component) not in ended
+        ]
+        for _target, animal, exclusion in rows
+        if exclusion is None
+    }
+    asked = {animal_id: names for animal_id, names in asked.items() if names}
+    if not asked:
+        return out
+    live = await list_deferrals(
+        db,
+        task.farm_id,
+        task,
+        sorted(asked),
+        round_.required_components,
+        business_day,
+        today=business_day,
+    )
+    for animal_id, judged in live.items():
+        for listed in judged.listed:
+            if listed.stored or listed.programme not in asked.get(animal_id, []):
+                continue
+            out.setdefault(animal_id, []).append(_deferral_out(animal_id, tags[animal_id], listed))
+    return out
 
 
 def _same_product(name: str) -> ColumnElement[bool]:
@@ -634,6 +834,22 @@ async def _round_out(
             ):
                 if note.kind in pregnancy_note_kinds(uncovered[note.animal_id], batch_duty=False):
                     notes_by_animal.setdefault(note.animal_id, []).append(_note_out(note))
+        deferrals_by_animal = await _round_target_deferrals(
+            db,
+            task,
+            round_,
+            [row._tuple() for row in rows],
+            coverage,
+            business_day,
+            open_round=open_round,
+        )
+        # RI12 (verification round 3): the asks a person's decision on another
+        # list ended, so the panel says why this round no longer asks them.
+        ended_by_animal = (
+            await ended_elsewhere(db, round_, page_ids)
+            if rows and task.category == TaskCategory.VACCINE.value
+            else {}
+        )
         for target, animal, exclusion in rows:
             targets.append(
                 HealthRoundTargetOut(
@@ -653,8 +869,32 @@ async def _round_out(
                         for ask in [*asks.get(animal.id, []), *batch_asks.get(animal.id, [])]
                     ],
                     pregnancy_notes=notes_by_animal.get(animal.id, []),
+                    deferrals=deferrals_by_animal.get(animal.id, []),
+                    exclusion_kind=exclusion.exclusion_kind if exclusion is not None else None,
+                    ended_elsewhere=[
+                        EndedElsewhereOut(
+                            component=item.component,
+                            task_id=item.task_id,
+                            title_key=item.title_key,
+                            title_args=item.title_args,
+                            title=item.title,
+                            exclusion_kind=item.exclusion_kind,
+                            reason=item.reason,
+                            recorded_at=item.recorded_at,
+                        )
+                        for item in ended_by_animal.get(animal.id, [])
+                        if item.component not in coverage.get(animal.id, [])
+                    ],
                 )
             )
+    deferred_targets, deferred_units = (
+        await round_deferral_counts(db, round_) if round_ is not None else (0, 0)
+    )
+    owed = owed_session_of(task.title_args) if is_owed_session_round(task) else None
+    holds_out: list[DiseaseHoldOut] = []
+    hold_count = 0
+    if task.category == TaskCategory.VACCINE.value:
+        holds_out, hold_count = await _disease_holds_out(db, task.farm_id)
     return HealthRoundOut(
         task_id=task.id,
         task_status=task.status,
@@ -688,6 +928,15 @@ async def _round_out(
         targets=targets,
         limit=limit,
         offset=offset,
+        deferred_targets=deferred_targets,
+        deferred_units=deferred_units,
+        owed_session=(
+            OwedSessionOut(session=owed.session, part=owed.part, festival=owed.festival)
+            if owed is not None
+            else None
+        ),
+        open_disease_holds=holds_out,
+        open_disease_hold_count=hold_count,
     )
 
 
@@ -788,6 +1037,29 @@ async def _change_round_targets(
     )
     if len(animals) != len(payload.animal_ids):
         raise HTTPException(status_code=404, detail="Round animal not found")
+    # herd-round-deferrals-and-spacing (RI12 as revised in verification round
+    # 3): a person's 'Not eligible' or 'No dose owed' also ends the goat's ask
+    # for this round's vaccines on every other open vaccine round that lists
+    # her (ended_by_decision_clause), and may finish one. Lock those rounds'
+    # tasks with this one in ascending id, as the event writers lock theirs;
+    # the animal locks above keep the set from growing.
+    decided_elsewhere: list[int] = []
+    if exclude and payload.exclusion_kind in WAIVER_EXCLUSION_KINDS:
+        decided_elsewhere = [
+            other
+            for other in await open_round_task_ids(
+                db, farm.id, [animal.id for animal in animals], TaskCategory.VACCINE.value
+            )
+            if other != task_id
+        ]
+        if decided_elsewhere:
+            own = [task_id] if 1 <= task_id <= MAX_INT32_ID else []
+            await db.execute(
+                select(Task.id)
+                .where(Task.farm_id == farm.id, Task.id.in_(sorted({*decided_elsewhere, *own})))
+                .order_by(Task.id)
+                .with_for_update()
+            )
     task = await _writable_round_task(db, farm, task_id, user, membership, perms)
     round_ = await db.get(HealthRound, task.id)
     if exclude and task.due_date > today(farm.timezone):
@@ -796,6 +1068,21 @@ async def _change_round_targets(
         raise lifecycle_conflict(detail="This linked health duty is not due yet")
     if round_ is None:
         raise stale_state_conflict(detail="Start the herd round before changing targets")
+    # herd-round-deferrals-and-spacing (R26, R27): an owed-doses round lists
+    # only the goats its session listed (server-owned); an addition takes no
+    # exclusion kind; a worm check takes OTHER only (a drench is never owed);
+    # 'No dose owed' is the farm owner's alone. Before any write.
+    kind = payload.exclusion_kind
+    if not exclude:
+        if is_owed_session_round(task):
+            raise lifecycle_conflict(detail=OWED_ROUND_ADDITION_DETAIL)
+        if kind != "OTHER":
+            raise HTTPException(status_code=422, detail=EXCLUSION_KIND_ADDITION_DETAIL)
+    elif kind != "OTHER":
+        if task.category != TaskCategory.VACCINE.value:
+            raise HTTPException(status_code=422, detail=EXCLUSION_KIND_VACCINE_ONLY_DETAIL)
+        if kind == "NO_DOSE_OWED" and farm.owner_id != user.id:
+            raise HTTPException(status_code=403, detail=EXCLUSION_NO_DOSE_OWED_OWNER_DETAIL)
     if not exclude and not payload.quarantine_acknowledged:
         # hfu-04: a purchase-batch animal still in quarantine (the locked
         # rows' twin of in_batch_quarantine_clause) gets deworming, PPR,
@@ -820,7 +1107,11 @@ async def _change_round_targets(
                 raise stale_state_conflict(detail="Animal is not a declared round target")
             previous = await db.get(HealthRoundExclusion, (task.id, animal.id))
             if previous is not None:
-                if previous.reason != payload.reason or previous.recorded_by_id != user.id:
+                if (
+                    previous.reason != payload.reason
+                    or previous.recorded_by_id != user.id
+                    or previous.exclusion_kind != kind
+                ):
                     raise stale_state_conflict(detail="Round exclusion is already recorded")
                 continue
             db.add(
@@ -830,6 +1121,7 @@ async def _change_round_targets(
                     animal_id=animal.id,
                     reason=payload.reason,
                     recorded_by_id=user.id,
+                    exclusion_kind=kind,
                 )
             )
         else:
@@ -871,8 +1163,38 @@ async def _change_round_targets(
             credited_at=utcnow(),
             animal_ids=added_ids,
         )
+        # herd-round-deferrals-and-spacing (D5): the added goats' rows for
+        # the units the credit left, judged today (a near-term doe added by
+        # hand is left out like a snapshot member).
+        business_day = today(farm.timezone)
+        await apply_round_deferrals(
+            db, task, round_, business_day, today=business_day, animal_ids=added_ids
+        )
     if exclude and await round_is_complete(db, round_):
         await complete_task(db, task, user)
+    if decided_elsewhere:
+        # RI12: a round whose last ask the decision ended closes now,
+        # attributed to the person whose decision ended it (as a departure
+        # closes the rounds it leaves).
+        for other in (
+            (
+                await db.execute(
+                    select(Task)
+                    .where(
+                        Task.farm_id == farm.id,
+                        Task.id.in_(decided_elsewhere),
+                        Task.status == TaskStatus.PENDING.value,
+                    )
+                    .order_by(Task.id)
+                    .execution_options(populate_existing=True)
+                )
+            )
+            .scalars()
+            .all()
+        ):
+            other_round = await db.get(HealthRound, other.id)
+            if other_round is not None and await round_is_complete(db, other_round):
+                await complete_task(db, other, user)
     await db.commit()
     return await _round_out(db, task)
 
@@ -904,6 +1226,349 @@ async def exclude_health_round_targets(
 ) -> HealthRoundOut:
     return await _change_round_targets(
         task_id, payload, db, farm, user, membership, perms, exclude=True
+    )
+
+
+# ---------------------------------------------------------------------------
+# herd-round-deferrals-and-spacing: 'Not fit today' marks (R8, R9, R29)
+# ---------------------------------------------------------------------------
+FITNESS_MARK_NOT_FOUND_DETAIL = "Fitness mark not found"
+FITNESS_ANIMAL_NOT_FOUND_DETAIL = "Animal not found"
+FITNESS_DUTY_NOT_FOUND_DETAIL = "Vaccine duty not found"
+FITNESS_DUTY_KIND_DETAIL = "A 'Not fit today' mark is recorded on a vaccine duty"
+FITNESS_NOT_LISTED_DETAIL = "A marked goat is not on this vaccine duty's list"
+
+
+def _mark_out(mark: VaccineFitnessMark, tag: str, *, can_void: bool) -> FitnessMarkSummaryOut:
+    return FitnessMarkSummaryOut(
+        id=mark.id,
+        animal_id=mark.animal_id,
+        animal_tag=tag,
+        task_id=mark.task_id,
+        marked_on=mark.marked_on,
+        signs=list(mark.signs),
+        temperature_c=float(mark.temperature_c) if mark.temperature_c is not None else None,
+        note=mark.note,
+        recorded_by_id=mark.recorded_by_id,
+        recorded_at=mark.recorded_at,
+        voided_at=mark.voided_at,
+        voided_by_id=mark.voided_by_id,
+        void_reason=mark.void_reason,
+        can_void=can_void,
+    )
+
+
+async def _fitness_marks_mutation(
+    payload: FitnessMarkIn,
+    db: DbSession,
+    farm: Farm,
+    user: CurrentUser,
+    membership: CurrentMembership,
+    perms: set[str],
+) -> FitnessMarkOut:
+    fever = "FEVER" in payload.signs
+    if fever and (payload.temperature_c is None or payload.temperature_c < FEVER_THRESHOLD_C):
+        raise HTTPException(status_code=422, detail=FITNESS_FEVER_TEMPERATURE_DETAIL)
+    if (
+        not fever
+        and payload.temperature_c is not None
+        and payload.temperature_c >= FEVER_THRESHOLD_C
+    ):
+        raise HTTPException(status_code=422, detail=FITNESS_TEMPERATURE_IS_FEVER_DETAIL)
+    # The queue mutex (a second failure adds the vet's duty), then the
+    # animals in ascending id, then the duty: the writers' order.
+    await lock_manual_task_queue(db, farm)
+    ids = sorted(payload.animal_ids)
+    animals = (
+        list(
+            (
+                await db.execute(
+                    select(Animal)
+                    .where(Animal.farm_id == farm.id, Animal.id.in_(ids))
+                    .order_by(Animal.id)
+                    .with_for_update()
+                )
+            ).scalars()
+        )
+        if all(animal_id <= MAX_INT32_ID for animal_id in ids)
+        else []
+    )
+    if [animal.id for animal in animals] != ids:
+        # Another farm's goat answers exactly like an unknown id.
+        raise HTTPException(status_code=404, detail=FITNESS_ANIMAL_NOT_FOUND_DETAIL)
+    if any(animal.status != AnimalStatus.ACTIVE.value for animal in animals):
+        raise lifecycle_conflict(detail="Only an active goat takes a 'Not fit today' mark")
+    business_day = today(farm.timezone)
+    task: Task | None = None
+    if payload.task_id is not None:
+        task = (
+            (
+                await db.execute(
+                    select(Task)
+                    .where(Task.farm_id == farm.id, Task.id == payload.task_id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if payload.task_id <= MAX_INT32_ID
+            else None
+        )
+        if task is None:
+            raise HTTPException(status_code=404, detail=FITNESS_DUTY_NOT_FOUND_DETAIL)
+        if not await visible_to(db, task, user, farm, membership, perms=perms, lock_assignee=True):
+            raise HTTPException(status_code=403, detail="This duty is not assigned to you")
+        if task.category != TaskCategory.VACCINE.value:
+            # A worm check, a drench or any other duty: no vaccine waits.
+            raise HTTPException(status_code=422, detail=FITNESS_DUTY_KIND_DETAIL)
+        if task.status != TaskStatus.PENDING.value:
+            raise lifecycle_conflict(detail="Only a pending vaccine duty takes a fitness mark")
+        if task.due_date > business_day:
+            raise lifecycle_conflict(detail="This linked health duty is not due yet")
+        if is_herd_round(task):
+            if await db.get(HealthRound, task.id) is None:
+                raise stale_state_conflict(detail="Start the herd round before marking its goats")
+            listed = set(
+                (
+                    await db.execute(
+                        select(HealthRoundTarget.animal_id).where(
+                            HealthRoundTarget.task_id == task.id,
+                            HealthRoundTarget.animal_id.in_(ids),
+                            ~exists().where(
+                                HealthRoundExclusion.task_id == HealthRoundTarget.task_id,
+                                HealthRoundExclusion.animal_id == HealthRoundTarget.animal_id,
+                            ),
+                        )
+                    )
+                ).scalars()
+            )
+        elif task.animal_id is None and task.purchase_batch_id is not None:
+            listed = {
+                animal.id
+                for animal in animals
+                if animal.purchase_batch_id == task.purchase_batch_id
+                and animal.current_bucket == Bucket.QUARANTINE.value
+            }
+        else:
+            listed = {task.animal_id} if task.animal_id is not None else set()
+        if set(ids) != listed & set(ids) or not listed:
+            raise stale_state_conflict(detail=FITNESS_NOT_LISTED_DETAIL)
+    result = await add_fitness_marks(
+        db,
+        farm=farm,
+        task=task,
+        animal_ids=ids,
+        signs=list(payload.signs),
+        temperature_c=payload.temperature_c,
+        note=payload.note,
+        user=user,
+        day=business_day,
+    )
+    if task is not None and result.completed:
+        # Every unit is now covered, deferred or excluded.
+        await complete_task(db, task, user)
+    await db.flush()
+    tags = {animal.id: animal.tag_number for animal in animals}
+    deferred_rows: list[VaccineDeferralOut] = []
+    if task is not None:
+        deferred_rows = [
+            _stored_row_out(row, tags.get(row.animal_id, ""))
+            for row in (
+                await db.execute(
+                    select(VaccineDeferral)
+                    .where(
+                        VaccineDeferral.farm_id == farm.id,
+                        VaccineDeferral.task_id == task.id,
+                        VaccineDeferral.animal_id.in_(ids),
+                        VaccineDeferral.deferred_on == business_day,
+                    )
+                    .order_by(VaccineDeferral.animal_id, VaccineDeferral.id)
+                )
+            ).scalars()
+        ]
+    return FitnessMarkOut(
+        marks=[
+            _mark_out(
+                mark,
+                tags.get(mark.animal_id, ""),
+                can_void=may_void_fitness_mark(mark, farm=farm, user=user, today=business_day),
+            )
+            for mark in result.marks
+        ],
+        deferred=deferred_rows,
+        round=await _round_out(db, task) if task is not None and is_herd_round(task) else None,
+        vet_review_task_ids=result.vet_review_task_ids,
+        killed_vaccines_wait=result.killed_vaccines_wait,
+    )
+
+
+@router.post("/fitness-marks")
+async def record_fitness_marks(
+    payload: FitnessMarkIn,
+    response: Response,
+    db: DbSession,
+    farm: CurrentFarm,
+    user: CurrentUser,
+    membership: CurrentMembership,
+    perms: MANAGE,
+    idempotency_key: IdempotencyKey = None,
+) -> FitnessMarkOut:
+    """'Not fit today' for these goats (herd-round-deferrals-and-spacing,
+    register Q17 decision 6, OD-18), from any vaccine surface: a started herd
+    round's targets (not excluded), a purchase batch's protocol duty's
+    quarantine goats, the goat of her own vaccine duty, or (no task_id) any
+    active goat (a one-animal form, an unlinked review).
+
+    Every mark is stored (signs, the temperature taken, a note, the
+    recorder, today), an identical mark the same day a replay. FEVER needs a
+    temperature of 40.0 °C or more, and 40.0 or more needs FEVER (422). On a
+    round or batch duty the rule's rows are written for the vaccines the
+    signs stop (a live vaccine waits for any sign, a killed one for a fever
+    or illness only), which may close the round; every other list reads the
+    mark for 14 days (7 for a fever or illness on a batch dose). A goat's
+    second failure since her last dose of a vaccine she owes adds one
+    vaccine_fitness_vet_review duty for the vet (vet_review_task_ids). No
+    dose or health record is written.
+
+    404 for an unknown or another farm's goat or duty (byte-equal); 422 for
+    a duty that gives no vaccine; 409 for a duty not pending or not due, a
+    round not started, or a goat not on the duty's list.
+    """
+
+    async def mutate() -> FitnessMarkOut:
+        return await _fitness_marks_mutation(payload, db, farm, user, membership, perms)
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/health/fitness-marks",
+        payload=payload,
+        path_identity={},
+        success_status=200,
+        response_type=FitnessMarkOut,
+        mutate=mutate,
+    )
+
+
+@router.get("/fitness-marks")
+async def list_fitness_marks(
+    db: DbSession,
+    farm: CurrentFarm,
+    user: CurrentUser,
+    perms: VIEW,
+    animal_id: Annotated[list[int], Query(min_length=1, max_length=MAX_BULK_BUCKET_TARGETS)],
+) -> FitnessMarkListOut:
+    """The open 'Not fit today' marks of these goats (R29's reach): the
+    farm's non-voided marks of the last 14 days (the longest any mark
+    defers), newest first, each with ``can_void``: the viewer holds
+    health.manage and is the farm owner, or the mark's recorder on the farm
+    day it was recorded (the void route's rule). Every Not-fit panel lists
+    them, so a mark that wrote no line (a FAMACHA mark on an FMD-only round,
+    a task-less mark) can still be voided. 1 to 250 unique ids; another
+    farm's or an unknown id lists nothing (byte-equal)."""
+    if len(set(animal_id)) != len(animal_id) or any(
+        not 1 <= value <= MAX_INT32_ID for value in animal_id
+    ):
+        raise HTTPException(status_code=422, detail="animal_id must be unique ids")
+    business_day = today(farm.timezone)
+    marks = await open_fitness_marks(db, farm.id, animal_id, today=business_day)
+    tags = {
+        int(animal_key): str(tag)
+        for animal_key, tag in (
+            await db.execute(
+                select(Animal.id, Animal.tag_number).where(
+                    Animal.farm_id == farm.id,
+                    Animal.id.in_(sorted({mark.animal_id for mark in marks}) or [0]),
+                )
+            )
+        ).all()
+    }
+    manage = "health.manage" in perms
+    return FitnessMarkListOut(
+        marks=[
+            _mark_out(
+                mark,
+                tags.get(mark.animal_id, ""),
+                can_void=manage
+                and may_void_fitness_mark(mark, farm=farm, user=user, today=business_day),
+            )
+            for mark in marks
+        ]
+    )
+
+
+@router.post("/fitness-marks/{mark_id}/void")
+async def void_fitness_mark_route(
+    mark_id: int,
+    payload: FitnessMarkVoidIn,
+    response: Response,
+    db: DbSession,
+    farm: CurrentFarm,
+    user: CurrentUser,
+    _perms: MANAGE,
+    idempotency_key: RequiredIdempotencyKey,
+) -> FitnessMarkSummaryOut:
+    """Void a 'Not fit today' mark made on the wrong goat (R29): once, with
+    a reason; the farm owner on any day, its recorder on the farm day it was
+    recorded (403 otherwise). A voided mark defers nothing more and does not
+    count toward the vet's review; rows already written from it stay, and
+    those doses are judged again at the next session. 404 for an unknown or
+    another farm's mark (byte-equal); 409 when it is already voided."""
+
+    async def mutate() -> FitnessMarkSummaryOut:
+        await lock_manual_task_queue(db, farm)
+        found = (
+            (
+                await db.execute(
+                    select(VaccineFitnessMark.animal_id).where(
+                        VaccineFitnessMark.farm_id == farm.id, VaccineFitnessMark.id == mark_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if 1 <= mark_id <= MAX_INT32_ID
+            else None
+        )
+        if found is None:
+            raise HTTPException(status_code=404, detail=FITNESS_MARK_NOT_FOUND_DETAIL)
+        animal = (
+            await db.execute(
+                select(Animal)
+                .where(Animal.farm_id == farm.id, Animal.id == found)
+                .with_for_update()
+            )
+        ).scalar_one()
+        mark = (
+            await db.execute(
+                select(VaccineFitnessMark)
+                .where(VaccineFitnessMark.farm_id == farm.id, VaccineFitnessMark.id == mark_id)
+                .with_for_update()
+            )
+        ).scalar_one()
+        try:
+            await void_fitness_mark(
+                db, mark, farm=farm, user=user, reason=payload.reason, today=today(farm.timezone)
+            )
+        except FitnessMarkAlreadyVoided:
+            raise lifecycle_conflict(detail=FITNESS_MARK_ALREADY_VOIDED_DETAIL) from None
+        except FitnessMarkVoidForbidden:
+            raise HTTPException(
+                status_code=403, detail=FITNESS_MARK_VOID_FORBIDDEN_DETAIL
+            ) from None
+        return _mark_out(mark, animal.tag_number, can_void=False)
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/health/fitness-marks/{mark_id}/void",
+        payload=payload,
+        path_identity={"mark_id": mark_id},
+        success_status=200,
+        response_type=FitnessMarkSummaryOut,
+        mutate=mutate,
     )
 
 
@@ -1396,6 +2061,129 @@ class _BulkTargetSnapshot(NamedTuple):
     # health-08-worm-checks (H08-GAP): listed animals with a drench and a
     # PPR, Goat Pox, FMD, HS or CCPP dose less than 7 days apart.
     drench_vaccine_gaps: tuple[DrenchVaccineGapOut, ...] = ()
+    # herd-round-deferrals-and-spacing (R22): the goats of the scope the one
+    # deferral rule leaves out on the review's dose day, and the farm's open
+    # disease holds (every vaccine review).
+    deferred: tuple[VaccineDeferralOut, ...] = ()
+    open_disease_holds: tuple[DiseaseHoldOut, ...] = ()
+    open_disease_hold_count: int = 0
+
+
+class _DeferralReview(NamedTuple):
+    """herd-round-deferrals-and-spacing (D6): how a review judges the goats
+    of its scope: the list (None: an unlinked record), its vaccines and the
+    dose day."""
+
+    task: Task | None
+    programmes: tuple[str | None, ...]
+    day: date
+
+
+async def _rows_past_deferred(
+    db: DbSession,
+    farm_id: int,
+    filters: list[ColumnElement[bool]],
+    target_limit: int,
+    review: _DeferralReview,
+    *,
+    reference_date: date,
+) -> tuple[list[Animal], dict[int, tuple[Animal, AnimalDeferrals]]]:
+    """herd-round-deferrals-and-spacing (R22, MC12): the scope's first
+    ``target_limit`` + 1 animals the one rule does not defer live on the
+    dose day, in animal-id order, paging past the deferred ones in chunks
+    of the set size + 1 up to MAX_PARTIAL_PREVIEW_MATCH_COUNT animals read;
+    and the deferred ones read on the way."""
+    kept: list[Animal] = []
+    deferred: dict[int, tuple[Animal, AnimalDeferrals]] = {}
+    after = 0
+    read = 0
+    while len(kept) <= target_limit and read < MAX_PARTIAL_PREVIEW_MATCH_COUNT:
+        chunk = list(
+            (
+                await db.execute(
+                    select(Animal)
+                    .where(*filters, Animal.id > after)
+                    .order_by(Animal.id)
+                    .limit(target_limit + 1)
+                )
+            ).scalars()
+        )
+        if not chunk:
+            break
+        read += len(chunk)
+        after = chunk[-1].id
+        judged = await list_deferrals(
+            db,
+            farm_id,
+            review.task,
+            [animal.id for animal in chunk],
+            review.programmes,
+            review.day,
+            today=reference_date,
+        )
+        for animal in chunk:
+            if animal.id in judged:
+                deferred[animal.id] = (animal, judged[animal.id])
+            else:
+                kept.append(animal)
+        if len(chunk) <= target_limit:
+            break
+    return kept[: target_limit + 1], deferred
+
+
+async def _vaccine_programmes(
+    db: DbSession,
+    farm_id: int,
+    *,
+    schedule_template_name: str | None,
+    product_name: str | None,
+    product_ids: list[int] | None,
+    disease_target: str | None,
+) -> tuple[str | None, ...]:
+    """The vaccines a VACCINE record not yet saved gives (D6 (c), (d)): its
+    registered products resolved as the write resolves them, then the
+    record's programmes (record_programme_names over its schedule template,
+    product and target); none named: an unnamed vaccine, judged as any
+    vaccine could be."""
+    name = product_name or ""
+    target = disease_target or ""
+    if product_ids is not None:
+        resolved = await resolve_record_medicines(
+            db,
+            farm_id,
+            MedicineInputs(
+                event_type=HealthEventType.VACCINE.value,
+                scope="bucket",
+                product_ids=tuple(product_ids),
+                disease_target=target,
+            ),
+            [],
+        )
+        name = resolved.product_name
+        target = resolved.disease_target
+    names = record_programme_names(
+        linked=None,
+        event_type=HealthEventType.VACCINE.value,
+        schedule_template_name=schedule_template_name,
+        product_name=name or None,
+        disease_target=target or None,
+        programmes=SEEDED_PROGRAMMES,
+    )
+    return tuple(names) if names else (None,)
+
+
+async def _review_programmes(
+    db: DbSession, farm_id: int, vaccine: VaccineReviewIn
+) -> tuple[str | None, ...]:
+    """The vaccines an unlinked VACCINE record under review gives."""
+    return await _vaccine_programmes(
+        db,
+        farm_id,
+        schedule_template_name=vaccine.schedule_template_name,
+        product_name=vaccine.product_name,
+        product_ids=vaccine.product_ids,
+        disease_target=vaccine.disease_target,
+    )
 
 
 async def nearest_et_doses(
@@ -1540,6 +2328,13 @@ async def _bulk_target_snapshot(
     dose_day = (
         min(reference_date, target.event_date) if target.event_date is not None else reference_date
     )
+    # herd-round-deferrals-and-spacing (R24): the deferrals are judged on the
+    # dose day (the record's dosed_on when later than its date).
+    deferral_day = target.dosed_on if target.dosed_on is not None else dose_day
+    review: _DeferralReview | None = None
+    # A herd round's stored rows dated on or before the dose day, for the
+    # reviewed parts (left out in SQL, listed in ``deferred``).
+    stored_filter: ColumnElement[bool] | None = None
     # health-05: a started herd round's preview may return its pen in sets.
     partial = False
     # hfu-04: the herd round under review, whose overlaps each row reports.
@@ -1622,6 +2417,24 @@ async def _bulk_target_snapshot(
             # and the animals it records drop out of the next preview.
             partial = target.allow_partial
             herd_round = round_
+            if task.category == TaskCategory.VACCINE.value:
+                # RI12 (verification round 3): a goat whose reviewed dose a
+                # person's decision on another list ended is not this round's
+                # to dose (the writer refuses her too: require_round_targets).
+                filters.extend(
+                    ~ended_by_decision_clause(part, task.id, Animal.id) for part in parts
+                )
+                # herd-round-deferrals-and-spacing (D6 (a)): the goats this
+                # round deferred (a stored row dated on or before the dose
+                # day for a reviewed part) and those the rule defers live on
+                # it are left out, and listed.
+                review = _DeferralReview(task, tuple(parts), deferral_day)
+                stored_filter = exists().where(
+                    VaccineDeferral.task_id == task.id,
+                    VaccineDeferral.animal_id == Animal.id,
+                    VaccineDeferral.programme.in_(list(parts)),
+                    VaccineDeferral.deferred_on <= deferral_day,
+                )
         elif target.scope != "batch" or task.purchase_batch_id != target.purchase_batch_id:
             raise HTTPException(
                 status_code=422, detail="Health preview scope must match the linked batch"
@@ -1637,6 +2450,18 @@ async def _bulk_target_snapshot(
             )
         else:
             batch_duty = task
+            if task.category == TaskCategory.VACCINE.value:
+                # herd-round-deferrals-and-spacing (R14, D6 (b)): the batch's
+                # quarantine goats the rule defers on the dose day are left
+                # out of the set, and listed.
+                review = _DeferralReview(task, batch_deferral_programmes(task), deferral_day)
+    elif target.vaccine is not None:
+        # D6 (c): an unlinked pen or batch VACCINE record under review.
+        review = _DeferralReview(
+            None,
+            await _review_programmes(db, farm_id, target.vaccine),
+            target.vaccine.dosed_on or target.vaccine.date,
+        )
     # hfu-17: the batch's quarantine animals that already had this duty's
     # vaccine since arrival (a dose the vet ordered through a herd round). A
     # single-programme duty leaves them out, exactly as its writer expects;
@@ -1717,28 +2542,95 @@ async def _bulk_target_snapshot(
         # include_same_day_repeats: a repeat review leaves nobody out, so its
         # next set would be the same first 250.
         partial = target.allow_partial
+    stored_deferred: tuple[VaccineDeferralOut, ...] = ()
+    if stored_filter is not None and herd_round is not None:
+        # The pen's goats this round already deferred, dated on or before
+        # the dose day: left out, and listed with their stored reasons.
+        stored_deferred = tuple(
+            _stored_row_out(row, tag)
+            for row, tag in (
+                await db.execute(
+                    select(VaccineDeferral, Animal.tag_number)
+                    .join(
+                        Animal,
+                        and_(
+                            Animal.id == VaccineDeferral.animal_id,
+                            Animal.farm_id == VaccineDeferral.farm_id,
+                        ),
+                    )
+                    .where(
+                        *filters,
+                        VaccineDeferral.task_id == herd_round.task_id,
+                        VaccineDeferral.programme.in_(list(round_parts)),
+                        VaccineDeferral.deferred_on <= deferral_day,
+                    )
+                    .order_by(VaccineDeferral.animal_id, VaccineDeferral.id)
+                    .limit(MAX_PARTIAL_PREVIEW_MATCH_COUNT)
+                )
+            ).all()
+        )
+        filters.append(~stored_filter)
+    live_deferred: dict[int, tuple[Animal, AnimalDeferrals]] = {}
     # Full entities (the age computation needs effective_dob): scalars(), or
     # each row is a one-column Row whose attribute access raises KeyError.
-    rows = list(
-        (
-            await db.execute(
-                select(Animal).where(*filters).order_by(Animal.id).limit(target_limit + 1)
+    if review is not None and batch_duty is None:
+        rows, live_deferred = await _rows_past_deferred(
+            db, farm_id, filters, target_limit, review, reference_date=reference_date
+        )
+    else:
+        rows = list(
+            (
+                await db.execute(
+                    select(Animal).where(*filters).order_by(Animal.id).limit(target_limit + 1)
+                )
+            ).scalars()
+        )
+        if review is not None and rows:
+            # A batch duty takes its whole quarantine set at once: every
+            # goat the rule defers on the dose day is left out of it.
+            judged = await list_deferrals(
+                db,
+                farm_id,
+                review.task,
+                [animal.id for animal in rows],
+                review.programmes,
+                review.day,
+                today=reference_date,
             )
-        ).scalars()
+            live_deferred = {
+                animal.id: (animal, judged[animal.id]) for animal in rows if animal.id in judged
+            }
+            rows = [animal for animal in rows if animal.id not in judged]
+    deferred_out = stored_deferred + tuple(
+        _deferral_out(animal.id, animal.tag_number, listed)
+        for animal, judged in live_deferred.values()
+        for listed in judged.listed
     )
+    holds_out: tuple[DiseaseHoldOut, ...] = ()
+    hold_count = 0
+    if review is not None or (repeat is not None and repeat.type == HealthEventType.VACCINE.value):
+        # pa-01 (5): every vaccine review shows the farm's open disease holds.
+        listed_holds, hold_count = await _disease_holds_out(db, farm_id)
+        holds_out = tuple(listed_holds)
     if not rows:
-        if any(dose.left_out for dose in already_dosed):
+        if deferred_out or any(dose.left_out for dose in already_dosed):
             # hfu-17: every quarantine animal of the batch already had the
-            # duty's vaccine. The empty set is the reviewed one: recording it
-            # closes the duty with no new dose (the release needs it DONE).
+            # duty's vaccine, or (herd-round-deferrals-and-spacing, R22) every
+            # goat left is deferred: the empty set is the reviewed one, with
+            # who was left out and why. Recording a batch duty's empty set
+            # closes it with no new dose (the release needs it DONE).
             return _BulkTargetSnapshot(
                 ids=[],
                 identities=[],
                 ages=[],
                 has_more=False,
-                matching_count=None,
+                matching_count=0 if partial else None,
                 also_asked_by=[],
+                already_recorded_count=already_recorded_count,
                 already_dosed=already_dosed,
+                deferred=deferred_out,
+                open_disease_holds=holds_out,
+                open_disease_hold_count=hold_count,
             )
         if repeat is not None and already_recorded_count != 0:
             # Every active animal here already has it recorded: say how many
@@ -1783,8 +2675,10 @@ async def _bulk_target_snapshot(
             ).scalar_one()
             # A separate statement may see doses committed since the rows
             # were read; the set returned here is still more than one set.
+            # The goats deferred live (herd-round-deferrals-and-spacing) read
+            # on the way are not counted.
             matching_count = (
-                max(int(counted), len(rows) + 1)
+                max(int(counted) - len(live_deferred), len(rows) + 1)
                 if counted <= MAX_PARTIAL_PREVIEW_MATCH_COUNT
                 else None
             )
@@ -1921,6 +2815,9 @@ async def _bulk_target_snapshot(
         pregnancy_notes=notes,
         recent_et_doses=recent_et,
         drench_vaccine_gaps=gaps,
+        deferred=deferred_out,
+        open_disease_holds=holds_out,
+        open_disease_hold_count=hold_count,
     )
 
 
@@ -2151,6 +3048,102 @@ async def et_repeat_check(
                 ),
             )
         ],
+    )
+
+
+@router.post("/events/vaccine-deferral-check")
+async def vaccine_deferral_check(
+    payload: VaccineDeferralCheckIn,
+    db: DbSession,
+    farm: CurrentFarm,
+    _perms: MANAGE,
+) -> VaccineDeferralCheckOut:
+    """Before a one-animal VACCINE record is saved (herd-round-deferrals-and-
+    spacing, D6 (d)): why the one deferral rule leaves this goat out on its
+    dose day (its dosed_on when later than its date), judged as the record
+    route will judge it: her own pending vaccine duty (task_id) by that
+    duty's list (never early pregnancy or FMD spacing), else as an unlinked
+    record. The vaccines are the record's schedule template, typed product
+    or registered products and target; none named is an unnamed vaccine,
+    judged as any vaccine could be.
+
+    ``applies`` is false for any other type, a date after the farm's today,
+    and an unknown or another farm's goat (the same answer); ``deferrals``
+    empty means she may be dosed. The form shows each reason with a
+    'Vaccinated anyway' tick, which sends her id in
+    vaccine_deferral_given_ids.
+    """
+    business_day = today(farm.timezone)
+    record_day = payload.date or business_day
+    if payload.type != HealthEventType.VACCINE.value or record_day > business_day:
+        return VaccineDeferralCheckOut(applies=False)
+    animal = (
+        (
+            await db.execute(
+                select(Animal).where(
+                    Animal.farm_id == farm.id,
+                    Animal.id == payload.animal_id,
+                    Animal.status == AnimalStatus.ACTIVE.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if payload.animal_id <= MAX_INT32_ID
+        else None
+    )
+    if animal is None:
+        return VaccineDeferralCheckOut(applies=False)
+    dosed = payload.dosed_on
+    day = (
+        dosed
+        if dosed is not None
+        and record_day < dosed <= record_day + timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+        and dosed <= business_day
+        else record_day
+    )
+    duty = (
+        (
+            await db.execute(
+                select(Task).where(
+                    Task.farm_id == farm.id,
+                    Task.id == payload.task_id,
+                    Task.animal_id == animal.id,
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if payload.task_id is not None and payload.task_id <= MAX_INT32_ID
+        else None
+    )
+    named = set(
+        await _vaccine_programmes(
+            db,
+            farm.id,
+            schedule_template_name=payload.schedule_template_name,
+            product_name=payload.product_name,
+            product_ids=payload.product_ids,
+            disease_target=payload.disease_target,
+        )
+    ) - {None}
+    if duty is not None:
+        named |= set(programmes_given_by_task(duty.title, duty.category))
+    judged = await list_deferrals(
+        db,
+        farm.id,
+        duty,
+        [animal.id],
+        tuple(sorted(name for name in named if name is not None)) or (None,),
+        day,
+        today=business_day,
+    )
+    found = judged.get(animal.id)
+    return VaccineDeferralCheckOut(
+        applies=True,
+        deferrals=(
+            [_deferral_out(animal.id, animal.tag_number, listed) for listed in found.listed]
+            if found is not None
+            else []
+        ),
     )
 
 
@@ -2550,6 +3543,9 @@ async def preview_bulk_event_targets(
         pregnancy_notes=list(snapshot.pregnancy_notes),
         recent_et_doses=list(snapshot.recent_et_doses),
         drench_vaccine_gaps=list(snapshot.drench_vaccine_gaps),
+        deferred=list(snapshot.deferred),
+        open_disease_holds=list(snapshot.open_disease_holds),
+        open_disease_hold_count=snapshot.open_disease_hold_count,
     )
 
 
@@ -2577,6 +3573,95 @@ async def _pending_batch_duty_programmes(
         )
     ).one_or_none()
     return batch_duty_programmes(duty.title, duty.category) if duty is not None else ((), False)
+
+
+def _record_dose_day(payload: HealthEventIn, business_day: date) -> date:
+    """The day a record's deferrals are judged (R24): its dosed_on when that
+    is a valid later dose day (the writer refuses any other with 422), else
+    its date (the farm's today by default, never later)."""
+    record_day = min(business_day, payload.date) if payload.date is not None else business_day
+    dosed = payload.dosed_on
+    if (
+        dosed is not None
+        and record_day < dosed <= record_day + timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+        and dosed <= business_day
+    ):
+        return dosed
+    return record_day
+
+
+async def _linked_batch_sets(
+    db: DbSession,
+    farm: Farm,
+    payload: HealthEventIn,
+    linked_batch_id: int,
+    quarantine: list[Animal],
+) -> tuple[list[Animal], dict[int, AnimalDeferrals]]:
+    """A linked batch protocol duty's set to record, from its quarantine
+    animals: less (hfu-17) the animals that already had a single-programme
+    duty's vaccine since arrival, and less (herd-round-deferrals-and-spacing,
+    R14) the goats the one rule defers on the record's dose day and the
+    record does not name as given anyway; and those deferred goats. The same
+    rules as the review. Read under the animal locks."""
+    templates, combined = await _pending_batch_duty_programmes(db, farm, payload.task_id)
+    business_day = today(farm.timezone)
+    if quarantine and templates and not combined:
+        # hfu-17: read under the animal locks, which every health writer
+        # takes before it records a dose, so this set cannot change
+        # before commit. The ET + Tetanus duty keeps the exact set.
+        # health-fu-03: up to the record's date, as the review read them
+        # (a dose dated after a backdated record did not keep the animal
+        # from this one).
+        dosed = {
+            dose.animal_id
+            for dose in await batch_duty_doses(
+                db,
+                farm_id=farm.id,
+                purchase_batch_id=linked_batch_id,
+                templates=templates,
+                review_day=(
+                    min(business_day, payload.date) if payload.date is not None else business_day
+                ),
+                animal_ids=[animal.id for animal in quarantine],
+            )
+        }
+        to_record = [animal for animal in quarantine if animal.id not in dosed]
+    else:
+        to_record = quarantine
+    left_out: dict[int, AnimalDeferrals] = {}
+    if (
+        to_record
+        and payload.type == HealthEventType.VACCINE.value
+        and payload.task_id is not None
+        and payload.task_id <= MAX_INT32_ID
+    ):
+        duty = (
+            await db.execute(
+                select(Task).where(
+                    Task.id == payload.task_id,
+                    Task.farm_id == farm.id,
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.VACCINE.value,
+                    Task.purchase_batch_id == linked_batch_id,
+                    Task.animal_id.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if duty is not None:
+            given = set(payload.vaccine_deferral_given_ids or ())
+            judged = await list_deferrals(
+                db,
+                farm.id,
+                duty,
+                [animal.id for animal in to_record],
+                batch_deferral_programmes(duty),
+                _record_dose_day(payload, business_day),
+                today=business_day,
+            )
+            left_out = {
+                animal_id: found for animal_id, found in judged.items() if animal_id not in given
+            }
+    return [animal for animal in to_record if animal.id not in left_out], left_out
 
 
 async def _lock_event_targets(
@@ -2669,38 +3754,26 @@ async def _lock_event_targets(
             for animal in locked_batch_animals
             if animal.current_bucket == Bucket.QUARANTINE.value
         ]
-        templates, combined = await _pending_batch_duty_programmes(db, farm, payload.task_id)
-        if animals and templates and not combined:
-            # hfu-17: read under the animal locks, which every health writer
-            # takes before it records a dose, so this set cannot change
-            # before commit. The ET + Tetanus duty keeps the exact set.
-            # health-fu-03: up to the record's date, as the review read them
-            # (a dose dated after a backdated record did not keep the animal
-            # from this one).
-            business_day = today(farm.timezone)
-            dosed = {
-                dose.animal_id
-                for dose in await batch_duty_doses(
-                    db,
-                    farm_id=farm.id,
-                    purchase_batch_id=linked_batch_id,
-                    templates=templates,
-                    review_day=(
-                        min(business_day, payload.date)
-                        if payload.date is not None
-                        else business_day
-                    ),
-                    animal_ids=[animal.id for animal in animals],
-                )
-            }
-            to_record = [animal for animal in animals if animal.id not in dosed]
-        else:
-            to_record = animals
+        to_record, left_out = await _linked_batch_sets(db, farm, payload, linked_batch_id, animals)
         if not expected_ids and (not animals or to_record):
             # An empty review closes the duty only when every quarantine
-            # animal already had its vaccine.
+            # animal already had its vaccine, or (herd-round-deferrals-and-
+            # spacing) was left out by the one deferral rule.
             raise lifecycle_conflict(detail=NON_EMPTY_SNAPSHOT_DETAIL)
-        if not animals or [animal.id for animal in to_record] != expected_ids:
+        recorded_ids = [animal.id for animal in to_record]
+        if animals and recorded_ids != expected_ids:
+            # herd-round-deferrals-and-spacing (R14, B-EXACT-SET): a reviewed
+            # set that differs from the duty's only by deferred goats (the
+            # full quarantine set, a stale review, a deferral that began
+            # after it) names them: leave them out, or name each one given
+            # anyway.
+            extra = set(expected_ids) - set(recorded_ids)
+            if extra and extra <= set(left_out) and set(recorded_ids) <= set(expected_ids):
+                by_id = {animal.id: animal for animal in animals}
+                raise vaccine_deferred_refusal(
+                    [(by_id[animal_id], left_out[animal_id]) for animal_id in sorted(extra)]
+                )
+        if not animals or recorded_ids != expected_ids:
             raise stale_state_conflict(
                 detail=(
                     "Reviewed target snapshot does not match the linked batch's "
@@ -3236,6 +4309,86 @@ async def _record_event_mutation(
         refusal = vaccine_credit_refusal(resolved.products, credited, SEEDED_PROGRAMMES)
         if refusal is not None:
             raise refusal
+    # herd-round-deferrals-and-spacing (D6, I1, R15, R24): the one deferral
+    # rule, after the credit refusal and before every other refusal and any
+    # write. A vaccine record is judged on its dose day (its dosed_on when
+    # later than its date) by its list's kind: the stored rows of a linked
+    # round or batch duty dated on or before that day, and the rule live on
+    # it. A goat it defers is recorded only when vaccine_deferral_given_ids
+    # names her (a camp team's dose, the vet's order, a dose given before the
+    # app left her out); her record keeps the reasons it overrode. A seller's
+    # earlier dose is never checked.
+    business_day = today(farm.timezone)
+    deferral_day = payload.dosed_on or event_date
+    deferral_reasons: dict[int, list[str]] = {}
+    batch_left_out: dict[int, AnimalDeferrals] = {}
+    if payload.type == HealthEventType.VACCINE.value and not payload.given_before_purchase:
+        named = (
+            set(
+                record_programme_names(
+                    linked=template.name if template is not None else None,
+                    event_type=payload.type,
+                    schedule_template_name=template_name,
+                    product_name=product_name,
+                    disease_target=disease_target,
+                    programmes=SEEDED_PROGRAMMES,
+                )
+            )
+            | set(confirmed or ())
+            | set(round_components)
+        )
+        linked_batch_duty = (
+            task is not None and task.purchase_batch_id is not None and task.animal_id is None
+        )
+        if task is not None and linked_batch_duty:
+            named |= set(batch_deferral_programmes(task))
+        deferral_programmes: tuple[str | None, ...] = tuple(sorted(named)) or (None,)
+        given = set(payload.vaccine_deferral_given_ids or ())
+        if given - {animal.id for animal in animals}:
+            raise HTTPException(status_code=422, detail=VACCINE_DEFERRAL_GIVEN_NOT_TARGET_DETAIL)
+        judged = (
+            await list_deferrals(
+                db,
+                farm.id,
+                task,
+                [animal.id for animal in animals],
+                deferral_programmes,
+                deferral_day,
+                today=business_day,
+            )
+            if animals
+            else {}
+        )
+        unnamed = [
+            (animal, judged[animal.id])
+            for animal in animals
+            if animal.id in judged and animal.id not in given
+        ]
+        if unnamed:
+            raise vaccine_deferred_refusal(unnamed)
+        deferral_reasons = {
+            animal_id: list(judged[animal_id].reasons) for animal_id in given if animal_id in judged
+        }
+        if task is not None and linked_batch_duty and batch_id is not None:
+            # R14: the quarantine goats the duty leaves out get their
+            # author-less rows (after the write); the rest of the set records.
+            quarantine = list(
+                (
+                    await db.execute(
+                        select(Animal)
+                        .where(
+                            Animal.farm_id == farm.id,
+                            Animal.purchase_batch_id == batch_id,
+                            Animal.status == AnimalStatus.ACTIVE.value,
+                            Animal.current_bucket == Bucket.QUARANTINE.value,
+                        )
+                        .order_by(Animal.id)
+                    )
+                ).scalars()
+            )
+            _kept, batch_left_out = await _linked_batch_sets(
+                db, farm, payload, batch_id, quarantine
+            )
     # Each row's hold (design B): from what that goat got, counted from the
     # last dose day; a typed date raises it, an earlier one needs the vet's
     # authority (422 WITHDRAWAL_BELOW_RULE), before any write.
@@ -3531,7 +4684,25 @@ async def _record_event_mutation(
         prescription_ref=(payload.prescription_ref or "").strip() or None,
         reserve_justification_kind=payload.reserve_justification_kind,
         reserve_justification=(payload.reserve_justification or "").strip() or None,
+        deferral_reasons=deferral_reasons,
     )
+    if task is not None and batch_left_out:
+        # herd-round-deferrals-and-spacing (R14): one author-less row per
+        # goat the batch duty left out and vaccine it holds back, dated the
+        # dose day; the doses are owed at the herd's sessions after release.
+        await apply_batch_deferrals(
+            db,
+            task,
+            {
+                animal_id: [
+                    (listed.programme, listed.deferral)
+                    for listed in found.listed
+                    if listed.programme is not None
+                ]
+                for animal_id, found in batch_left_out.items()
+            },
+            deferral_day,
+        )
     # medicine-fu-01: the tick check of a pen's acaricide treatment (its
     # marked goats and recheck duty), and the vet's review of a record saved
     # without its prescription.

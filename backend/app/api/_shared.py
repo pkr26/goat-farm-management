@@ -398,7 +398,12 @@ _TREATMENT_DUTY_TYPES: dict[tuple[str, str | None], str] = {
     (TaskCategory.HEALTH_CHECK.value, "kid_coccidiosis_check"): "TREATMENT",
     (TaskCategory.HEALTH_CHECK.value, "kid_weaning_parasite_check"): "DEWORMING",
     (TaskCategory.QUARANTINE.value, "quarantine_liver_tonic"): "VITAMIN",
+    # herd-round-deferrals-and-spacing (R9): the vet's look at a goat that
+    # failed the vaccination fitness check twice opens her own record: a
+    # drench for an eyelid, jaw or thinness streak, else a treatment.
+    (TaskCategory.HEALTH_CHECK.value, "vaccine_fitness_vet_review"): "TREATMENT",
 }
+_DRENCH_STREAK_SIGNS: frozenset[str] = frozenset({"FAMACHA_4_5", "BOTTLE_JAW", "BCS_UNDER_2"})
 
 
 def task_treatment_record_url(task: Task) -> str | None:
@@ -418,11 +423,22 @@ def task_treatment_record_url(task: Task) -> str | None:
     )
     if record_type is None:
         return None
+    if task.title_key == "vaccine_fitness_vet_review":
+        signs = (task.title_args or {}).get("signs")
+        if (
+            isinstance(signs, list)
+            and signs
+            and all(isinstance(sign, str) for sign in signs)
+            and set(signs) <= _DRENCH_STREAK_SIGNS
+        ):
+            record_type = "DEWORMING"
     params = f"create=1&type={record_type}"
     if task.title_key == "kid_coccidiosis_check":
         params += f"&programme={quote(ANTI_COCCIDIAL_PROGRAMME)}"
     if task.category == TaskCategory.QUARANTINE.value and task.purchase_batch_id:
         params += f"&purchase_batch_id={task.purchase_batch_id}"
+    if task.title_key == "vaccine_fitness_vet_review" and task.animal_id is not None:
+        params += f"&animal_id={task.animal_id}"
     return f"/health/new?{params}"
 
 

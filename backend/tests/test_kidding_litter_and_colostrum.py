@@ -19,6 +19,7 @@ and the same window next year).
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from datetime import date, timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from types import ModuleType
@@ -69,6 +70,7 @@ from app.utils import add_months, today
 
 from .business_day import pin_business_day
 from .conftest import BACKEND_DIR, owner_with_farm, provisioned_worker_login
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_breeding_01_independent import buy_batch, pregnancy
 from .test_cadence import age_farm_creation, run_ensure
 from .test_hfu_08_independent import BOOSTER_KEY, FIRST_DOSE_KEY, month_round_targets
@@ -180,8 +182,14 @@ async def record_dose(
     headers: Headers,
     animal_id: int,
     on: date,
+    *,
+    given_anyway: Mapping[int, Collection[str]] | None = None,
     **fields: Any,
 ) -> httpx.Response:
+    """A one-goat record. herd-round-deferrals-and-spacing repair 1 (RI9): a
+    deferral refusal is answered only at a call that documents the goat and
+    the reason (``given_anyway``, e.g. QUIET_PERIOD for a dam dosed between
+    EKD-13 and kidding + 13); any other refusal fails the test."""
     payload: dict[str, Any] = {
         "scope": "animal",
         "animal_id": animal_id,
@@ -189,6 +197,10 @@ async def record_dose(
         "product_name": "Raksha ET",
         "date": iso(on),
     } | fields
+    if payload.get("type") == "VACCINE" and not payload.get("given_before_purchase"):
+        return await post_vaccine_answering(
+            client, headers, payload, given_anyway=given_anyway or {}
+        )
     return await client.post("/api/health/events", json=payload, headers=headers)
 
 
@@ -635,8 +647,15 @@ async def test_a_dose_recorded_another_way_closes_the_dams_owed_et_tt(
     ekd = date.fromisoformat(str(br["expected_kidding_date"]))
     await kid_on(client, headers, json_int(br["id"]), ekd, [{"sex": "F"}])
     (owed,) = await pending_duties(farm_id, POST_KIDDING_ET_TT_KEY)
+    # The dam's dose on her kidding day falls in her quiet period (QUIET_PERIOD).
     resp = await record_dose(
-        client, headers, doe, ekd, disease_target="ET + TT", schedule_template_name=ET
+        client,
+        headers,
+        doe,
+        ekd,
+        given_anyway={doe: {"QUIET_PERIOD"}},
+        disease_target="ET + TT",
+        schedule_template_name=ET,
     )
     assert resp.status_code == 201, resp.text
     async with get_sessionmaker()() as db:

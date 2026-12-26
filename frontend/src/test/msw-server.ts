@@ -138,6 +138,23 @@ export const TASK_ASSIGNEES = {
   category_roles: { FEED: 12, CLEANING: 13 },
 };
 
+/** The backend's 422 for a keyless request to a route that depends on
+ *  RequiredIdempotencyKey (app/services/idempotency.required_idempotency_key),
+ *  byte for byte. */
+export const IDEMPOTENCY_KEY_REQUIRED_DETAIL =
+  "Idempotency-Key header is required for this mutation — resend the same key to retry safely";
+
+/** A handler's answer to a request the server would refuse before any work
+ *  because it carries no Idempotency-Key, or null when it carries one. Every
+ *  test handler of a route whose spec marks the key required uses it, so a
+ *  client that stops sending the key fails its tests as it fails in the app
+ *  (herd-round-deferrals-and-spacing verification round 5: the mark void). */
+export function refuseKeyless(request: Request): Response | null {
+  return request.headers.get("Idempotency-Key")
+    ? null
+    : HttpResponse.json({ detail: IDEMPOTENCY_KEY_REQUIRED_DETAIL }, { status: 422 });
+}
+
 export const server = setupServer(
   http.post("/api/auth/refresh", () =>
     HttpResponse.json({ access_token: TEST_ACCESS_TOKEN, user: TEST_USER }),
@@ -157,6 +174,30 @@ export const server = setupServer(
   http.get("/api/health/events/et-repeat-check", () =>
     HttpResponse.json({ gives_et: false, recent_et_doses: [] }),
   ),
+  // herd-round-deferrals-and-spacing: the one deferral rule leaves nobody out
+  // of a one-animal vaccine record, a 'Not fit today' mark stores nothing
+  // anyone reads back, and a mark's void finds none, unless a test says
+  // otherwise.
+  http.post("/api/health/events/vaccine-deferral-check", () =>
+    HttpResponse.json({ applies: true, deferrals: [] }),
+  ),
+  http.post("/api/health/fitness-marks", () =>
+    HttpResponse.json({
+      marks: [],
+      deferred: [],
+      round: null,
+      vet_review_task_ids: [],
+      killed_vaccines_wait: false,
+    }),
+  ),
+  // The void requires an Idempotency-Key, as the server does (422 first).
+  http.post("/api/health/fitness-marks/:markId/void", ({ request }) =>
+    refuseKeyless(request) ?? HttpResponse.json({ detail: "Fitness mark not found" }, { status: 404 }),
+  ),
+  // herd-round-deferrals-and-spacing repair 1: no open marks for any goat
+  // (each with can_void when a test returns some), unless a test says
+  // otherwise.
+  http.get("/api/health/fitness-marks", () => HttpResponse.json({ marks: [] })),
   // medicine-register: no products registered, a medicine check that applies
   // to nothing (never gates a save once it has answered: a backdated record
   // waits for it to settle, medicine-register repair I24), and a sale with no

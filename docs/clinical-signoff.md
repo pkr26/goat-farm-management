@@ -23,12 +23,13 @@ lines it completes. In the answers, EKD is a doe's expected kidding date, and A,
 are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
 October (their joinings start about 18 September, on 16 January and about 18 May).
 
-The values in the ten checked tables are compared with the code by
+The values in the eleven checked tables are compared with the code by
 `backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
 a round's age gate or pens, a worm check's pen limits, a pre-kidding duty's date, a seeded
 ration's calcium:phosphorus, a bucket's intake figures, a medicine's goat withdrawal, dose
-or weighing, a goat withdrawal floor, or an antibiotic's category or a medicine's
-prescription need change, that test fails until this page says the same.
+or weighing, a goat withdrawal floor, an antibiotic's category or a medicine's
+prescription need, or a vaccine deferral's vaccines, lists or owed-from day change, that
+test fails until this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -118,8 +119,8 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `JUVENILE_CREDIT_MAX_AGE_MONTHS` | `7` | `backend/app/services/health_rounds.py` | Q1, Q17 |
 | `COHORT_LEAD_DAYS` | `7` | `backend/app/services/young_stock.py` | Q6 |
 | `COHORT_CATCH_UP_DAYS` | `240` | `backend/app/services/young_stock.py` | Q2, Q6 |
-| `NEAR_TERM_VACCINE_QUIET_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4 |
-| `POSTPARTUM_VACCINE_DELAY_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4 |
+| `NEAR_TERM_VACCINE_QUIET_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4, Q14, Q17, H06-PARTIAL, CAL-GOAT-POX, CAL-FMD |
+| `POSTPARTUM_VACCINE_DELAY_DAYS` | `14` | `backend/app/services/young_stock.py` | Q2, Q4, Q14, Q17, H06-PARTIAL, CAL-GOAT-POX, CAL-FMD |
 | `VALID_DOSE_EARLY_DAYS` | `14` | `backend/app/services/vaccine_course.py` | Q2, Q6, H07-VALUES |
 | `VALID_DOSE_EARLY_DAYS_LIVE` | `7` | `backend/app/services/vaccine_course.py` | Q6, H07-VALUES |
 | `BOOSTER_COUNT_MIN_DAYS` | `14` | `backend/app/services/vaccine_course.py` | Q2, H07-VALUES |
@@ -199,6 +200,23 @@ decided values are on the decisions' **Answer** lines and in the register.
 | `SPOT_TREAT_ONLY_FROM_GESTATION_DAY` | `100` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
 | `TICK_COUNT_MAX` | `999` | `backend/app/models/medicine_reference.py` | CAL-ECTOPARASITE |
 | `RESERVE_BAKRID_WINDOW_DAYS` | `42` | `backend/app/models/medicine_reference.py` | CAL-BAKRID |
+| `POSSIBLE_PREGNANCY_MIN_AGE_MONTHS` | `6` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-GOAT-POX |
+| `POSSIBLE_PREGNANCY_BUCKETS` | `BREEDING, PREGNANCY_EARLY, PREGNANCY_LATE, DELIVERY` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-GOAT-POX |
+| `POSSIBLE_PREGNANCY_LIVE_PROGRAMMES` | `Goat Pox, Anthrax` | `backend/app/services/vaccine_deferrals.py` | CAL-GOAT-POX |
+| `POSSIBLE_PREGNANCY_BOUND_DAYS` | `213` | `backend/app/services/vaccine_deferrals.py` | Q14, Q17, CAL-GOAT-POX |
+| `PURCHASE_OPEN_SCAN_MIN_DAY` | `30` | `backend/app/services/vaccine_deferrals.py` | Q14, CAL-GOAT-POX |
+| `HERD_VACCINE_EARLY_PREGNANCY_DAYS` | `42` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-FMD |
+| `LIVE_VACCINE_LATEST_GESTATION_DAY` | `90` | `backend/app/services/vaccine_deferrals.py` | Q14, Q17 |
+| `FMD_CLOSTRIDIAL_SPACING_DAYS` | `7` | `backend/app/services/vaccine_deferrals.py` | CAL-FMD |
+| `FMD_CLOSTRIDIAL_PROGRAMMES` | `Enterotoxaemia (ET), ET + TT pre-kidding, Tetanus (TT), Black Quarter` | `backend/app/services/vaccine_deferrals.py` | CAL-FMD |
+| `FEVER_THRESHOLD_C` | `40.0` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-FMD |
+| `FITNESS_FAMACHA_MIN` | `4` | `backend/app/services/vaccine_deferrals.py` | Q17 |
+| `FITNESS_BCS_MIN` | `2.0` | `backend/app/services/vaccine_deferrals.py` | Q17 |
+| `FITNESS_RECHECK_MIN_DAYS` | `14` | `backend/app/services/vaccine_deferrals.py` | Q17 |
+| `BATCH_FEVER_RECHECK_DAYS` | `7` | `backend/app/services/vaccine_deferrals.py` | Q14, Q17 |
+| `FITNESS_MAX_RECHECKS` | `2` | `backend/app/services/vaccine_deferrals.py` | Q17 |
+| `FITNESS_KILLED_PROGRAMMES` | `FMD, Enterotoxaemia (ET), ET + TT pre-kidding, Tetanus (TT), Haemorrhagic Septicaemia (HS), CCPP, Black Quarter, Johne's Disease` | `backend/app/services/vaccine_deferrals.py` | Q17, CAL-FMD |
+| `MARKET_READY_FMD_OWED_AFTER_DAYS` | `60` | `backend/app/services/vaccine_deferrals.py` | CAL-FMD |
 <!-- /checked:constants -->
 
 **Seeded vaccine templates** (`VACCINE_TEMPLATES` and `VACCINE_TEMPLATE_METADATA` in
@@ -454,6 +472,35 @@ constants table above.
 | imidocarb | TICK_FEVER | none | the vet and the prescription |
 <!-- /checked:prescriptions -->
 
+**Vaccine deferrals** (`DEFERRAL_RULES` in `backend/app/services/vaccine_deferrals.py`, built
+by herd-round-deferrals-and-spacing). One rule decides, on every vaccine list (the herd's,
+the kids' and booster rounds, the owed-dose rounds, a purchase batch's protocol duties, a
+goat's own duty and a one-goat or pen record), which goat waits for which vaccine today:
+the first reason below that applies, in this order, leaves her out of that vaccine with a
+deferral row (`vaccine_deferrals`), and the dose is owed from the day in the last column,
+when the owed-dose round of the first 1st or 15th on or after it asks for it
+(`_ensure_owed_dose_sessions` in `backend/app/services/cadence.py`; the Bakrid lot's on the
+catch-up day). A record naming a goat the rule leaves out is refused unless it names her as
+already vaccinated (`vaccine_deferral_given_ids`), and her record keeps the reasons it
+overrode.
+
+<!-- checked:deferrals -->
+| Reason | Vaccines | Lists | Owed from |
+| --- | --- | --- | --- |
+| `DISEASE_HOLD` | every vaccine, an unnamed one included | every list | the first session on or after the hold is cleared |
+| `QUIET_PERIOD` | every vaccine | every list except a triggered one | the first session on or after kidding + 14 (abortion + 14) |
+| `BAKRID_FMD` | FMD and an unnamed vaccine | every list except a triggered one | the Bakrid catch-up day (Bakrid + 7) |
+| `BAKRID_VACCINE` | every named vaccine but FMD | every list except a triggered one | the Bakrid catch-up day (Bakrid + 7) |
+| `MARKET_READY_FMD` | FMD | the herd, kids', booster and owed lists | 60 days after the first list since his last FMD dose that left him out (with none, on an owed list: 60 days after he first became market-ready in the male kids pen) |
+| `PPR_LATE_PREGNANCY` | PPR and an unnamed vaccine | every list except a triggered one | the first session on or after kidding + 14 |
+| `PPR_POSSIBLE_PREGNANCY` | PPR and an unnamed vaccine | every list except a triggered one | kidding or abortion + 14, a not-pregnant scan, or a move out of the breeding and pregnancy pens |
+| `LIVE_VACCINE_POSSIBLE_PREGNANCY` | Goat Pox, Anthrax and an unnamed vaccine | every list except a triggered one | kidding or abortion + 14, a not-pregnant scan, or a move out of the breeding and pregnancy pens |
+| `PPR_PREGNANCY_DAY_UNKNOWN` | PPR and an unnamed vaccine | the herd, kids', booster, owed and record lists | her service, scan or kidding recorded |
+| `EARLY_PREGNANCY` | every vaccine | the herd, kids', booster, owed and record lists | service + 42 |
+| `FMD_CLOSTRIDIAL_SPACING` | FMD and an unnamed vaccine | every list except a goat's own duty and a triggered one | 7 days after the ET, ET + TT, tetanus or Black Quarter dose |
+| `FITNESS` | every vaccine (a killed one waits for a fever or illness only) | every list except a triggered one | 14 days after the mark (7 for a fever or illness on a batch dose) |
+<!-- /checked:deferrals -->
+
 ## Decisions
 
 ### Q1. Herd-round pre-credit window
@@ -594,10 +641,15 @@ into the earliest, are one dose (`course_unboosted`; before, any second valid do
 the booster, however soon after the first), and its booster date counts from that first
 dose: the dose plus 28 days, or the vet-set next-due date on its doses. A booster on a
 vet's date is never asked before day 14 after the first dose, a computed one never before
-day 21. A doe in her vaccine quiet period over the round's first week, from
-`NEAR_TERM_VACCINE_QUIET_DAYS` (14) before her expected kidding date to
-`POSTPARTUM_VACCINE_DELAY_DAYS` (14) after kidding, is left out; a later month's round
-asks her (`in_vaccine_quiet_period`). A dose is valid when it is given no earlier than
+day 21. Since herd-round-deferrals-and-spacing the round also lists a doe in her vaccine
+quiet period, from `NEAR_TERM_VACCINE_QUIET_DAYS` (14) before her expected kidding date to
+`POSTPARTUM_VACCINE_DELAY_DAYS` (14) after kidding: the one deferral rule (`deferral_for` in
+`backend/app/services/vaccine_deferrals.py`) leaves her out with a QUIET_PERIOD row on the
+day her quiet period reaches the round, and her booster is owed: the owed-dose round of the
+first 1st or 15th from 14 days after kidding asks it, unless another open round or one of
+her own duties already does (`_ensure_owed_dose_sessions` in
+`backend/app/services/cadence.py`). Before, the round left her out over its first week and
+a later month's round asked her. A dose is valid when it is given no earlier than
 `VALID_DOSE_EARLY_DAYS` (14) before the first-dose age (`_valid_dose` in
 `backend/app/services/young_stock.py`; 7 for a live vaccine since health-07). There is no
 upper age, and for an animal with no birth date any dose counts. So an adult whose first
@@ -643,8 +695,10 @@ Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
 dated-repeats-and-young-stock-guards; built by hfu-08 (the cohort of unboosted courses,
 doses under 14 days apart merged, a computed booster asked from day 21 and a dated one
 from day 14, course rounds that look back 240 days, the booster rounds' quiet period
-around kidding, and step 1 of the checklist for going live). Confidence: high. Full
-record: [Clinical decisions, Q2](clinical-decisions-2026-12.md#q2).
+around kidding, and step 1 of the checklist for going live); built by
+herd-round-deferrals-and-spacing (a booster round's doe in her quiet period left out with a
+deferral row, her booster owed at the first 1st or 15th from kidding + 14). Confidence:
+high. Full record: [Clinical decisions, Q2](clinical-decisions-2026-12.md#q2).
 
 ### Q3. Does live Goat Pox need a booster?
 
@@ -728,25 +782,28 @@ vet says no second ET the round's HS is recorded for her pen first and she is le
 before its ET is recorded.
 
 The monthly ET booster round (`_booster_due` in `backend/app/services/young_stock.py`)
-counts the pre-kidding doses too since hfu-08, and leaves out a doe in her vaccine quiet
-period over the round's first week (`in_vaccine_quiet_period`: from 14 days before her
-expected kidding date to 14 days after kidding), although `round_eligibility_clause` in
-`backend/app/services/health_rounds.py` has no pregnancy rule: a doe due to kid on
+counts the pre-kidding doses too since hfu-08. `round_eligibility_clause` in
+`backend/app/services/health_rounds.py` has no pregnancy rule: since
+herd-round-deferrals-and-spacing a booster round lists a doe in her vaccine quiet period
+(from 14 days before her expected kidding date to 14 days after kidding), and the one
+deferral rule leaves her out with a QUIET_PERIOD row from the day her quiet period starts,
+her booster owed at the first 1st or 15th from kidding + 14. So a doe due to kid on
 20 December 2026 whose only ET dose is a camp dose on 1 November gets her pre-kidding doses
 on 10 and 25 November, which complete her course (the 25 November dose comes 24 days after
 the camp dose), and the 1 December 2026 ET booster round does not list her; her quiet
-period starts on 7 December, inside the round's first week, so it would leave her out in
-any case. Before hfu-08 that round listed her: four ET-containing doses in 30 days, the
-last 19 days before kidding.
+period starts on 7 December, and had the round listed her, a deferral row would leave her
+out from that day. Before hfu-08 that round listed her: four ET-containing doses in 30
+days, the last 19 days before kidding.
 
 An ET-only dose given in place of her pre-kidding ET + TT cannot be recorded through her
 pre-kidding duty, which closes only with both vaccines (health-06). The [field
 guide](field-workflows.md#kids-vaccinations-and-parasite-checks) has the manager ask the
 vet first, then record it on its own with Enterotoxaemia (ET) chosen. It is then an ET
 dose like the camp dose above: if it is her only recorded ET dose, her ET row asks for a
-booster 28 days later, close to kidding, and the monthly ET booster round lists her for it
-once her quiet period has passed (14 days after kidding), while her pre-kidding duty stays
-on the board.
+booster 28 days later, close to kidding, and the monthly ET booster round lists her for it;
+inside her quiet period the one deferral rule leaves her out and her booster is owed at the
+first 1st or 15th from 14 days after kidding (unless one of her own duties asks for it),
+while her pre-kidding duty stays on the board.
 
 Since kidding-litter-and-colostrum a kidding stores the dam's ET status, BOOSTED or
 NOT_BOOSTED (`dam_boosted` in `backend/app/services/vaccine_course.py`): BOOSTED when a dose
@@ -1334,16 +1391,23 @@ A doe still in quarantine also follows her purchase batch's 45-day protocol
 (`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): the day-4 deworming
 (albendazole), the day-10 PPR and day-30 Goat Pox live vaccines, and the day-20 ET + Tetanus
 dose, which can fall within days of her pre-kidding ET + TT (recorded on arrival at about
-gestation day 77 to 121). No duty leaves her out; the duty's review marks her instead
-(health-fu-03, `pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet
-decides:
+gestation day 77 to 121). Since herd-round-deferrals-and-spacing a batch duty leaves out the
+goats the one deferral rule defers on its dose day (`deferral_for` in
+`backend/app/services/vaccine_deferrals.py`, `batch_duty_deferrals` in
+`backend/app/services/health_rounds.py`), and its review lists them with the reason and the
+day the dose is owed: a doe recorded pregnant gets no goat pox, no PPR from gestation day 90
+and no vaccine from EKD-14 to kidding + 14, and a doe bought at 6 months or older (or of
+unknown age) may be in kid for 213 days after her purchase unless a scan from quarantine day
+30 finds her open, so she gets no goat pox either. Those doses are owed after her release,
+on an owed-dose round. For the rest the duty's review marks her (health-fu-03,
+`pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet decides:
 
 - On the day-4 deworming, and on every herd deworming round, a doe below gestation day 45
   on the dose day is marked "no albendazole for this doe: fenbendazole in its place, with
   the farm's second dewormer" (`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY`); since health-07 a
   herd deworming round marks every female of 6 months or older in BREEDING the same way.
-- On the day-10 PPR and day-30 Goat Pox, a pregnant doe is marked at any gestation day: ask
-  the vet before this live vaccine.
+- On the day-10 PPR and day-30 Goat Pox no mark is shown any more: the deferral rule above
+  leaves her out of the live vaccine instead, and the review lists why.
 - On the day-20 ET + Tetanus, a doe whose pre-kidding ET + TT is pending and due within 14
   days of the dose day, or overdue, is marked with its date: give one ET dose and record it
   once. A herd round's ET (the May ET + HS round, an ET booster round) marks her the same way.
@@ -1360,8 +1424,8 @@ decides:
   only with one of two boxes ticked: "The vet ordered another ET dose", or "Already given,
   not on the vet's order", which saves the dose as given and gives the vet a check duty for
   the animal (`add_et_repeat_vet_check` in `backend/app/services/breeding.py`). A one-animal
-  record shows the dose and the boxes before it is saved; a batch duty is recorded for every
-  animal it lists, so the box covers the batch.
+  record shows the dose and the boxes before it is saved; a batch duty's record covers every
+  animal its review lists, so the box covers them.
 - The pre-kidding booster recorded from its duty is her course's second dose, not a repeat:
   its date does not move when the first dose is given late, so it is saved without the box
   when the only ET dose of her course came at least 10 days before it
@@ -1442,7 +1506,9 @@ day 120; post-partum RBPT before release; dry-off udder check. Sources: ICAR-CIR
 Building clusters: quarantine-v2, pregnancy-et-planner, ration-steps-and-et-gates,
 herd-round-deferrals-and-spacing, kidding-litter-and-colostrum, medicine-register; the daily udder checks for 14 days of a dam left with no live kid built by
 kidding-litter-and-colostrum; the cautions against albendazole for females and levamisole
-from day 100 built by medicine-register. Confidence: medium. Full record: [Clinical decisions,
+from day 100 built by medicine-register; the batch duties leaving out a doe that is or may
+be in kid (no goat pox, no PPR from day 90, no vaccine from EKD-14 to kidding + 14), her dose
+owed after release, built by herd-round-deferrals-and-spacing. Confidence: medium. Full record: [Clinical decisions,
 Q14](clinical-decisions-2026-12.md#q14).
 
 ### Q15. Pregnancy recheck after a scan that could not tell
@@ -1550,6 +1616,20 @@ list of core vaccines called the annual round the app default, to be confirmed w
 local veterinary and public-health programme before deployment: this is that decision. It
 now gives PPR every 3 years on the template, the herd round still yearly.
 
+Since herd-round-deferrals-and-spacing the one deferral rule (`deferral_for` in
+`backend/app/services/vaccine_deferrals.py`) leaves out of a PPR list a doe from gestation
+day `LIVE_VACCINE_LATEST_GESTATION_DAY` (90), a doe that may be in kid (6 months or older in
+the breeding or pregnancy pens, with a recorded service still open, or bought within 213
+days) who already had an adult PPR dose, and, on the herd, kids', booster, owed and record
+lists, a doe that may be in kid with no service on record; no vaccine is given from EKD-14 to
+kidding + 14, nor within `HERD_VACCINE_EARLY_PREGNANCY_DAYS` (42) of a service on those
+lists. A goat the crew marks "Not fit today" (eyelid score 4-5, bottle jaw, body score under
+2, a rectal temperature of 40.0 °C or more, or dull and sick: `add_fitness_marks` in
+`backend/app/services/health_rounds.py`) waits `FITNESS_RECHECK_MIN_DAYS` (14) for the live
+vaccines, and for a killed one only with a fever or illness; a second failure gives the vet
+a duty to examine her. Each such dose is owed and asked again by the owed-dose round of the
+first 1st or 15th once its reason has passed.
+
 **Options.**
 
 - Keep annual: every animal gets a live PPR dose each year, as the department camps give
@@ -1585,7 +1665,10 @@ used within 1 hour. Sources: ICAR <https://icar.org.in/node/3855>; Hester PPR Su
 <https://www.hester.in/service-product/ppr-vaccine-sungri-96-97>. Building clusters:
 health-07, hfu-08, herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards,
 herd-vaccines-01-cadence, herd-vaccines-02-conditional, tst-scores; the 4 / none / 36 PPR
-template built by health-07. Confidence: medium. Full record: [Clinical decisions,
+template built by health-07; the pregnancy deferrals (previously vaccinated does while
+possibly pregnant, none from day 90 or EKD-14 to kidding + 14) and the one fitness rule on
+every vaccine list, each dose owed at the 1st or 15th, built by
+herd-round-deferrals-and-spacing. Confidence: medium. Full record: [Clinical decisions,
 Q17](clinical-decisions-2026-12.md#q17).
 
 ### Q18. Quarantine protocol duties and doses given since arrival (hfu-17)
@@ -1820,7 +1903,10 @@ refuses a dose of one vaccine) that answers her "ET + TT after kidding" closes i
 leaves her the same tetanus duty at the session on or after the later of the duty's date
 and the dose's (`close_answered_kidding_doses`), unless her tetanus was BOOSTED at the
 kidding (`dam_tt_status`; a lone in-window tetanus dose is a course still owing its second
-dose) or she has had a tetanus-containing dose since the kidding.
+dose) or she has had a tetanus-containing dose since the kidding. Since
+herd-round-deferrals-and-spacing no list gives her a vaccine from EKD-14 to kidding + 14:
+the one deferral rule leaves her out (QUIET_PERIOD) and the dose is owed at the first 1st or
+15th from kidding + 14.
 
 **Answer.** Decided 2026-12-18: With one vaccine of ET+TT in stock, give and record that
 one; the missing one becomes a follow-up (TT open to EKD-14, then kidding + 14). No
@@ -1831,7 +1917,8 @@ Building clusters: pregnancy-et-planner, quarantine-v2, herd-round-deferrals-and
 kidding-litter-and-colostrum; at kidding, the dam's ET and tetanus status and the tetanus
 owed after kidding when her dose before kidding gave ET only built by
 kidding-litter-and-colostrum, and the tetanus she owes after an ET-only answer to her
-"ET + TT after kidding", with its BOOSTED exemption, built by kidding-litter-and-colostrum.
+"ET + TT after kidding", with its BOOSTED exemption, built by kidding-litter-and-colostrum;
+no vaccine from EKD-14 to kidding + 14 on any list built by herd-round-deferrals-and-spacing.
 Confidence: medium. Full record: [Clinical decisions,
 H06-PARTIAL](clinical-decisions-2026-12.md#h06-partial).
 
@@ -1956,14 +2043,23 @@ warning in either order and the worm checks' drench-by days built by health-08-w
 
 **Current behaviour.** FMD rounds come on 1 March and 1 September (`_CALENDAR_ROUNDS` in
 `backend/app/services/cadence.py`) for animals from 4 months, and the FMD template is 4 /
-4 / 6 since health-07 (the checked tables). No animal is left out for early pregnancy, the days around
-kidding, a recent ET dose, illness or an expected sale; a round leaves one out only when
-someone excludes it with a reason. Since medicine-register a meat sale or cull within
+4 / 6 since health-07 (the checked tables). Since herd-round-deferrals-and-spacing the one
+deferral rule (`deferral_for` in `backend/app/services/vaccine_deferrals.py`) leaves out of
+every FMD list a goat within `FMD_CLOSTRIDIAL_SPACING_DAYS` (7) of an ET, ET + TT, tetanus or
+Black Quarter dose or of a list still asking her for one, a doe in early pregnancy (the herd
+lists) or in her quiet period, a goat marked not fit with a fever or illness, a male ready
+for sale (`fmd_sale_stock_clause` in `backend/app/services/dashboard.py`: MALE_KIDS, 8 months
+or older, 24 kg or more, not kept as a sire), for 60 days after the first list since his
+last FMD dose that left him out, on every herd, kids', booster and owed list, and the
+Bakrid lot from 60 days before Bakrid; each dose is owed and asked again by the owed-dose
+round of the first 1st or 15th once its reason has passed. A weigh-in under 24 kg or a
+withdrawal does not end the sale male's hold, unless the withdrawal runs 59 or more days
+past the day, so no sale can fall within the 60 days. Since medicine-register a meat sale or cull within
 `FMD_BLEMISH_SALE_CAUTION_DAYS` of a live FMD dose (a seller's dose and a registered FMD
 vaccine included) shows a carcass-blemish caution in the status dialog and starts the
 sale's notes with it; the sale goes ahead. On a vaccination the dose day moves only the sale
-hold, the Bakrid caution and the carcass-blemish caution: its dose counts, its round credit
-and its next due date read the record's date.
+hold, the Bakrid caution, the carcass-blemish caution and the day its deferrals are judged:
+its dose counts, its round credit and its next due date read the record's date.
 
 **Answer.** Decided 2026-12-18: FMD every 6 months on 1 Mar and 1 Sep, 1 ml deep IM,
 goat-labelled oil vaccine, template 4/4/6; left out with owed doses: early pregnancy,
@@ -1972,8 +2068,10 @@ days; 60-day blemish caution at sale. Sources: NADCP guidelines
 <https://www.dairyknowledge.in/sites/default/files/pdfs/Operational_Guidelines_NADCP.pdf>.
 Building clusters: health-07, hfu-08, herd-round-deferrals-and-spacing,
 herd-vaccines-01-cadence, medicine-register; the 4 / 4 / 6 template and the round gate at
-4 months built by health-07; the blemish caution at sale built by medicine-register.
-Confidence: medium. Full record: [Clinical decisions,
+4 months built by health-07; the blemish caution at sale built by medicine-register; the
+doses left out and owed (early pregnancy, the weeks around kidding, ET within 7 days, fever
+or illness, males ready for sale, the Qurbani lot within 60 days) built by
+herd-round-deferrals-and-spacing. Confidence: medium. Full record: [Clinical decisions,
 CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
 
 ### CAL-ET-HS. The May ET round, and HS
@@ -1995,9 +2093,14 @@ herd-round-deferrals-and-spacing, pregnancy-et-planner. Confidence: medium. Full
 
 **Current behaviour.** The Goat Pox round comes on 1 November for animals from 4 months,
 the template is 4 / none / 36 since health-07 (a first dose at 4 months, no booster, then
-every 3 years), and the quarantine protocol gives Goat Pox to every bought animal on day 30. No
-round or duty leaves out a doe that may be pregnant; the quarantine duty marks a doe
-recorded pregnant.
+every 3 years), and the quarantine protocol gives Goat Pox to every bought animal on day 30.
+Since herd-round-deferrals-and-spacing no round or duty doses a doe that may be in kid: the
+one deferral rule (`deferral_for` in `backend/app/services/vaccine_deferrals.py`) leaves her
+out (LIVE_VACCINE_POSSIBLE_PREGNANCY) while she is 6 months or older, or of unknown age, and
+in the breeding or pregnancy pens, has a recorded service still open, or was bought within
+`POSSIBLE_PREGNANCY_BOUND_DAYS` (213) with no not-pregnant scan from quarantine day 30. Her
+dose is owed after kidding or abortion + 14, a not-pregnant scan or a move out of those
+pens.
 
 **Answer.** Decided 2026-12-18: Adults every 3 years (explicitly off-label); kids at 4
 months + second dose at 7 months; 15 December round with PPR; no goat pox in any possible
@@ -2008,7 +2111,9 @@ round with a 36-month credit for pregnant does. Sources: Hester goat pox
 <https://pmc.ncbi.nlm.nih.gov/articles/PMC12936713/>. Building clusters: health-07,
 herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards, quarantine-v2,
 herd-vaccines-01-cadence, herd-vaccines-02-conditional; the 4 / none / 36 template built
-by health-07. Confidence: medium (low for the 36-month interval). Full record: [Clinical
+by health-07; no goat pox in any possible pregnancy, owed after kidding + 14, an open scan or
+a move out of the breeding and pregnancy pens, built by herd-round-deferrals-and-spacing.
+Confidence: medium (low for the 36-month interval). Full record: [Clinical
 decisions, CAL-GOAT-POX](clinical-decisions-2026-12.md#cal-goat-pox).
 
 ### CAL-CCPP. The January CCPP round
@@ -2220,7 +2325,16 @@ name stem (nidazol, nifur or nitrofur anywhere in a written word, or a word endi
 planin). A vaccine holds only by a registered vaccine's label, or
 an archived one's when its exact name is typed. For
 `FMD_BLEMISH_SALE_CAUTION_DAYS` after a live FMD dose a meat sale shows a carcass-blemish
-caution, written first in the sale's notes; it never blocks the sale.
+caution, written first in the sale's notes; it never blocks the sale. Since
+herd-round-deferrals-and-spacing every vaccine list reads the guard (`deferral_for` in
+`backend/app/services/vaccine_deferrals.py`): a male of the lot is left out of FMD from
+`BAKRID_NO_FMD_DAYS` (60) before Bakrid and of every other vaccine from
+`BAKRID_NO_VACCINE_DAYS` (28) before it, and his doses are owed on the catch-up day, when an
+owed-dose round asks them (`_ensure_owed_dose_sessions` in `backend/app/services/cadence.py`).
+Outside the lot's festival hold a male ready for sale (`fmd_sale_stock_clause`) waits for
+FMD 60 days after the first list that left him out, on every list; a weigh-in dip or a
+withdrawal does not end that hold, unless the withdrawal rules out any sale within the 60
+days.
 
 **Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
 before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
@@ -2234,7 +2348,9 @@ blemish caution. Sources: Regulation (EU) 2019/6 Art. 115
 Building clusters: bakrid-guard-core, medicine-register, herd-round-deferrals-and-spacing,
 dated-repeats-and-young-stock-guards, herd-vaccines-01-cadence; the withdrawal the server fills, the refused drugs, the vaccine labels, the FMD
 blemish caution and the Bakrid lot's withdrawal caution built by medicine-register; the guard module and its
-constants built by bakrid-guard-core. Confidence: medium (high for the 28-day default and
+constants built by bakrid-guard-core. The holds on every vaccine list (no FMD for 60 days
+and no vaccine for 28 days before Bakrid for the lot) and the owed round on the day after
+the holds end built by herd-round-deferrals-and-spacing. Confidence: medium (high for the 28-day default and
 prohibited list). Full record: [Clinical decisions,
 CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).
 

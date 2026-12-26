@@ -33,6 +33,7 @@ approved repair plan's test matrix (R2-*):
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -76,6 +77,7 @@ from app.services.vaccine_course import (
 
 from .business_day import pin_business_day
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_cadence import age_farm_creation, run_ensure
 from .test_hfu_08_independent import BOOSTER_KEY, FIRST_DOSE_KEY, MONTHS, month_round_targets
 from .test_kidding_litter_and_colostrum import (
@@ -263,13 +265,25 @@ async def pen_ids(client: httpx.AsyncClient, headers: Headers, bucket: str) -> l
 
 
 async def record_pen(
-    client: httpx.AsyncClient, headers: Headers, bucket: str, on: date, **fields: Any
+    client: httpx.AsyncClient,
+    headers: Headers,
+    bucket: str,
+    on: date,
+    *,
+    given_anyway: Mapping[int, Collection[str]] | None = None,
+    **fields: Any,
 ) -> httpx.Response:
-    """An unlinked whole-pen VACCINE record of the reviewed pen."""
+    """An unlinked whole-pen VACCINE record of the reviewed pen.
+
+    herd-round-deferrals-and-spacing repair 1 (RI9): a deferral refusal is
+    answered only at a call that documents the goats and the reasons
+    (``given_anyway``: the pen's dam kidded days ago, so her dose falls in
+    her quiet period, QUIET_PERIOD); any other refusal fails the test."""
     ids = await pen_ids(client, headers, bucket)
-    return await client.post(
-        "/api/health/events",
-        json={
+    return await post_vaccine_answering(
+        client,
+        headers,
+        {
             "scope": "bucket",
             "bucket": bucket,
             "type": "VACCINE",
@@ -277,7 +291,7 @@ async def record_pen(
             "expected_animal_ids": ids,
         }
         | fields,
-        headers=headers,
+        given_anyway=given_anyway or {},
     )
 
 
@@ -664,7 +678,18 @@ async def test_r2_et_03_a_pen_record_dates_only_the_unprotected_kids_booster(
     unprotected_id = json_int(unprotected["animal_id"])
     duty = await duty_of(farm_id, KID_EARLY_ET_KEY, unprotected_id)
     pin_business_day(monkeypatch, DAY_7)
-    events = by_animal(await record_pen(client, headers, "RECOVERY", DAY_7, cost=300, **VIAL))
+    # Day 7 after the kidding: the dam's quiet period (QUIET_PERIOD).
+    events = by_animal(
+        await record_pen(
+            client,
+            headers,
+            "RECOVERY",
+            DAY_7,
+            given_anyway={doe: {"QUIET_PERIOD"}},
+            cost=300,
+            **VIAL,
+        )
+    )
     assert set(events) == {doe, protected_id, unprotected_id}
     kid_event = events[unprotected_id]
     assert (
@@ -712,7 +737,7 @@ async def test_r2_et_04_an_unlinked_quarantine_dose_gets_its_booster_duty(
     that date closes."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
-    _batch, _dam, kid = await quarantine_litter(
+    _batch, dam, kid = await quarantine_litter(
         client, headers, monkeypatch, bought=BOUGHT, kidded=BOUGHT + timedelta(days=3)
     )
     duty = await duty_of(farm_id, KID_EARLY_ET_KEY, kid)
@@ -720,7 +745,15 @@ async def test_r2_et_04_an_unlinked_quarantine_dose_gets_its_booster_duty(
     if scope == "animal":
         resp = await record_dose(client, headers, kid, dose_day, **ET_ONLY)
     else:
-        resp = await record_pen(client, headers, "QUARANTINE", dose_day, **ET_ONLY)
+        # The pen's dam kidded days ago: her quiet period (QUIET_PERIOD).
+        resp = await record_pen(
+            client,
+            headers,
+            "QUARANTINE",
+            dose_day,
+            given_anyway={dam: {"QUIET_PERIOD"}},
+            **ET_ONLY,
+        )
     event = by_animal(resp)[kid]
     booster_on = dose_day + timedelta(days=KID_EARLY_ET_BOOSTER_DAYS)
     assert event["next_due_date"] == iso(booster_on)
@@ -866,6 +899,7 @@ async def test_r2_et_07_a_date_the_record_gives_is_kept_where_the_rule_says(
                 headers,
                 "RECOVERY",
                 DAY_7,
+                given_anyway={doe: {"QUIET_PERIOD"}},  # day 7: her quiet period
                 next_due_date=iso(DAY_7 + timedelta(days=gap)),
                 next_due_authority="Vet: pen",
                 **ET_ONLY,
@@ -981,7 +1015,11 @@ async def test_r2_et_09_every_other_record_is_stored_as_entered(
     duty = await duty_of(farm_id, KID_EARLY_ET_KEY, unprotected)
     pin_business_day(monkeypatch, DAY_7)
     for animal_id in (protected_id, no_flag, born_id, adult):
-        event = one_event(await record_dose(client, headers, animal_id, DAY_7, **ET_ONLY))
+        # The adult is the dam, on day 7 of her quiet period (QUIET_PERIOD).
+        given = {adult: {"QUIET_PERIOD"}} if animal_id == adult else {}
+        event = one_event(
+            await record_dose(client, headers, animal_id, DAY_7, given_anyway=given, **ET_ONLY)
+        )
         assert (event["next_due_date"], event["next_due_authority"]) == (None, None), animal_id
         assert event["schedule_template_name"] == ET
     tetanus = one_event(await record_dose(client, headers, unprotected, DAY_7, **TT_ONLY))
@@ -1028,9 +1066,14 @@ async def test_r2_et_11_a_pen_dose_before_the_duty_is_due_starts_the_early_cours
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     headers, farm_id = await swept_farm(client, monkeypatch)
-    _doe, kid, duty = await unprotected_kid(client, headers, farm_id, "R2-E11")
+    doe, kid, duty = await unprotected_kid(client, headers, farm_id, "R2-E11")
     day_3 = pin_business_day(monkeypatch, KIDDING_DAY + timedelta(days=3))
-    event = by_animal(await record_pen(client, headers, "RECOVERY", day_3, **ET_ONLY))[kid]
+    # Day 3 after the kidding: the dam's quiet period (QUIET_PERIOD).
+    event = by_animal(
+        await record_pen(
+            client, headers, "RECOVERY", day_3, given_anyway={doe: {"QUIET_PERIOD"}}, **ET_ONLY
+        )
+    )[kid]
     assert (
         event["next_due_date"],
         event["next_due_authority"],
@@ -1410,7 +1453,18 @@ async def test_r2_et_21_a_pen_date_14_to_42_days_on_stands_for_the_kid(
     }
     if gap < 21:
         fields["next_due_short_acknowledged"] = True
-    events = by_animal(await record_pen(client, headers, "RECOVERY", DAY_7, **fields, **ET_ONLY))
+    # Day 7 after the kidding: the dam's quiet period (QUIET_PERIOD).
+    events = by_animal(
+        await record_pen(
+            client,
+            headers,
+            "RECOVERY",
+            DAY_7,
+            given_anyway={doe: {"QUIET_PERIOD"}},
+            **fields,
+            **ET_ONLY,
+        )
+    )
     assert (events[doe]["next_due_date"], events[doe]["next_due_authority"]) == (
         iso(DAY_7 + timedelta(days=gap)),
         "Vet: pen",
@@ -1531,7 +1585,17 @@ async def test_r2_dam_02_other_answers_close_the_dams_duties_as_before(
         client, monkeypatch, "r2-dam02-c@farm.in", "R2-D2C"
     )
     pin_business_day(monkeypatch, session)
-    one_event(await record_dose(client, headers, doe, KIDDING_DAY - timedelta(days=1), **ET_ONLY))
+    # The day before her kidding: inside her quiet period (QUIET_PERIOD).
+    one_event(
+        await record_dose(
+            client,
+            headers,
+            doe,
+            KIDDING_DAY - timedelta(days=1),
+            given_anyway={doe: {"QUIET_PERIOD"}},
+            **ET_ONLY,
+        )
+    )
     assert (await task_by_id(owed.id)).status == "PENDING"
     assert await pending_duties(farm_id, POST_KIDDING_TT_KEY) == []
     # Tetanus dated after the ET-only dose, recorded first.
@@ -1719,7 +1783,12 @@ async def test_r2_void_04_other_voids_keep_the_ladders_outcome(
     headers, farm_id = await swept_farm(client, monkeypatch, email="r2-void04-adult@farm.in")
     doe, doe_kid, _duty = await unprotected_kid(client, headers, farm_id, "R2-V4-A")
     pin_business_day(monkeypatch, DAY_7)
-    adult_dose = one_event(await record_dose(client, headers, doe, DAY_7, **ET_ONLY))
+    # Day 7 after the kidding: the dam's quiet period (QUIET_PERIOD).
+    adult_dose = one_event(
+        await record_dose(
+            client, headers, doe, DAY_7, given_anyway={doe: {"QUIET_PERIOD"}}, **ET_ONLY
+        )
+    )
     body = await void(client, headers, adult_dose["id"], key="r2-void-04-adult")
     assert [line for line in lines(body) if line[0] == doe] == []
     (catch_up,) = json_objects(body["catch_ups"])

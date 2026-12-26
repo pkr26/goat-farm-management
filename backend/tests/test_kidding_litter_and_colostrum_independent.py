@@ -37,6 +37,7 @@ ET-only answer (a replay, the ET + TT vial that closes it, the quiet period).
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,7 @@ from app.utils import today
 
 from .business_day import pin_business_day
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_breeding_01_independent import buy_batch, pregnancy, tasks_of_batch
 from .test_cadence import age_farm_creation, run_ensure
 from .test_hfu_08_independent import BOOSTER_KEY, FIRST_DOSE_KEY, month_round_targets
@@ -194,15 +196,27 @@ async def task_by_id(task_id: int) -> Task:
 
 
 async def vaccinate(
-    client: httpx.AsyncClient, headers: Headers, animal_id: int, on: date, **fields: Any
+    client: httpx.AsyncClient,
+    headers: Headers,
+    animal_id: int,
+    on: date,
+    *,
+    given_anyway: Mapping[int, Collection[str]] | None = None,
+    **fields: Any,
 ) -> httpx.Response:
+    """A one-goat VACCINE record. herd-round-deferrals-and-spacing repair 1
+    (RI9): a deferral refusal is answered only at a call that documents the
+    goat and the reason (``given_anyway``, e.g. QUIET_PERIOD for a dam dosed
+    between EKD-13 and kidding + 13); any other refusal fails the test."""
     payload: dict[str, Any] = {
         "scope": "animal",
         "animal_id": animal_id,
         "type": "VACCINE",
         "date": iso(on),
     } | fields
-    return await client.post("/api/health/events", json=payload, headers=headers)
+    if "vaccine_deferral_given_ids" in payload:
+        return await client.post("/api/health/events", json=payload, headers=headers)
+    return await post_vaccine_answering(client, headers, payload, given_anyway=given_anyway or {})
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +420,14 @@ async def batch_dose(
 ) -> None:
     preview = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": iso(duty.due_date),
+        },
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
@@ -724,11 +745,13 @@ async def test_a_dose_dated_before_the_kidding_never_answers_the_dams_owed_et_tt
     ekd = date.fromisoformat(str(br["expected_kidding_date"]))
     await deliver(client, headers, br["id"], ekd, [{"sex": "M"}])
     (owed,) = await duties(farm_id, POST_KIDDING_ET_TT_KEY)
+    # EKD - 1: inside her quiet period from EKD - 13 (QUIET_PERIOD).
     resp = await vaccinate(
         client,
         headers,
         doe,
         ekd - timedelta(days=1),
+        given_anyway={doe: {"QUIET_PERIOD"}},
         disease_target="ET + TT",
         schedule_template_name=ET,
         product_name="Raksha ET + TT (late entry)",
@@ -1710,7 +1733,10 @@ async def test_r2t_an_et_only_answer_inside_the_quiet_period_owes_the_tetanus_af
         client, monkeypatch, "r2t-quiet@farm.in", "R2T-QUIET"
     )
     early = pin_business_day(monkeypatch, R2T_BORN + timedelta(days=5))
-    resp = await vaccinate(client, headers, doe, early, **ET_ONLY_DOSE)
+    # Five days after her kidding: her quiet period (QUIET_PERIOD).
+    resp = await vaccinate(
+        client, headers, doe, early, given_anyway={doe: {"QUIET_PERIOD"}}, **ET_ONLY_DOSE
+    )
     assert resp.status_code == 201, resp.text
     assert (await task_by_id(owed.id)).status == "DONE"
     (follow_up,) = await duties(farm_id, POST_KIDDING_TT_KEY)
@@ -1749,6 +1775,9 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
     assert preview.status_code == 200, preview.text
     pen = [json_int(animal_id) for animal_id in preview.json()["target_animal_ids"]]
     assert sorted(pen) == sorted([dam, other, kid_id])
+    # herd-round-deferrals-and-spacing re-baseline: the dam kidded 4 days
+    # before, inside her quiet period: the crew's whole-pen dose names her as
+    # given anyway (the one deferral rule refuses her otherwise).
     resp = await client.post(
         "/api/health/events",
         json={
@@ -1757,6 +1786,7 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
             "type": "VACCINE",
             "date": iso(dose_day),
             "expected_animal_ids": pen,
+            "vaccine_deferral_given_ids": [dam],
         }
         | ET_ONLY_DOSE,
         headers=headers,

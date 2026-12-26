@@ -11,11 +11,13 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    false,
     func,
     or_,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from ..models import (
     MEAT_SALE_AGE_MONTHS,
@@ -227,6 +229,115 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     return None
 
 
+def market_ready_male_conditions(
+    *,
+    sex: ColumnElement[str] | InstrumentedAttribute[str],
+    retain_as_sire: ColumnElement[bool] | InstrumentedAttribute[bool],
+    bucket: ColumnElement[str] | InstrumentedAttribute[str],
+    effective_dob: ColumnElement[date],
+    weight_as_of: ColumnElement[float],
+    has_active_withdrawal: ColumnElement[bool],
+    reference_date: date,
+) -> ColumnElement[bool]:
+    """The goat SPEC's male-kid exit on ``reference_date``, over the caller's
+    columns: a male, not kept as a sire, in MALE_KIDS, at least the meat-sale
+    age (``MEAT_SALE_AGE_MONTHS[0]``) with a known or estimated birth date,
+    weighing at least ``MEAT_SALE_WEIGHT_KG[0]`` by his weight as of the day,
+    and with no medicine withdrawal running. One definition for the
+    dashboard's sale suggestions (ready_to_move_suggestions and
+    market_ready_male_clause) and, with no withdrawal input, the FMD sale
+    stock (fmd_sale_stock_clause: register CAL-BAKRID E, CAL-FMD (5))."""
+    return and_(
+        sex == "M",
+        retain_as_sire.is_(False),
+        bucket == Bucket.MALE_KIDS.value,
+        effective_dob.is_not(None),
+        effective_dob <= add_months(reference_date, -MEAT_SALE_AGE_MONTHS[0]),
+        weight_as_of >= MEAT_SALE_WEIGHT_KG[0],
+        has_active_withdrawal.is_(False),
+    )
+
+
+def market_ready_male_clause(
+    reference_date: date, *, bucket: ColumnElement[str] | InstrumentedAttribute[str]
+) -> ColumnElement[bool]:
+    """The dashboard's market rule (market_ready_male_conditions) for the
+    correlated ``Animal`` as of ``reference_date``: his pen that day
+    (``bucket``, the caller's expression), his latest weighing on or before
+    it (else his birth weight once born), and a live record dosed on or
+    before it whose withdrawal still runs that day (hfu-09: a voided record
+    holds nothing). On the farm's today with his current pen it is exactly
+    the suggestion's rule: 'can he be sold today?'."""
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    withdrawing = (
+        select(HealthEvent.id)
+        .where(
+            HealthEvent.farm_id == Animal.farm_id,
+            HealthEvent.animal_id == Animal.id,
+            func.coalesce(HealthEvent.dosed_on, HealthEvent.date) <= reference_date,
+            HealthEvent.withdrawal_until >= reference_date,
+            live_health_event(),
+        )
+        .correlate(Animal)
+        .exists()
+    )
+    return _market_male_clause(
+        reference_date, bucket=bucket, effective_dob=effective_dob, withdrawing=withdrawing
+    )
+
+
+def fmd_sale_stock_clause(
+    reference_date: date, *, bucket: ColumnElement[str] | InstrumentedAttribute[str]
+) -> ColumnElement[bool]:
+    """The FMD sale stock for the correlated ``Animal`` on ``reference_date``
+    (register CAL-BAKRID E: 'MALE_KIDS, 8 months or older, 24 kg or more, not
+    retained', meaning a sale expected within 60 days): a male, not kept as a
+    sire, in the caller's pen expression ``bucket`` == MALE_KIDS, his birth
+    date known (or estimated) and 8 months or older, and his weight as of the
+    day (the same latest-weight rule) 24 kg or more.
+
+    market_ready_male_conditions with no withdrawal input: the dashboard's
+    'no active withdrawal' clause is its sell-now filter ('can he be sold
+    today?'), not 'is a sale expected within 60 days?'. The market-ready FMD
+    deferral reads the withdrawals itself (vaccine_deferrals.in_sale_stream:
+    only one that rules out any sale within the hold takes him out)."""
+    effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
+    return _market_male_clause(
+        reference_date, bucket=bucket, effective_dob=effective_dob, withdrawing=false()
+    )
+
+
+def _market_male_clause(
+    reference_date: date,
+    *,
+    bucket: ColumnElement[str] | InstrumentedAttribute[str],
+    effective_dob: ColumnElement[date],
+    withdrawing: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    latest_weight = (
+        select(WeightRecord.weight_kg)
+        .where(
+            WeightRecord.animal_id == Animal.id,
+            WeightRecord.farm_id == Animal.farm_id,
+            WeightRecord.date <= reference_date,
+        )
+        .order_by(WeightRecord.date.desc(), WeightRecord.id.desc())
+        .limit(1)
+        .correlate(Animal)
+        .scalar_subquery()
+    )
+    birth_weight = case((effective_dob <= reference_date, Animal.birth_weight), else_=None)
+    return market_ready_male_conditions(
+        sex=Animal.sex,
+        retain_as_sire=Animal.retain_as_sire,
+        bucket=bucket,
+        effective_dob=effective_dob,
+        weight_as_of=func.coalesce(latest_weight, birth_weight),
+        has_active_withdrawal=withdrawing,
+        reference_date=reference_date,
+    )
+
+
 def _age_months(dob: date | None, reference_date: date) -> int | None:
     if dob is None:
         return None
@@ -419,14 +530,14 @@ async def ready_to_move_suggestions(
     # Single-sourced from MEAT_SALE_* and dated weight (latest_weight_as_of),
     # so a future-dated typo cannot inflate a market-ready suggestion. A male
     # kept for breeding (decision-7-extras) is never suggested for sale.
-    market_rule = and_(
-        context.c.sex == "M",
-        context.c.retain_as_sire.is_(False),
-        context.c.current_bucket == Bucket.MALE_KIDS.value,
-        context.c.effective_dob.is_not(None),
-        context.c.effective_dob <= add_months(reference_date, -MEAT_SALE_AGE_MONTHS[0]),
-        context.c.latest_weight_as_of >= MEAT_SALE_WEIGHT_KG[0],
-        context.c.has_active_withdrawal.is_(False),
+    market_rule = market_ready_male_conditions(
+        sex=context.c.sex,
+        retain_as_sire=context.c.retain_as_sire,
+        bucket=context.c.current_bucket,
+        effective_dob=context.c.effective_dob,
+        weight_as_of=context.c.latest_weight_as_of,
+        has_active_withdrawal=context.c.has_active_withdrawal,
+        reference_date=reference_date,
     )
     qualifies = and_(
         # Suggestions must never contradict the authoritative write paths:

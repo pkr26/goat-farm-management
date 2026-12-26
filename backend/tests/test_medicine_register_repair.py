@@ -1717,9 +1717,11 @@ def test_m_b30_the_docs_state_the_repair() -> None:
         "A goat left out of one medicine keeps the record's dewormer (on the anti-coccidial "
         "drench, its coccidiosis medicine), and a vaccination never leaves a vaccine out for one "
         "goat.",
-        "On a vaccination the dose day moves only the sale hold, the Bakrid caution and the "
-        "carcass-blemish caution: its dose counts, its round credit and its next due date read "
-        "the record's date.",
+        # herd-round-deferrals-and-spacing re-baseline: the dose day is also the
+        # day the record's vaccine deferrals are judged.
+        "On a vaccination the dose day moves only the sale hold, the Bakrid caution, the "
+        "carcass-blemish caution and the day its deferrals are judged: its dose counts, its "
+        "round credit and its next due date read the record's date.",
     ):
         assert sentence in signoff, sentence
     domain = _squash((REPO / "docs" / "domain.md").read_text(encoding="utf-8"))

@@ -31,12 +31,14 @@ per calendar month (the current month only, never backfilled):
   first asked 21 days after the dose (28 less the 7-day lead); a booster on
   a vet's or farm-protocol date is never asked before day 14 (the round's day
   must be at least 14 days after the first dose). A doe in her vaccine quiet
-  period (``NEAR_TERM_VACCINE_QUIET_DAYS`` before her expected kidding date
-  to ``POSTPARTUM_VACCINE_DELAY_DAYS`` after kidding) during the round's
-  first week is left out (register Q2, Q4): a later month's round, inside
-  the catch-up window, asks her. Before hfu-03 a vet-dated lone dose entered
-  no booster round, and before hfu-08 any second valid dose, however soon
-  after the first, ended the booster.
+  period (from EKD-13 through kidding + 13, register Q2, Q4) is listed like
+  any member and deferred by the one deferral rule
+  (herd-round-deferrals-and-spacing: services/vaccine_deferrals
+  QUIET_PERIOD, which also counts a PENDING service and an abortion): her
+  booster is owed at the first 1st or 15th session after kidding + 14.
+  Before hfu-03 a vet-dated lone dose entered no booster round, and before
+  hfu-08 any second valid dose, however soon after the first, ended the
+  booster.
 
 A dose is *valid* for the course when it was given no earlier than
 ``VALID_DOSE_EARLY_DAYS`` (14) before the programme's first-dose age, or
@@ -119,17 +121,13 @@ from ..models import (
     SCHEDULE_EVENT_TYPES,
     Animal,
     AnimalStatus,
-    BreedingOutcome,
-    BreedingRecord,
     HealthEvent,
     HealthEventType,
     HealthRound,
     HealthRoundCoverage,
     HealthRoundExclusion,
     HealthRoundTarget,
-    KiddingRecord,
     ProgrammeTier,
-    Sex,
     Task,
     TaskCategory,
     VaccineTemplate,
@@ -177,13 +175,13 @@ COHORT_LEAD_DAYS = 7
 # May round; with 240 ET is chased to 10 months, past the 8-9-month sale, and
 # the 4-month vaccines to 12 months.
 COHORT_CATCH_UP_DAYS = 240
-# A booster round leaves out a doe in her vaccine quiet period: from this many
-# days before her expected kidding date to POSTPARTUM_VACCINE_DELAY_DAYS after
-# kidding (register Q2 and Q4: no vaccine from EKD-14 to kidding + 14; the
-# Telangana AHD officer's "2-3 weeks before and after delivery", at its lower
-# end), counted over the round's first COHORT_LEAD_DAYS, the days it is
-# worked for. herd-round-deferrals-and-spacing puts the same window on every
-# other vaccine list.
+# A doe's vaccine quiet period: from this many days before her expected
+# kidding date to POSTPARTUM_VACCINE_DELAY_DAYS after kidding (register Q2 and
+# Q4: no vaccine from EKD-14 to kidding + 14; EKD-14 and kidding + 14 are
+# dosing days; the Telangana AHD officer's "2-3 weeks before and after
+# delivery", at its lower end). The one deferral rule (herd-round-deferrals-
+# and-spacing, services/vaccine_deferrals QUIET_PERIOD) puts it on every
+# vaccine list, the booster rounds included.
 NEAR_TERM_VACCINE_QUIET_DAYS = 14
 POSTPARTUM_VACCINE_DELAY_DAYS = 14
 # hfu-16: the shortest vet next-due gap the record route takes without
@@ -815,42 +813,6 @@ def course_booster_date(
     )
 
 
-def in_vaccine_quiet_period(round_day: date) -> ColumnElement[bool]:
-    """The animal is a doe in her vaccine quiet period during a round's first
-    ``COHORT_LEAD_DAYS`` from ``round_day`` (correlated to ``Animal``).
-
-    Register Q2 and Q4: no vaccine from EKD-14 to kidding + 14, that is from
-    ``NEAR_TERM_VACCINE_QUIET_DAYS`` - 1 days before her expected kidding date
-    through ``POSTPARTUM_VACCINE_DELAY_DAYS`` - 1 days after she kidded. A
-    doe with an open pregnancy (a CONFIRMED_PREGNANT service on or before
-    ``round_day`` with no kidding recorded, the pregnancies
-    breeding.open_pregnancy_days reads) whose quiet period starts by the end
-    of the round's first week, or one that kidded less than 14 days before
-    ``round_day``.
-    """
-    week_end = round_day + timedelta(days=COHORT_LEAD_DAYS)
-    return and_(
-        Animal.sex == Sex.F.value,
-        or_(
-            exists().where(
-                BreedingRecord.doe_id == Animal.id,
-                BreedingRecord.farm_id == Animal.farm_id,
-                BreedingRecord.outcome == BreedingOutcome.CONFIRMED_PREGNANT.value,
-                BreedingRecord.breeding_date <= round_day,
-                BreedingRecord.expected_kidding_date
-                <= week_end + timedelta(days=NEAR_TERM_VACCINE_QUIET_DAYS - 1),
-                ~exists().where(KiddingRecord.breeding_record_id == BreedingRecord.id),
-            ),
-            exists().where(
-                KiddingRecord.doe_id == Animal.id,
-                KiddingRecord.farm_id == Animal.farm_id,
-                KiddingRecord.date <= round_day,
-                KiddingRecord.date >= round_day - timedelta(days=POSTPARTUM_VACCINE_DELAY_DAYS - 1),
-            ),
-        ),
-    )
-
-
 def _booster_due(
     programme: CourseProgramme, anchor: date, snapshot_day: date
 ) -> ColumnElement[bool]:
@@ -861,9 +823,11 @@ def _booster_due(
     least ``BOOSTER_COUNT_MIN_DAYS`` after the course's first dose: a booster
     on a vet's or farm-protocol date is never asked before day 14 (a computed
     one, 28 days after the dose, is first asked on day 21: the window ends 7
-    days after the 1st). A doe in her vaccine quiet period over the round's
-    first week (in_vaccine_quiet_period) is left out; a later round, while
-    the booster date is inside its catch-up window, asks her.
+    days after the 1st). A doe in her vaccine quiet period is a member like
+    any other (herd-round-deferrals-and-spacing, R13): the one deferral rule
+    (services/vaccine_deferrals QUIET_PERIOD) writes her row at the snapshot
+    or the refresh, and her booster is owed at the first 1st or 15th session
+    after kidding + 14 (services/health_rounds.owed_doses).
 
     A programme without a booster interval (PPR) has no booster round, so no
     booster is ever due.
@@ -874,7 +838,7 @@ def _booster_due(
     round_day = max(anchor, snapshot_day)
     first = aliased(HealthEvent, name="course_first_dose")
     booster_on = course_booster_date(first.date, programme, snapshot_day)
-    return and_(
+    clause: ColumnElement[bool] = (
         exists()
         .where(
             course_first_dose(first, programme, snapshot_day),
@@ -884,9 +848,9 @@ def _booster_due(
             booster_on <= window_end,
             first.date <= round_day - timedelta(days=BOOSTER_COUNT_MIN_DAYS),
         )
-        .correlate_except(first),
-        ~in_vaccine_quiet_period(round_day),
+        .correlate_except(first)
     )
+    return clause
 
 
 def next_month_round_takes(
@@ -899,7 +863,8 @@ def next_month_round_takes(
     first-dose date falls in next month's cohort window) or a booster (its
     unboosted course's booster date, the vet-set next-due date when its
     doses carry one, falls there, on a round day at least 14 days after the
-    course's first dose and outside her quiet period, see _booster_due).
+    course's first dose, see _booster_due; a doe in her quiet period is a
+    member, deferred by the one deferral rule).
 
     This is what makes leaving an animal out of a round for the course's
     sake safe (services/health_rounds.py, RoundCohort): a round leaves an

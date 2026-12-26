@@ -61,13 +61,19 @@ Two settings now protect this history. Both are validated at boot:
   `quarantine_release_catch_up_round` a purchase batch's release issues for the CCPP or
   HS the herd had while the batch was in quarantine, and the
   `health_record_void_catch_up_round` a voided health record issues for the vaccines its
-  animals then owe (hfu-09) (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). A voided health
+  animals then owe (hfu-09), and the `owed_vaccine_dose_session` rounds the 1st and the
+  15th issue for doses an earlier list left out (herd-round-deferrals-and-spacing)
+  (`CADENCE_HERD_ROUND_KEYS` in `cadence.py`). A voided health
   record itself is never deleted: it stays in the log with its reason. A pen's tick check
   (`tick_checks`, its counted goats in `tick_check_goats` and every voided recheck in
   `tick_check_audit`, medicine-fu-01) is kept with the health records it counts: no sweep
   deletes it. Its recheck duty follows the ordinary terminal horizon; when a terminal
-  recheck duty is purged, the check stays and its `task_id` becomes null. Health-round targets, coverage and attributed exclusions are deleted
-  with their task by a foreign-key cascade. Keeping the round therefore also keeps the
+  recheck duty is purged, the check stays and its `task_id` becomes null. Health-round targets, coverage and attributed exclusions (with their
+  kind: OTHER, NOT_ELIGIBLE, NO_DOSE_OWED or LEFT_THE_HERD) are deleted with their task by a
+  foreign-key cascade, and so are a list's vaccine deferral rows (`vaccine_deferrals`) and
+  the "Not fit today" marks recorded on it (`vaccine_fitness_marks`); a mark recorded with
+  no duty (a one-goat form) stays with the animal. Both tables are append-only: a mark is
+  voided, never deleted. Keeping the round therefore also keeps the
   record of which animals were dosed or excluded, and why, for more than three years.
   That is long enough for a 3-yearly PPR programme if the farm's veterinarian adopts
   one.

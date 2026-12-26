@@ -159,6 +159,12 @@ describe("bucket args in generated duty titles", () => {
       // dam's drying-off udder check its number of days.
       dam_tag: "G-1",
       days: 14,
+      // herd-round-deferrals-and-spacing: an owed-doses round names its
+      // session day and, for a long one, its part; the vet's fitness review
+      // names the vaccines the goat failed the check for.
+      session: "2026-12-15",
+      part: 2,
+      programmes: ["PPR", "Goat Pox"],
     };
     const problems: string[] = [];
     for (const key of keys) {

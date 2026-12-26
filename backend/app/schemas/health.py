@@ -89,6 +89,42 @@ MAX_SCHEDULE_COMPONENTS = 4
 ScheduleComponentName = Annotated[PostgresText, Field(min_length=1, max_length=120)]
 
 
+# herd-round-deferrals-and-spacing: the byte-pinned refusals of the one
+# deferral rule's routes (lib/server-error-phrases.ts maps them).
+VACCINE_DEFERRED_DETAIL = (
+    "Some of these goats are left out of this vaccine today ({animals}); leave them out, or "
+    "name each one already vaccinated in vaccine_deferral_given_ids"
+)
+VACCINE_DEFERRAL_GIVEN_NOT_TARGET_DETAIL = (
+    "vaccine_deferral_given_ids names a goat this record does not dose"
+)
+VACCINE_DEFERRAL_GIVEN_SCOPE_DETAIL = (
+    "vaccine_deferral_given_ids applies only to a vaccine record that is not a seller's dose"
+)
+FITNESS_FEVER_TEMPERATURE_DETAIL = (
+    "A fever is a rectal temperature of 40.0 °C or more: record the temperature you took, "
+    "or leave the fever sign off"
+)
+FITNESS_TEMPERATURE_IS_FEVER_DETAIL = (
+    "A temperature of 40.0 °C or more is a fever: tick the fever sign"
+)
+EXCLUSION_NO_DOSE_OWED_OWNER_DETAIL = "Only the farm owner can leave a goat out as 'No dose owed'"
+EXCLUSION_KIND_VACCINE_ONLY_DETAIL = (
+    "Only a vaccination round takes 'Not eligible' or 'No dose owed'; leave a goat out of a "
+    "worm check with a reason"
+)
+EXCLUSION_KIND_ADDITION_DETAIL = "A goat added to a round takes no exclusion kind"
+OWED_ROUND_ADDITION_DETAIL = (
+    "An owed-doses round lists only the goats it was issued for; add nobody to it"
+)
+FITNESS_MARK_VOID_FORBIDDEN_DETAIL = (
+    "Only the farm owner, or whoever recorded this mark on the same farm day, can void it"
+)
+FITNESS_MARK_ALREADY_VOIDED_DETAIL = "This fitness mark is already voided"
+FitnessSignStr = Literal["FAMACHA_4_5", "BOTTLE_JAW", "BCS_UNDER_2", "FEVER", "ILL"]
+ExclusionKindInStr = Literal["OTHER", "NOT_ELIGIBLE", "NO_DOSE_OWED"]
+
+
 class MovementRestrictionClearIn(StrictInputModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -190,6 +226,10 @@ class HealthEventOut(BaseModel):
     reserve_justification_kind: str | None = None
     reserve_justification: str | None = None
     prescription_state: str | None = None
+    # herd-round-deferrals-and-spacing: the deferral reasons a dose given
+    # anyway ('Vaccinated anyway': a camp team's, the vet's order) overrode,
+    # in the rule's order (DeferralReason values). Empty otherwise.
+    deferral_reasons: list[str] = []
 
 
 class HealthEventMutationOut(RootModel[list[HealthEventOut]]):
@@ -258,6 +298,73 @@ class PregnancyNoteOut(BaseModel):
     due_date: dt.date | None = None
 
 
+class VaccineDeferralOut(BaseModel):
+    """herd-round-deferrals-and-spacing: a goat the one deferral rule leaves
+    out of a vaccine today (services/vaccine_deferrals.deferral_for).
+
+    ``reason`` is a DeferralReason value (a plain string: a newer server may
+    send one an older client does not know); ``programme`` the vaccine
+    (None: an unnamed one); ``give_from`` the day her dose is owed from
+    (None: when the reason ends), ``give_from_estimated`` when it is a
+    projection (an expected kidding date, a duty's due date). ``stored``:
+    a row of this list written by the rule (``deferred_on`` its day), else
+    judged live today. ``detail``: the reason's facts (variant, since,
+    disease, task_id, title_key, due, signs, festival, gestation_day,
+    marked_on, mark_id, clause, on, ekd)."""
+
+    animal_id: int
+    animal_tag: str = ""
+    programme: str | None = None
+    reason: str
+    give_from: dt.date | None = None
+    give_from_estimated: bool = False
+    stored: bool = False
+    deferred_on: dt.date | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class DiseaseHoldOut(BaseModel):
+    """herd-round-deferrals-and-spacing (pa-01 (5)): an animal of the farm
+    with an open disease hold, shown on every vaccine review: no vaccine for
+    her, and none for her pen unless the AHD vet agrees."""
+
+    animal_id: int
+    animal_tag: str
+    current_bucket: str
+    status: str
+    disease: str | None = None
+    since: dt.date | None = None
+
+
+class OwedSessionOut(BaseModel):
+    """An owed-dose round's session (herd-round-deferrals-and-spacing): the
+    1st or 15th (or the Bakrid catch-up day) it was issued for, its part and
+    the festival whose catch-up it is."""
+
+    session: dt.date
+    part: int = 1
+    festival: dt.date | None = None
+
+
+class EndedElsewhereOut(BaseModel):
+    """herd-round-deferrals-and-spacing (RI12, verification round 3): this
+    round no longer asks the target for ``component`` because a person's
+    'Not eligible' or 'No dose owed' (``exclusion_kind``, with its
+    ``reason``) was recorded for her on another vaccine list after this one
+    took her in. That list is identified like a duty on the board (title_key
+    and title_args render its localized title; title is the English
+    fallback). The round's other vaccines are still asked."""
+
+    component: str
+    task_id: int
+    title_key: str | None
+    title_args: dict[str, Any]
+    title: str
+    exclusion_kind: str
+    reason: str
+    recorded_at: dt.datetime
+
+
 class HealthRoundTargetOut(BaseModel):
     animal_id: int
     animal_tag: str
@@ -285,6 +392,16 @@ class HealthRoundTargetOut(BaseModel):
     # pending within 14 days on a round giving ET (PRE_KIDDING_ET). Empty
     # otherwise.
     pregnancy_notes: list[PregnancyNoteOut] = Field(default_factory=list)
+    # herd-round-deferrals-and-spacing: the deferrals of this target's
+    # components on this round: its stored rows, and on an open round today's
+    # live reasons for its units still asked. exclusion_kind: OTHER,
+    # NOT_ELIGIBLE, NO_DOSE_OWED or LEFT_THE_HERD for an excluded target.
+    deferrals: list[VaccineDeferralOut] = Field(default_factory=list)
+    exclusion_kind: str | None = None
+    # RI12 (verification round 3): the units of a non-excluded target that a
+    # decision on another list ended, one per component (the latest); empty
+    # for a covered unit and for an excluded target.
+    ended_elsewhere: list[EndedElsewhereOut] = Field(default_factory=list)
 
 
 class HealthRoundCombinedTargetOut(BaseModel):
@@ -351,6 +468,15 @@ class HealthRoundOut(BaseModel):
     targets: list[HealthRoundTargetOut]
     limit: int
     offset: int
+    # herd-round-deferrals-and-spacing: the non-excluded targets with a unit
+    # the one deferral rule deferred (and how many units), not yet covered;
+    # an owed-dose round's session; the farm's open disease holds (up to 10)
+    # and how many there are.
+    deferred_targets: int = 0
+    deferred_units: int = 0
+    owed_session: OwedSessionOut | None = None
+    open_disease_holds: list[DiseaseHoldOut] = Field(default_factory=list)
+    open_disease_hold_count: int = 0
 
 
 class HealthRoundTargetChangeIn(StrictInputModel):
@@ -364,6 +490,12 @@ class HealthRoundTargetChangeIn(StrictInputModel):
     # purchase-batch animal still in quarantine (its batch protocol gives its
     # deworming and vaccines). Without it such an addition is refused (409).
     quarantine_acknowledged: StrictBool = False
+    # herd-round-deferrals-and-spacing (pa-23 part 4), read by the exclusion
+    # route only: OTHER (the default: not found, tag unreadable; owed at the
+    # next 1st or 15th session), NOT_ELIGIBLE (the vet's decision, or too
+    # young: ends the dose) or NO_DOSE_OWED (the farm owner only: ends the
+    # dose). A worm check takes OTHER only; an addition takes the default.
+    exclusion_kind: ExclusionKindInStr = "OTHER"
 
     @model_validator(mode="after")
     def _unique_targets(self) -> "HealthRoundTargetChangeIn":
@@ -473,6 +605,15 @@ class HealthBulkTargetIn(StrictInputModel):
     # window), and the pregnancy marks are read on it. Omitted: the farm's
     # today.
     event_date: PastOrTodayDate | None = None
+    # herd-round-deferrals-and-spacing: a linked duty's review only, the day
+    # the doses are given when later than event_date (the record's
+    # dosed_on): the deferrals are judged on it (R24).
+    dosed_on: PastOrTodayDate | None = None
+    # An unlinked pen or batch review of a VACCINE record: the record's facts,
+    # so the review leaves out the goats the one deferral rule defers on its
+    # dose day and lists them in ``deferred`` (R22). Omitted (an old client):
+    # nobody is left out, and the writer refuses a deferred goat (409).
+    vaccine: "VaccineReviewIn | None" = None
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -507,6 +648,48 @@ class HealthBulkTargetIn(StrictInputModel):
             )
         if self.event_date is not None and self.task_id is None:
             raise ValueError("event_date applies only to a linked duty's review")
+        if self.dosed_on is not None:
+            if self.task_id is None:
+                raise ValueError("dosed_on applies only to a linked duty's review")
+            if self.event_date is None or not (
+                self.event_date
+                < self.dosed_on
+                <= self.event_date + dt.timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+            ):
+                raise ValueError(DOSED_ON_RANGE_DETAIL)
+        if self.vaccine is not None and self.task_id is not None:
+            raise ValueError("vaccine applies only to an unlinked review")
+        return self
+
+
+class VaccineReviewIn(StrictInputModel):
+    """herd-round-deferrals-and-spacing: the VACCINE record an unlinked pen
+    or batch review is for (R22, D6 (c)): its date, the day the doses are
+    given when later (dosed_on), and what it gives (its schedule template,
+    target, typed product or registered products: at most one product
+    form, as HealthRepeatCheckIn reads them)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    date: PastOrTodayDate
+    dosed_on: PastOrTodayDate | None = None
+    schedule_template_name: PostgresText | None = Field(default=None, max_length=120)
+    disease_target: PostgresText | None = Field(default=None, max_length=120)
+    product_name: PostgresText | None = Field(default=None, min_length=1, max_length=120)
+    product_ids: list[BoundedId] | None = Field(
+        default=None, min_length=1, max_length=MAX_PRODUCTS_PER_RECORD
+    )
+
+    @model_validator(mode="after")
+    def _shape(self) -> "VaccineReviewIn":
+        if self.product_name is not None and self.product_ids is not None:
+            raise ValueError("Send product_ids or product_name, not both")
+        if self.product_ids is not None and len(set(self.product_ids)) != len(self.product_ids):
+            raise ValueError("product_ids names a medicine twice")
+        if self.dosed_on is not None and not (
+            self.date < self.dosed_on <= self.date + dt.timedelta(days=DOSED_ON_MAX_LAG_DAYS)
+        ):
+            raise ValueError(DOSED_ON_RANGE_DETAIL)
         return self
 
 
@@ -670,6 +853,126 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # record of the other kind less than 7 days from its date, in listed
     # order. Only a warning: nothing is left out or refused for it.
     drench_vaccine_gaps: list[DrenchVaccineGapOut] = []
+    # herd-round-deferrals-and-spacing (R22): the goats of this scope the one
+    # deferral rule leaves out on the review's dose day (a herd round's stored
+    # rows dated on or before it and today's live reasons; a batch duty's; an
+    # unlinked review's with ``vaccine``), each with why and when her dose is
+    # owed. They are not in target_animal_ids; a record naming one is refused
+    # (409 VACCINE_DEFERRED) unless vaccine_deferral_given_ids names her.
+    # Every vaccine review also shows the farm's open disease holds.
+    deferred: list[VaccineDeferralOut] = []
+    open_disease_holds: list[DiseaseHoldOut] = []
+    open_disease_hold_count: int = 0
+
+
+class FitnessMarkIn(StrictInputModel):
+    """POST /api/health/fitness-marks (herd-round-deferrals-and-spacing, R8):
+    'Not fit today' for these goats, on a vaccine duty (a herd round, a
+    purchase batch's protocol duty, her own duty) or none (a one-animal form,
+    an unlinked review). The signs (register Q17 decision 6), the rectal
+    temperature taken (30.0-45.0 °C, one decimal; 40.0 or more is a fever)
+    and a note."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    task_id: BoundedId | None = None
+    animal_ids: list[BoundedId] = Field(min_length=1, max_length=MAX_BULK_BUCKET_TARGETS)
+    signs: list[FitnessSignStr] = Field(min_length=1, max_length=5)
+    temperature_c: float | None = Field(default=None, ge=30.0, le=45.0)
+    note: PostgresText | None = Field(default=None, min_length=1, max_length=MAX_FREE_TEXT_LENGTH)
+
+    @model_validator(mode="after")
+    def _shape(self) -> "FitnessMarkIn":
+        if len(set(self.animal_ids)) != len(self.animal_ids):
+            raise ValueError("animal_ids must be unique")
+        if len(set(self.signs)) != len(self.signs):
+            raise ValueError("signs names a sign twice")
+        if self.temperature_c is not None and round(self.temperature_c, 1) != self.temperature_c:
+            raise ValueError("temperature_c has one decimal place")
+        return self
+
+
+class FitnessMarkVoidIn(StrictInputModel):
+    """POST /api/health/fitness-marks/{id}/void: why the mark is wrong."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: PostgresText = Field(min_length=1, max_length=255)
+
+
+class FitnessMarkSummaryOut(BaseModel):
+    """A stored 'Not fit today' mark (herd-round-deferrals-and-spacing)."""
+
+    id: int
+    animal_id: int
+    animal_tag: str = ""
+    task_id: int | None = None
+    marked_on: dt.date
+    signs: list[str]
+    temperature_c: float | None = None
+    note: str | None = None
+    recorded_by_id: int
+    recorded_at: dt.datetime
+    voided_at: dt.datetime | None = None
+    voided_by_id: int | None = None
+    void_reason: str | None = None
+    # Whether the viewer may void this mark now: health.manage, and the farm
+    # owner on any day or its recorder on the farm day it was recorded; set on
+    # every response that carries marks (an older server's marks read false).
+    can_void: bool = False
+
+
+class FitnessMarkListOut(BaseModel):
+    """GET /api/health/fitness-marks: the farm's open (non-voided) 'Not fit
+    today' marks of these goats from the last 14 days, newest first, each
+    with whether the viewer may void it (R29: every surface's panel lists
+    them, with Void only where can_void)."""
+
+    marks: list[FitnessMarkSummaryOut] = []
+
+
+class FitnessMarkOut(BaseModel):
+    """The marks stored, the deferral rows they wrote on the marked list,
+    the round (when the mark was made on one), the vet's review duties a
+    second failure added, and whether the killed vaccines (FMD, ET, ET + TT)
+    wait for these signs (only a fever or a sick goat stops them)."""
+
+    marks: list[FitnessMarkSummaryOut]
+    deferred: list[VaccineDeferralOut] = []
+    round: "HealthRoundOut | None" = None
+    vet_review_task_ids: list[int] = []
+    killed_vaccines_wait: bool = False
+
+
+class VaccineDeferralCheckIn(StrictInputModel):
+    """POST /api/health/events/vaccine-deferral-check: a one-animal record
+    before it is saved (herd-round-deferrals-and-spacing, D6 (d))."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    animal_id: BoundedId
+    # Plain dates: a day after the farm's today answers applies=false (the
+    # writer refuses it), never 422.
+    date: dt.date | None = None
+    dosed_on: dt.date | None = None
+    type: HealthEventTypeStr
+    task_id: BoundedId | None = None
+    schedule_template_name: PostgresText | None = Field(default=None, max_length=120)
+    disease_target: PostgresText | None = Field(default=None, max_length=120)
+    product_name: PostgresText | None = Field(default=None, max_length=120)
+    product_ids: list[BoundedId] | None = Field(
+        default=None, min_length=1, max_length=MAX_PRODUCTS_PER_RECORD
+    )
+
+
+class VaccineDeferralCheckOut(BaseModel):
+    """``applies``: a VACCINE record of one of the farm's active animals,
+    dated today or earlier; ``deferrals``: why the rule leaves her out on its
+    dose day (empty: she may be dosed). The form shows them with the
+    'Vaccinated anyway' tick."""
+
+    applies: bool
+    deferrals: list[VaccineDeferralOut] = []
 
 
 class MovementRestrictionActionOut(BaseModel):
@@ -1025,6 +1328,28 @@ class HealthEventIn(StrictInputModel):
     # batch's acaricide treatment (POST /medicine-check's tick_check says when
     # it is asked): else 422 TICK_CHECK_REQUIRED.
     tick_check: TickCheckIn | None = None
+    # herd-round-deferrals-and-spacing (R15): the goats of this VACCINE record
+    # the one deferral rule leaves out on its dose day that were vaccinated
+    # anyway (a camp team, the vet's order, a dose given before the app left
+    # her out). Each is saved with the reasons it overrode
+    # (HealthEventOut.deferral_reasons); an unnamed deferred goat refuses the
+    # record (409 VACCINE_DEFERRED). Not with a seller's dose.
+    vaccine_deferral_given_ids: list[BoundedId] | None = Field(
+        default=None, max_length=MAX_BULK_HEALTH_TARGETS
+    )
+
+    @model_validator(mode="after")
+    def _deferral_given_ids(self) -> "HealthEventIn":
+        given = self.vaccine_deferral_given_ids
+        if given is None:
+            return self
+        if self.type != "VACCINE" or self.given_before_purchase:
+            raise ValueError(VACCINE_DEFERRAL_GIVEN_SCOPE_DETAIL)
+        if len(set(given)) != len(given):
+            raise ValueError("vaccine_deferral_given_ids names a goat twice")
+        if self.scope == "animal" and given and given != [self.animal_id]:
+            raise ValueError(VACCINE_DEFERRAL_GIVEN_NOT_TARGET_DETAIL)
+        return self
 
     @model_validator(mode="after")
     def _prescription_fields(self) -> "HealthEventIn":

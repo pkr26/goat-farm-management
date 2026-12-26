@@ -64,4 +64,5 @@ export interface HealthEventIn {
   reserve_justification?: string | null;
   prescription_missing?: boolean;
   tick_check?: TickCheckIn | null;
+  vaccine_deferral_given_ids?: number[] | null;
 }

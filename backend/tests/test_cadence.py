@@ -1280,9 +1280,19 @@ async def test_farm_batch_isolates_per_farm_failures(
 # health-02: herd rounds leave purchase-batch quarantine to its own protocol
 # ---------------------------------------------------------------------------
 async def purchase_batch(
-    client: httpx.AsyncClient, headers: Headers, batch_date: date, *, count: int = 3
+    client: httpx.AsyncClient,
+    headers: Headers,
+    batch_date: date,
+    *,
+    count: int = 3,
+    sex: str = "F",
 ) -> int:
-    """A real purchase batch: stub animals in QUARANTINE plus the 45-day protocol."""
+    """A real purchase batch: stub animals in QUARANTINE plus the 45-day protocol.
+
+    ``sex``: the stubs' sex. herd-round-deferrals-and-spacing: a bought doe
+    10 months old may be in kid for 213 days after her purchase, so the one
+    deferral rule leaves her off the day-30 goat pox; a test about something
+    else that doses the whole batch buys males."""
     resp = await client.post(
         "/api/purchases/new",
         json={
@@ -1291,6 +1301,7 @@ async def purchase_batch(
             "count": count,
             "avg_age_months": 10,
             "create_animals": True,
+            "sex": sex,
         },
         headers=headers,
     )
@@ -1330,7 +1341,14 @@ async def work_quarantine_protocol(
         elif duty.category in ("VACCINE", "DEWORMING"):
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": duty.id,
+                    # herd-round-deferrals-and-spacing: reviewed on the day it is
+                    # recorded, as the writer judges the deferrals.
+                    "event_date": duty.due_date.isoformat(),
+                },
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text
@@ -1420,7 +1438,10 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 10, 1))
-    batch_id = await purchase_batch(client, headers, date(2025, 11, 10))
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the day-30 goat
+    # pox is given (a bought doe may be in kid and the one deferral rule leaves
+    # her out of the live vaccine).
+    batch_id = await purchase_batch(client, headers, date(2025, 11, 10), sex="M")
 
     for sweep_day in (date(2025, 11, 10), date(2025, 11, 24), date(2025, 12, 15)):
         freeze_business_date(monkeypatch, sweep_day)
@@ -1494,7 +1515,8 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
         "/api/health/events/preview",
         json={
             "scope": "bucket",
-            "bucket": "FOUNDATION",
+            # The released bucks' pen (FOUNDATION takes no male).
+            "bucket": "MALE_KIDS",
             "task_id": et_booster.id,
             "round_component": "Enterotoxaemia (ET)",
         },
@@ -1505,7 +1527,7 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
         "/api/health/events",
         json={
             "scope": "bucket",
-            "bucket": "FOUNDATION",
+            "bucket": "MALE_KIDS",
             "expected_animal_ids": reviewed.json()["target_animal_ids"],
             "type": "VACCINE",
             "disease_target": "Enterotoxaemia (ET)",
@@ -1542,7 +1564,10 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 11, 20))
-    batch_id = await purchase_batch(client, headers, date(2025, 11, 24))
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the day-30 goat
+    # pox is given (a bought doe may be in kid and the one deferral rule leaves
+    # her out of the live vaccine).
+    batch_id = await purchase_batch(client, headers, date(2025, 11, 24), sex="M")
     freeze_business_date(monkeypatch, date(2025, 11, 24))
     await run_ensure(farm_id)
     assert await herd_health_rounds(farm_id) == []

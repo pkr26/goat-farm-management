@@ -10,6 +10,7 @@ import {
   useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost,
 } from "@/api/generated/endpoints";
 import { ErrorState } from "@/components/error-state";
+import { FitnessMarkPanel } from "@/components/fitness-mark-panel";
 import { HealthAnimalPicker, type HealthAnimalChoice } from "@/components/health-target-pickers";
 import { PaginationControls } from "@/components/pagination-controls";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { WET_SEASON_WORM_CHECK_KEYS, WORM_CHECK_ROUND_KEYS } from "@/components/
 import { useLanguage, type TFn, type Language } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
 import type {
-  HealthRoundOut, HealthRoundTargetOut, PregnancyNoteOut, RoundAskOut,
+  EndedElsewhereOut, HealthRoundOut, HealthRoundTargetOut, PregnancyNoteOut, RoundAskOut,
 } from "@/api/generated/models";
 import { useEnumLabel } from "@/lib/enum-labels";
 import { formatDate } from "@/lib/format";
@@ -28,6 +29,9 @@ import { captureFarmScope } from "@/lib/farm-scope-guard";
 import { mapServerError, QUARANTINE_ROUND_ADDITION_DETAIL } from "@/lib/server-error-phrases";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
+import {
+  deferralLine, EXCLUSION_KIND_LABEL, EXCLUSION_KINDS, type ExclusionKindCode,
+} from "@/lib/vaccine-deferrals";
 
 /** The arrival picker's "none" choice: the only way to withdraw a chosen
  *  arrival, so a pending edit can always be cleared. */
@@ -127,6 +131,21 @@ export function alsoAskedByText(ask: RoundAskOut, t: TFn, language: Language): s
   return t("health.round.alsoAskedBy", { round: resolveTaskTitle(ask, language), component });
 }
 
+/** herd-round-deferrals-and-spacing (RI12, verification round 3): this
+ *  round no longer asks the goat for one of its vaccines because a person
+ *  left her out of it on another list as 'Not eligible' or 'No dose owed'.
+ *  The list is named like a duty on the board; a kind an older client does
+ *  not know shows as sent. */
+export function endedElsewhereText(ended: EndedElsewhereOut, t: TFn, language: Language): string {
+  const label = EXCLUSION_KIND_LABEL[ended.exclusion_kind];
+  return t("health.round.endedElsewhere", {
+    component: programmeLabel(ended.component, language),
+    round: resolveTaskTitle(ended, language),
+    kind: label ? t(label) : ended.exclusion_kind,
+    reason: ended.reason,
+  });
+}
+
 /** health-fu-03: a pregnant doe's mark on a dosing list (the batch duty
  *  review, this panel and a herd round's pen review): no albendazole below
  *  gestation day 45, ask the vet before a live vaccine, or one ET dose with
@@ -222,6 +241,8 @@ function openSelection(selected: readonly number[], round: HealthRoundOut): numb
  *  write is in flight. */
 export function HealthRoundProgress({
   taskId, component, roundKey, onComponentChange, onCohortChange, onPendingChange, disabled = false,
+  isOwner = false,
+  taskDueDate,
 }: {
   taskId: number;
   component: string;
@@ -234,6 +255,12 @@ export function HealthRoundProgress({
   onCohortChange: () => void;
   onPendingChange?: (pending: boolean) => void;
   disabled?: boolean;
+  /** herd-round-deferrals-and-spacing: the farm owner alone may leave a goat
+   *  out as 'No dose owed' (the server refuses anyone else, 403). */
+  isOwner?: boolean;
+  /** Repair 1 (RI13): the linked duty's due date, so the Not-fit panel
+   *  sends the duty only once it is due. */
+  taskDueDate?: string | null;
 }) {
   const { t, language } = useLanguage();
   const enumLabel = useEnumLabel();
@@ -253,6 +280,9 @@ export function HealthRoundProgress({
   const [quarantineRefused, setQuarantineRefused] = useState(false);
   const [quarantineAck, setQuarantineAck] = useState(false);
   const [reason, setReason] = useState("");
+  /** herd-round-deferrals-and-spacing (pa-23 part 4): why the ticked goats
+   *  are left out of a vaccine round (OTHER is owed at the next session). */
+  const [exclusionKind, setExclusionKind] = useState<ExclusionKindCode>("OTHER");
   const [error, setError] = useState<string | null>(null);
   /** Whether the last report told the parent an edit is pending; an unmount
    *  with one outstanding must withdraw it. */
@@ -274,6 +304,12 @@ export function HealthRoundProgress({
   const add = useAddHealthRoundTargetsApiHealthRoundsTaskIdTargetsPost();
   const exclude = useExcludeHealthRoundTargetsApiHealthRoundsTaskIdExclusionsPost();
   const busy = disabled || start.isPending || add.isPending || exclude.isPending;
+  /** herd-round-deferrals-and-spacing: a vaccine round (never a worm check
+   *  or a deworming round: nothing is deferred there), and an owed-doses
+   *  round (its list is the server's: nobody is added to it). */
+  const vaccineRound = round !== undefined && !wormCheck
+    && !(round.required_components ?? []).includes("Deworming");
+  const owedRound = round?.owed_session != null;
   /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- hfu-12: a
      fresh copy of the round (a refetch, another page) settles the edits it made moot, and the
      record button's hold with the parent; only the server's answer can make a tick moot (an
@@ -332,6 +368,8 @@ export function HealthRoundProgress({
           animal_ids: kind === "add" ? [Number(arrival)] : selected,
           reason: reason.trim(),
           ...(kind === "add" && quarantineAdd && quarantineAck ? { quarantine_acknowledged: true } : {}),
+          ...(kind === "exclude" && vaccineRound && exclusionKind !== "OTHER"
+            ? { exclusion_kind: exclusionKind } : {}),
         };
         if (kind === "add") await add.mutateAsync({ taskId, data });
         else await exclude.mutateAsync({ taskId, data });
@@ -346,6 +384,7 @@ export function HealthRoundProgress({
       setQuarantineRefused(false);
       setQuarantineAck(false);
       setReason("");
+      setExclusionKind("OTHER");
       reportEdit({ selected: [], arrival: "", reason: "" });
       onCohortChange();
       await query.refetch();
@@ -448,6 +487,20 @@ export function HealthRoundProgress({
       ) : round ? <>
         <p>{t("health.round.progress", { covered: round.covered_targets, total: round.total_targets,
           excluded: round.excluded_targets, remaining: round.remaining_units })}</p>
+        {(round.deferred_targets ?? 0) > 0 ? (
+          <p data-testid="round-deferred-count" className="text-muted-foreground">
+            {t(round.deferred_targets === 1 ? "health.round.progressDeferredOne" : "health.round.progressDeferred",
+              { count: round.deferred_targets ?? 0 })}</p>
+        ) : null}
+        {vaccineRound && (round.open_disease_hold_count ?? 0) > 0 ? (
+          // pa-01 (5): every vaccine list shows the farm's open disease holds.
+          <p data-testid="round-open-holds" data-tone="warning" role="note"
+            className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+            {t(round.open_disease_hold_count === 1 ? "health.round.openHoldsOne" : "health.round.openHolds", {
+              count: round.open_disease_hold_count ?? 0,
+              tags: (round.open_disease_holds ?? []).map((hold) => hold.animal_tag).join(", "),
+            })}</p>
+        ) : null}
         {(round.quarantine_animals ?? 0) > 0 ? (() => {
           const note = quarantineNote(round, roundKey);
           return <p data-testid="round-quarantine-note" data-note={note.kind}
@@ -560,6 +613,31 @@ export function HealthRoundProgress({
                   ))}
                 </div>
               ) : null}
+              {(target.deferrals ?? []).map((deferral) => {
+                // herd-round-deferrals-and-spacing: left out of this vaccine
+                // by the one deferral rule (a stored row, or today's reason),
+                // and owed later. Repair 1 (RI6): read-only: a mark is voided
+                // from the Not-fit panel's open marks, where the server says
+                // the viewer may.
+                const slug = `${deferral.programme ?? "any"}`.replace(/[^A-Za-z0-9]+/g, "-");
+                return (
+                  <div key={`${deferral.programme}-${deferral.reason}`}
+                    data-testid={`round-target-deferral-${target.animal_id}-${slug}`}
+                    data-tone="warning" data-reason={deferral.reason}
+                    data-stored={deferral.stored ? "true" : "false"}
+                    className="rounded border border-warning/50 bg-warning-tint px-2 py-1 font-medium text-warning-tint-foreground dark:border-warning/40">
+                    <p>{deferralLine(deferral, t, language)}</p>
+                  </div>
+                );
+              })}
+              {(target.ended_elsewhere ?? []).map((ended) => (
+                // RI12 (verification round 3): a decision on another list
+                // ended this round's ask for one vaccine; its others stay.
+                <p key={`ended-${ended.component}`}
+                  data-testid={`round-target-ended-${target.animal_id}-${ended.component.replace(/[^A-Za-z0-9]+/g, "-")}`}
+                  data-tone="info" data-kind={ended.exclusion_kind} className="font-medium">
+                  {endedElsewhereText(ended, t, language)}</p>
+              ))}
               {target.exclusion_reason ? <p>{t("health.round.exclusion")}: {target.exclusion_reason}</p> : null}
             </li>)}
           </ul>
@@ -574,7 +652,22 @@ export function HealthRoundProgress({
                 disabled={busy} onClick={clearSelection}>{t("health.round.clearSelection")}</Button>
             </div>
           ) : null}
+          {round.task_status === "PENDING" && vaccineRound ? (
+            // herd-round-deferrals-and-spacing (R8): 'Not fit today' for the
+            // listed goats the crew finds unfit (this page's targets).
+            <FitnessMarkPanel taskId={taskId} taskDueDate={taskDueDate} testId="round-fitness"
+              disabled={busy}
+              goats={round.targets
+                .filter((target) => !target.exclusion_reason && target.animal_status === "ACTIVE")
+                .map((target) => ({ id: target.animal_id, tag: target.animal_tag }))}
+              onMarked={() => { onCohortChange(); void query.refetch(); }}
+              onVoided={() => { onCohortChange(); void query.refetch(); }} />
+          ) : null}
+          {round.task_status === "PENDING" && owedRound ? (
+            <p data-testid="round-owed-no-add" className="text-muted-foreground">{t("health.round.owedNoAdd")}</p>
+          ) : null}
           {round.task_status === "PENDING" ? <>
+            {!owedRound ? <>
             <Label htmlFor={`round-arrival-${taskId}`}>{t("health.round.addAnimal")}</Label>
             <HealthAnimalPicker id={`round-arrival-${taskId}`} value={arrival} disabled={busy}
               staticOptions={[{ value: NO_ARRIVAL, label: t("common.none") }]}
@@ -612,6 +705,26 @@ export function HealthRoundProgress({
                 </label>
               </div>
             ) : null}
+            </> : null}
+            {vaccineRound && selected.length > 0 ? (
+              <div data-testid="round-exclusion-kind" className="space-y-1">
+                <Label htmlFor={`round-exclusion-kind-${taskId}`}>{t("health.round.exclusionKind")}</Label>
+                <select id={`round-exclusion-kind-${taskId}`} value={exclusionKind} disabled={busy}
+                  data-testid="round-exclusion-kind-select"
+                  onChange={(event) => setExclusionKind(event.target.value as ExclusionKindCode)}
+                  className="h-10 w-full rounded-md border bg-background px-3">
+                  {EXCLUSION_KINDS.filter((kind) => kind !== "NO_DOSE_OWED" || isOwner).map((kind) => (
+                    <option key={kind} value={kind}>{t(EXCLUSION_KIND_LABEL[kind])}</option>
+                  ))}
+                </select>
+                <p data-testid="round-exclusion-sick-hint" className="text-muted-foreground">
+                  {t("health.round.exclusionKindSickHint")}</p>
+                {owedRound ? (
+                  <p data-testid="round-owed-exclude-hint" className="text-muted-foreground">
+                    {t("health.round.owedExcludeHint")}</p>
+                ) : null}
+              </div>
+            ) : null}
             <Label htmlFor={`round-reason-${taskId}`}>{t("health.round.reason")}</Label>
             {/* hfu-12: read-only, not disabled, while the panel's own change
                 runs: a browser moves focus off a disabled box, and the
@@ -644,9 +757,11 @@ export function HealthRoundProgress({
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
-                aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
-                onClick={() => void change("add")}>{t("health.round.add")}</Button>
+              {!owedRound ? (
+                <Button type="button" variant="outline" data-testid="round-add" disabled={busy || !canAdd}
+                  aria-describedby={quarantineAdd && !quarantineAck ? quarantineDescribedBy : undefined}
+                  onClick={() => void change("add")}>{t("health.round.add")}</Button>
+              ) : null}
               <Button type="button" variant="outline" data-testid="round-exclude" disabled={busy || !canExclude}
                 aria-describedby={excludeDescribedBy || undefined}
                 onClick={() => void change("exclude")}>{t("health.round.exclude")}</Button>

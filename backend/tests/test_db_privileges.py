@@ -783,7 +783,9 @@ async def test_an_upgrade_that_adds_a_table_grants_it_to_every_runtime_role(
         # The current API would refuse to boot on this database: not migrated.
         # medicine-register's three tables (d2f4a6c8e0b3) come after
         # tablet_devices, so the same downgrade drops them too; so does
-        # medicine-fu-01's three tick-check tables (a1c3e5f7b9d2).
+        # medicine-fu-01's three tick-check tables (a1c3e5f7b9d2), and
+        # herd-round-deferrals-and-spacing's deferral rows and fitness marks
+        # (d4f6a8c0e2b5).
         assert await _gaps(db_module.get_engine(), "api") == [
             PrivilegeGap("table", "health_event_products", (), absent=True),
             PrivilegeGap("table", "medicine_product_substances", (), absent=True),
@@ -792,6 +794,8 @@ async def test_an_upgrade_that_adds_a_table_grants_it_to_every_runtime_role(
             PrivilegeGap("table", "tick_check_audit", (), absent=True),
             PrivilegeGap("table", "tick_check_goats", (), absent=True),
             PrivilegeGap("table", "tick_checks", (), absent=True),
+            PrivilegeGap("table", "vaccine_deferrals", (), absent=True),
+            PrivilegeGap("table", "vaccine_fitness_marks", (), absent=True),
         ]
         await db_module.get_engine().dispose()
         # The old .env.example recipe, applied at the previous release.
@@ -819,12 +823,18 @@ async def test_an_upgrade_that_adds_a_table_grants_it_to_every_runtime_role(
                 "tick_checks",
                 "tick_check_goats",
                 "tick_check_audit",
+                # herd-round-deferrals-and-spacing: the deferral rows and the
+                # crew's fitness marks.
+                "vaccine_deferrals",
+                "vaccine_fitness_marks",
             ):
                 assert await _has(roles.api, privilege, table), (privilege, table)
         assert await _has(roles.api, "USAGE", "tablet_devices_id_seq")
         assert await _has(roles.api, "USAGE", "medicine_products_id_seq")
         assert await _has(roles.api, "USAGE", "tick_checks_id_seq")
         assert await _has(roles.api, "USAGE", "tick_check_audit_id_seq")
+        assert await _has(roles.api, "USAGE", "vaccine_deferrals_id_seq")
+        assert await _has(roles.api, "USAGE", "vaccine_fitness_marks_id_seq")
         assert await _has(roles.backup, "SELECT", "tablet_devices")
         assert not await _has(roles.worker, "SELECT", "tablet_devices")
         assert "Runtime role grants" in up.stdout + up.stderr

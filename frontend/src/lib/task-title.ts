@@ -380,7 +380,9 @@ function localizedArg(
   if (name === "bucket" && typeof value === "string" && value.trim() !== "") {
     return enumLabel("bucket", value.trim(), language);
   }
-  if (name === "components" && Array.isArray(value)) {
+  if ((name === "components" || name === "programmes") && Array.isArray(value)) {
+    // herd-round-deferrals-and-spacing: the vet review names the vaccines a
+    // goat failed the check for (programmes), as the rounds name theirs.
     return value
       .map((item: unknown) => (typeof item === "string" ? programmeLabel(item, language) : String(item)))
       .join(", ");
@@ -396,7 +398,11 @@ function localizedArg(
       return translate(language, `taskGen.month.${month}` as MessageKey);
     }
   }
-  if ((name === "date" || name.endsWith("_date")) && typeof value === "string" && ISO_DATE.test(value)) {
+  if (
+    (name === "date" || name === "session" || name === "since" || name.endsWith("_date"))
+    && typeof value === "string"
+    && ISO_DATE.test(value)
+  ) {
     return formatDate(value, language);
   }
   return String(value);
@@ -500,6 +506,15 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (task.title_key === COCCIDIOSIS_CHECK_KEY && task.title_args?.toltrazuril === true) {
       key = `${TASKGEN_PREFIX}kid_coccidiosis_check_problem_window`;
     }
+    // herd-round-deferrals-and-spacing: an owed-doses session too long for
+    // one list is issued in parts; part 1 of one reads as the list itself.
+    // herd-round-deferrals-and-spacing repair 1 (O-PARTS): a session issued
+    // in parts names its part on every part, part 1 included (title_args
+    // parts); an older server's single part shows no suffix.
+    if (task.title_key === "owed_vaccine_dose_session"
+      && (Number(task.title_args?.part) > 1 || Number(task.title_args?.parts) > 1)) {
+      key = `${TASKGEN_PREFIX}owed_vaccine_dose_session_part`;
+    }
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(task.title_args ?? {})) {
       if (
@@ -509,6 +524,8 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         name === "exceptions" ||
         name === "late_pregnant_tags" ||
         name === "toltrazuril" ||
+        name === "animal_ids" ||
+        name === "signs" ||
         PRE_KIDDING_ET_ARGS.includes(name)
       ) {
         continue;

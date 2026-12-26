@@ -31,6 +31,13 @@ fault of the rules themselves:
    than eight months ago, recorded at go-live) is asked for its booster by
    no round until the next whole-herd round of the vaccine.
 
+Since herd-round-deferrals-and-spacing a round's unit the one deferral rule
+left out (a deferral row) or that a person excluded with kind OTHER is
+settled on that round and owed: the farm's next owed-dose round (the 1st or
+the 15th, services/cadence) asks it, and until that round is issued the
+report shows it as a gap, as a dose no open round asks (the shared
+owed_by_another_round_clause and _round_still_asks are settled-aware).
+
 This script lists each case per farm, in four sections, using the course's
 own rule expressions (so it can never disagree with the sweep), with the
 farm's early courses loaded as the sweep's rounds load them

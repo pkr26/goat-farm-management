@@ -308,6 +308,26 @@ caution marks, deletes ingredient rows of the new codes and strips the new codes
 substances; every `withdrawal_until` stays, and a newly refused drug recorded as already given
 keeps its PROHIBITED_GIVEN mark and 730-day hold.
 
+## Vaccine deferrals, fitness marks, given-anyway reasons and exclusion kinds (`d4f6a8c0e2b5`)
+
+herd-round-deferrals-and-spacing (the owner's research register of 18 December 2026: Q17,
+CAL-GOAT-POX, CAL-FMD, CAL-BAKRID, Q2, Q14, H06-PARTIAL; principles audit pa-01 parts 1-2 and
+pa-23 part 4). Two tables: `vaccine_fitness_marks` (a crew's 'Not fit today' mark of one goat:
+its signs, the temperature, a note, who recorded it, on a vaccine duty or none; append-only but
+for a single void, and a contract trigger keeps a duty's mark on that duty's own goats) and
+`vaccine_deferrals` (one author-less row per vaccine list, goat and vaccine the one deferral rule
+deferred: its reason, the day judged, the day the dose is owed from and the reason's detail;
+append-only, and a contract trigger keeps a row on a herd round's declared component for one of
+its targets, or on a seeded vaccine of a purchase batch's protocol duty for an animal of that
+batch). Both leave with their duty (a mark also with its goat); the actor-attribution triggers
+guard a mark's recorder and voider. `health_events` gains `deferral_reasons` (the reasons a dose
+given anyway overrode, only on a goat's vaccine record) and `health_round_exclusions` gains
+`exclusion_kind` (OTHER, the default and every existing exclusion; NOT_ELIGIBLE; NO_DOSE_OWED;
+LEFT_THE_HERD). No data step (no farm holds goats yet). Grants come from `app.db_privileges` in
+the same transaction. Rolling back logs the marks (and how many were voided), the rows by
+reason, the given-anyway records and the exclusions by kind, then drops the triggers, the
+tables and the two columns.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

@@ -79,6 +79,7 @@ from .test_cadence import (
 from .test_clinical_signoff_doc import FIELD_WORKFLOWS, squash
 from .test_hfu_02_release_rounds import batch_animals
 from .test_hfu_13_release_catch_up import FarmCalendar, release_batch
+from .test_young_stock_course import seed_dose
 from .type_helpers import Headers, json_int, json_object, json_objects
 
 MONTHS = (
@@ -1887,6 +1888,11 @@ async def test_r3_a_kids_round_review_marks_a_kid_dewormed_at_the_worm_check_tha
     headers, farm_id = await stocked_farm(client, date(2027, 5, 1))
     await goat(client, headers, "KR-DOE", "FOUNDATION")
     kid = await goat(client, headers, "KR-KID", "MALE_KIDS", sex="M", born=date(2027, 2, 1))
+    # herd-round-deferrals-and-spacing re-baseline: his ET course is on record,
+    # so no kids' ET round asks his ET while the kids' round asks his FMD (the
+    # one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    await seed_dose(farm_id, kid, ET, date(2027, 4, 2))
+    await seed_dose(farm_id, kid, ET, date(2027, 4, 30))
     await age_animal_introduction(farm_id, date(2027, 5, 1))
     await sweep(farm_id, clock, date(2027, 6, 1))
     june = await herd_check(farm_id, WORM_CHECK_ROUND_KEY, "June")

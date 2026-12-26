@@ -32,6 +32,9 @@ from .constants import MAX_WITHDRAWAL_DAYS
 from .enums import (
     SCHEDULE_EVENT_TYPES,
     AdministrationRoute,
+    DeferralReason,
+    ExclusionKind,
+    FitnessSign,
     HealthEventType,
     PrecreditRule,
     ProgrammeTier,
@@ -98,6 +101,10 @@ def default_prescription_state(context: Any) -> str | None:
 def _any_of(codes: tuple[str, ...]) -> str:
     """substances names one of ``codes`` (a JSONB ?| test)."""
     return f"substances ?| ARRAY[{sql_in_values(codes)}]"
+
+
+# herd-round-deferrals-and-spacing: the reasons a dose given anyway overrode.
+_DEFERRAL_REASONS_JSON = json_array_literal(tuple(reason.value for reason in DeferralReason))
 
 
 class HealthEvent(Base):
@@ -338,6 +345,15 @@ class HealthEvent(Base):
             f"{_any_of(BETA_LACTAMASE_INHIBITORS)}) OR reserve_justification_kind = 'CULTURE'",
             name="ck_health_events_category_a_culture",
         ),
+        # herd-round-deferrals-and-spacing (migration d4f6a8c0e2b5): the
+        # deferral reasons a dose given anyway overrode, only on a goat's
+        # vaccine record.
+        CheckConstraint(
+            "jsonb_typeof(deferral_reasons) = 'array' AND "
+            f"deferral_reasons <@ '{_DEFERRAL_REASONS_JSON}'::jsonb AND "
+            "(deferral_reasons = '[]'::jsonb OR (type = 'VACCINE' AND animal_id IS NOT NULL))",
+            name="ck_health_events_deferral_reasons",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -437,6 +453,13 @@ class HealthEvent(Base):
     reserve_justification: Mapped[str | None] = mapped_column(String(MAX_JUSTIFICATION_LENGTH))
     prescription_state: Mapped[str | None] = mapped_column(
         String(12), default=default_prescription_state
+    )
+    # herd-round-deferrals-and-spacing: a vaccine dose given while the one
+    # deferral rule left the goat out (a camp team's, the vet's order, a dose
+    # given before the app deferred her: 'Vaccinated anyway'), and the
+    # reasons it overrode, in the rule's order (services/vaccine_deferrals).
+    deferral_reasons: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
     )
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])
@@ -744,6 +767,10 @@ class HealthRoundExclusion(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint("btrim(reason) <> ''", name="ck_health_round_exclusions_reason"),
+        CheckConstraint(
+            f"exclusion_kind IN ({sql_in_values(ExclusionKind)})",
+            name="ck_health_round_exclusions_kind",
+        ),
     )
 
     task_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -751,6 +778,162 @@ class HealthRoundExclusion(Base):
     farm_id: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(Text)
     recorded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    recorded_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
+    # herd-round-deferrals-and-spacing (pa-23 part 4): OTHER (the default:
+    # not found, tag unreadable, any reason-only exclusion) on a vaccine round
+    # is owed at the next 1st or 15th session; NOT_ELIGIBLE and NO_DOSE_OWED
+    # (the owner's) end that dose; LEFT_THE_HERD is the departure writers'.
+    exclusion_kind: Mapped[str] = mapped_column(
+        String(16), default=ExclusionKind.OTHER.value, server_default=text("'OTHER'")
+    )
+
+
+class VaccineFitnessMark(Base):
+    """A crew's 'Not fit today' mark of one goat (herd-round-deferrals-and-spacing).
+
+    Register Q17 decision 6: FAMACHA 4-5, bottle jaw, a body condition under
+    2, a rectal temperature of 40.0 °C or more, or visibly ill. A live vaccine
+    waits for any sign, a killed one for a fever or illness only
+    (services/vaccine_deferrals FITNESS). Recorded on a vaccine duty (a herd
+    round's target, a batch duty's animal, the goat of her own duty) or none.
+    Append-only: a mark is voided once, never edited (migration
+    d4f6a8c0e2b5's triggers); it leaves with its duty or its goat.
+    """
+
+    __tablename__ = "vaccine_fitness_marks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["farm_id", "task_id"],
+            ["tasks.farm_id", "tasks.id"],
+            name="fk_vaccine_fitness_marks_task",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "animal_id"],
+            ["animals.farm_id", "animals.id"],
+            name="fk_vaccine_fitness_marks_animal",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(signs) = 'array' AND jsonb_array_length(signs) > 0 AND "
+            f"signs <@ '{json_array_literal(tuple(sign.value for sign in FitnessSign))}'::jsonb",
+            name="ck_vaccine_fitness_marks_signs",
+        ),
+        CheckConstraint(
+            "temperature_c IS NULL OR (temperature_c >= 30.0 AND temperature_c <= 45.0)",
+            name="ck_vaccine_fitness_marks_temperature",
+        ),
+        CheckConstraint(
+            "temperature_c IS NULL OR ((temperature_c >= 40.0) = (signs ? 'FEVER'))",
+            name="ck_vaccine_fitness_marks_fever",
+        ),
+        CheckConstraint("note IS NULL OR btrim(note) <> ''", name="ck_vaccine_fitness_marks_note"),
+        CheckConstraint(
+            "(voided_at IS NULL AND voided_by_id IS NULL AND void_reason IS NULL) OR "
+            "(voided_at IS NOT NULL AND voided_by_id IS NOT NULL AND void_reason IS NOT NULL "
+            "AND btrim(void_reason) <> '')",
+            name="ck_vaccine_fitness_marks_void_state",
+        ),
+        Index("ix_vaccine_fitness_marks_farm_animal_day", "farm_id", "animal_id", "marked_on"),
+        Index("ix_vaccine_fitness_marks_farm_task", "farm_id", "task_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
+    task_id: Mapped[int | None] = mapped_column(Integer)
+    animal_id: Mapped[int] = mapped_column(Integer)
+    marked_on: Mapped[dt.date] = mapped_column(Date)
+    signs: Mapped[list[str]] = mapped_column(JSONB)
+    temperature_c: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
+    note: Mapped[str | None] = mapped_column(Text)
+    recorded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    recorded_at: Mapped[datetime] = mapped_column(
+        default=utcnow, server_default=text("timezone('UTC', now())")
+    )
+    voided_at: Mapped[datetime | None]
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    void_reason: Mapped[str | None] = mapped_column(String(255))
+
+
+class VaccineDeferral(Base):
+    """One (vaccine list, goat, vaccine) the one deferral rule deferred
+    (herd-round-deferrals-and-spacing).
+
+    Written by the rule, never by a person (no author): a herd round's
+    snapshot, addition, release join and refresh, a fitness mark on a round
+    or batch duty, and the batch duty's record for the goats it left out.
+    The row settles the round's unit for completion; its dose is owed from
+    ``give_from`` (None: when the reason ends) and asked at the farm's owed
+    dose sessions (services/health_rounds.owed_doses). Append-only; it leaves
+    with its list.
+    """
+
+    __tablename__ = "vaccine_deferrals"
+    __table_args__ = (
+        UniqueConstraint(
+            "farm_id", "task_id", "animal_id", "programme", name="uq_vaccine_deferrals_unit"
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "task_id"],
+            ["tasks.farm_id", "tasks.id"],
+            name="fk_vaccine_deferrals_task",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "round_task_id", "animal_id"],
+            [
+                "health_round_targets.farm_id",
+                "health_round_targets.task_id",
+                "health_round_targets.animal_id",
+            ],
+            name="fk_vaccine_deferrals_round_target",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["farm_id", "animal_id"],
+            ["animals.farm_id", "animals.id"],
+            name="fk_vaccine_deferrals_animal",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("btrim(programme) <> ''", name="ck_vaccine_deferrals_programme"),
+        CheckConstraint(
+            f"reason IN ({sql_in_values(DeferralReason)})", name="ck_vaccine_deferrals_reason"
+        ),
+        CheckConstraint(
+            "give_from IS NULL OR give_from > deferred_on", name="ck_vaccine_deferrals_give_from"
+        ),
+        CheckConstraint(
+            "round_task_id IS NULL OR round_task_id = task_id",
+            name="ck_vaccine_deferrals_round_task",
+        ),
+        CheckConstraint("jsonb_typeof(detail) = 'object'", name="ck_vaccine_deferrals_detail"),
+        Index(
+            "ix_vaccine_deferrals_farm_animal_programme",
+            "farm_id",
+            "animal_id",
+            "programme",
+            "deferred_on",
+            "id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
+    task_id: Mapped[int] = mapped_column(Integer)
+    round_task_id: Mapped[int | None] = mapped_column(Integer)
+    animal_id: Mapped[int] = mapped_column(Integer)
+    programme: Mapped[str] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(String(32))
+    deferred_on: Mapped[dt.date] = mapped_column(Date)
+    give_from: Mapped[dt.date | None] = mapped_column(Date)
+    give_from_estimated: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    detail: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     recorded_at: Mapped[datetime] = mapped_column(
         default=utcnow, server_default=text("timezone('UTC', now())")
     )

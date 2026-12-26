@@ -33,6 +33,7 @@ from app.db import get_sessionmaker
 from app.models import HealthEvent, HealthRoundCoverage, Task
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import et_course
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
@@ -257,6 +258,11 @@ async def test_a_camp_dose_recorded_outside_the_round_credits_it_and_frees_the_b
     buckling = await make_kid(client, headers, "KID-M", sex="M", born=date(2025, 7, 26))
     doeling = await make_kid(client, headers, "KID-F", sex="F", born=date(2025, 7, 26))
     buckling_id = json_int(buckling["id"])
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses are on
+    # record, so no kids' ET round asks their ET while the 4-month round asks
+    # their FMD (the one deferral rule holds FMD 7 days after an ET ask).
+    for kid in (buckling, doeling):
+        await et_course(farm_id, json_int(kid["id"]), date(2025, 7, 26))
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)

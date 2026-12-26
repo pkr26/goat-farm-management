@@ -206,8 +206,14 @@ async def _purchase(
     *,
     count: int,
     avg_age_months: float = 10,
+    sex: str = "F",
 ) -> tuple[int, list[int]]:
-    """A real purchase batch (stub animals in QUARANTINE plus the protocol)."""
+    """A real purchase batch (stub animals in QUARANTINE plus the protocol).
+
+    ``sex``: herd-round-deferrals-and-spacing: a doe bought at 6 months or
+    older may be in kid for 213 days, so the one deferral rule leaves her out
+    of the day-30 goat pox; a test that needs every protocol dose given buys
+    males."""
     resp = await client.post(
         "/api/purchases/new",
         json={
@@ -216,6 +222,7 @@ async def _purchase(
             "count": count,
             "avg_age_months": avg_age_months,
             "create_animals": True,
+            "sex": sex,
         },
         headers=headers,
     )
@@ -246,7 +253,14 @@ async def _record_protocol_duty(
     ]
     preview = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": duty.due_date.isoformat(),
+        },
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
@@ -445,7 +459,9 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
     farm_id = int(headers["X-Farm-Id"])
     owner_id = await _owner_id(farm_id)
     batch_day = today() - timedelta(days=50)
-    batch_id, arrivals = await _purchase(client, headers, batch_day, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so every protocol
+    # dose is given (a bought doe may be in kid: no day-30 goat pox).
+    batch_id, arrivals = await _purchase(client, headers, batch_day, count=2, sex="M")
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
     rounds = {
         programme: await _head_round(farm_id, programme, arrivals, due=batch_day)

@@ -583,7 +583,10 @@ describe("HealthPage async ownership guards", () => {
     await user.click(reviewButton(dialog));
 
     await waitFor(() => expect(reviewButton(dialog)).toBeEnabled());
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING" }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } }]);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -610,7 +613,10 @@ describe("HealthPage async ownership guards", () => {
     await settleAct();
 
     await waitFor(() => expect(reviewButton(dialog)).toBeEnabled());
-    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2 }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2, vaccine: { date: farmToday() } }]);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -639,7 +645,10 @@ describe("HealthPage async ownership guards", () => {
     );
 
     await waitFor(() => expect(previewBodies).toHaveLength(2));
-    expect(previewBodies[1]).toEqual({ scope: "batch", purchase_batch_id: 2 });
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies[1]).toEqual({ scope: "batch", purchase_batch_id: 2, vaccine: { date: farmToday() } });
     expect(postBody).toBeNull();
   });
 

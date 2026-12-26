@@ -315,6 +315,19 @@ def course_complete_at_kidding(
     return False
 
 
+# A whole-herd round leaves an animal out for an open young-stock round's sake
+# only while that round is the current or the previous month's (due on or
+# after owing_round_horizon of the snapshot day: services/health_rounds); the
+# one deferral rule counts an open round's clostridial ask for FMD's spacing
+# over the same horizon (services/vaccine_deferrals).
+OWING_ROUND_HORIZON_MONTHS = 1
+
+
+def owing_round_horizon(snapshot_day: date) -> date:
+    """The earliest due date of a young-stock round a whole-herd round defers to."""
+    return add_months(snapshot_day.replace(day=1), -OWING_ROUND_HORIZON_MONTHS)
+
+
 def next_vaccination_session(day: date) -> date:
     """The first vaccination session (a ``VACCINATION_SESSION_DAYS`` day of
     the month) on or after ``day``."""

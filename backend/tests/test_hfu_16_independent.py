@@ -64,6 +64,7 @@ from app.services.young_stock import (
 )
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import post_vaccine_answering
 from .test_animals_status_husbandry import change_status
 from .test_cadence import (
     age_farm_creation,
@@ -318,7 +319,16 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
             assert treated.status_code == 201, (name, treated.text)
             continue
         before = await event_ids(farm_id)
-        short = await post(
+        # herd-round-deferrals-and-spacing repair 1 (RI9): every programme is
+        # dosed on one day, so FMD falls within the week after the day's ET
+        # and Black Quarter doses, which the one deferral rule refuses before
+        # the next-due gap (FMD_CLOSTRIDIAL_SPACING); only that documented
+        # refusal is answered (the animal named as already given it), so the
+        # gap is what is tested.
+        given_anyway: dict[int, set[str]] = (
+            {animal: {"FMD_CLOSTRIDIAL_SPACING"}} if row["event_type"] == "VACCINE" else {}
+        )
+        short = await post_vaccine_answering(
             client,
             headers,
             dose(
@@ -328,11 +338,12 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
                 event_type=str(row["event_type"]),
                 vet_next_due=given + timedelta(days=threshold - 1),
             ),
+            given_anyway=given_anyway,
         )
         assert short.status_code == 409, (name, short.text)
         assert short.json()["detail"] == NEXT_DUE_SHORT_GAP_DETAIL, name
         assert await event_ids(farm_id) == before, name
-        edge = await post(
+        edge = await post_vaccine_answering(
             client,
             headers,
             dose(
@@ -347,6 +358,7 @@ async def test_every_listed_programme_is_refused_under_its_listed_threshold(
                 # vet's word. The next-due threshold is what is tested here.
                 et_repeat_acknowledged=True,
             ),
+            given_anyway=given_anyway,
         )
         assert edge.status_code == 201, (name, edge.text)
 
@@ -423,7 +435,14 @@ async def test_a_linked_quarantine_duty_with_a_close_vet_date_stays_pending_unti
     ]
     preview = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": duty.due_date.isoformat(),
+        },
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
@@ -825,6 +844,13 @@ async def test_the_spec_slip_and_its_correction_reach_the_booster_rounds_they_sa
         )
         for name in ("PPR", "Goat Pox"):
             given = await post(client, headers, dose(kids[tag], name, date(2026, 11, 28)))
+            assert given.status_code == 201, given.text
+        # herd-round-deferrals-and-spacing re-baseline: and their ET course
+        # (2 months and 28 days later), so no kids' ET round asks their ET
+        # while a booster round asks their FMD: the one deferral rule holds
+        # FMD 7 days after an ET ask, and the next month's round asks again.
+        for on in (date(2026, 9, 18), date(2026, 10, 16)):
+            given = await post(client, headers, dose(kids[tag], "Enterotoxaemia (ET)", on))
             assert given.status_code == 201, given.text
 
     slip = dose(kids["SLIP"], "FMD", date(2026, 11, 28), vet_next_due=date(2026, 11, 30))

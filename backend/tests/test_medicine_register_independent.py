@@ -37,6 +37,7 @@ from app.services.bakrid_guard import qurbani_cohort
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferred_refusal
 from .medicine_register_helpers import (
     days_ago,
     make_goat,
@@ -199,8 +200,18 @@ async def test_bakrid_caution_reaches_a_label_held_vaccine(
     vaccine = await register_product(
         client, owner, "Oil HS vaccine", kind="VACCINE", route="SC", goat=21, longest=21
     )
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # leaves a Bakrid-lot male out of every vaccine in the 28 days before
+    # Bakrid (BAKRID_VACCINE); a dose given anyway is named, and the caution
+    # still applies to it.
     resp = await record(
-        client, owner, expect=None, animal_id=male, type="VACCINE", product_ids=[vaccine["id"]]
+        client,
+        owner,
+        expect=None,
+        animal_id=male,
+        type="VACCINE",
+        product_ids=[vaccine["id"]],
+        vaccine_deferral_given_ids=[male],
     )
     if resp.status_code == 201:
         assert resp.json()[0]["withdrawal_until"] == (today() + timedelta(days=21)).isoformat()
@@ -3579,20 +3590,28 @@ async def test_r7_vaccination_and_footbath_records_hold_and_caution_as_the_regis
                         f"{case}: check {answer.get('effective_until')} {shown}, "
                         f"register {until} {marks}"
                     )
-                written = await client.post(
-                    "/api/health/events",
-                    json=_jsonable(
-                        {
-                            **body,
-                            "animal_id": goat,
-                            "medicine_cautions_acknowledged": [
-                                {"kind": caution["kind"], "animal_id": caution["animal_id"]}
-                                for caution in answer["cautions"]
-                            ],
-                        }
-                    ),
-                    headers=owner,
+                # herd-round-deferrals-and-spacing repair 1 (RI9): a male of
+                # the Bakrid lot is left out of every vaccine in the 28 days
+                # before Bakrid (BAKRID_VACCINE; FMD and an unnamed vaccine in
+                # the 60, BAKRID_FMD). Only that documented refusal is
+                # answered: the dose given anyway is named.
+                acknowledged = [
+                    {"kind": caution["kind"], "animal_id": caution["animal_id"]}
+                    for caution in answer["cautions"]
+                ]
+                payload = _jsonable(
+                    {**body, "animal_id": goat, "medicine_cautions_acknowledged": acknowledged}
                 )
+                written = await client.post("/api/health/events", json=payload, headers=owner)
+                if fields["type"] == "VACCINE" and sex == "M":
+                    refused_for = deferred_refusal(written)
+                    assert set(refused_for) == {goat}, (case, written.text)
+                    assert refused_for[goat] in {"BAKRID_VACCINE", "BAKRID_FMD"}, case
+                    written = await client.post(
+                        "/api/health/events",
+                        json={**payload, "vaccine_deferral_given_ids": [goat]},
+                        headers=owner,
+                    )
                 if written.status_code != 201:
                     problems.append(f"{case}: write {written.status_code} {written.text[:200]}")
                     continue

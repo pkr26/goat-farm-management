@@ -109,6 +109,7 @@ from ..models import (
     MAX_TASK_TITLE_LENGTH,
     Animal,
     AnimalStatus,
+    ExclusionKind,
     Farm,
     HealthEvent,
     HealthEventType,
@@ -138,6 +139,7 @@ from .health import (
     _words,
     dose_gives_et,
     et_dose_dates,
+    is_owed_session_round,
     is_void_catch_up_round,
     is_young_stock_round,
     load_dose_evidence,
@@ -146,6 +148,7 @@ from .health import (
     schedule_standing,
 )
 from .health_rounds import (
+    ENDING_EXCLUSION_KINDS,
     LEFT_THE_HERD_REASON,
     CatchUpRule,
     batch_protocol_gives_ids,
@@ -156,10 +159,12 @@ from .health_rounds import (
     is_herd_round,
     owed_by_another_round_clause,
     owed_by_batch_protocol_ids,
+    owed_doses,
     precredit_round_coverage,
     round_cohort_for_task,
     round_cohort_has_members,
     round_is_complete,
+    settled_components,
     void_catch_up_of,
 )
 from .kidding import (
@@ -1178,17 +1183,11 @@ async def _excuse_departed_animals(
         for animal_id in departed:
             if await db.get(HealthRoundExclusion, (task.id, animal_id)) is not None:
                 continue
-            recorded = set(
-                (
-                    await db.execute(
-                        select(HealthRoundCoverage.component).where(
-                            HealthRoundCoverage.task_id == task.id,
-                            HealthRoundCoverage.animal_id == animal_id,
-                        )
-                    )
-                ).scalars()
-            )
-            if recorded.issuperset(round_.required_components):
+            # Covered or deferred on every component (herd-round-deferrals-
+            # and-spacing): nothing is asked, so no exclusion.
+            if (await settled_components(db, task.id, animal_id)).issuperset(
+                round_.required_components
+            ):
                 continue
             animal = animals[animal_id]
             db.add(
@@ -1201,6 +1200,7 @@ async def _excuse_departed_animals(
                         date=(animal.status_date or business_day).isoformat(),
                     ),
                     recorded_by_id=user.id,
+                    exclusion_kind=ExclusionKind.LEFT_THE_HERD.value,
                 )
             )
     await db.flush()
@@ -1218,8 +1218,9 @@ class _Pair:
 def _herd_window_round(task: Task, component: str) -> bool:
     """A round whose rule is the herd window for ``component``: a whole-herd
     round, a quarantine catch-up, or a void catch-up asking it by the herd
-    rule."""
-    if not is_herd_round(task) or is_young_stock_round(task):
+    rule. Never an owed-dose round (herd-round-deferrals-and-spacing): its
+    own rule is the owed dose's."""
+    if not is_herd_round(task) or is_young_stock_round(task) or is_owed_session_round(task):
         return False
     if is_void_catch_up_round(task):
         listed = void_catch_up_of(task.title_args)
@@ -1448,6 +1449,10 @@ async def decide_void_doses(
                             HealthRoundExclusion.farm_id == farm.id,
                             HealthRoundExclusion.task_id.in_(sorted({row.task_id for row in lost})),
                             HealthRoundExclusion.animal_id.in_(sorted({key[0] for key in owing})),
+                            # herd-round-deferrals-and-spacing: only an
+                            # exclusion that ends the dose; an OTHER one is
+                            # owed at the next session (owed_doses asks it).
+                            HealthRoundExclusion.exclusion_kind.in_(sorted(ENDING_EXCLUSION_KINDS)),
                         )
                     )
                 ).all()
@@ -1579,6 +1584,17 @@ async def _asked_elsewhere(
         [animal_id for animal_id in sorted(ids) if animal_id not in asked],
         business_day,
     )
+    # herd-round-deferrals-and-spacing: a dose the one deferral rule held
+    # back, or a hand exclusion of kind OTHER left, is asked by the farm's
+    # next owed-dose round (owed_doses), never by a void catch-up.
+    remaining = [animal_id for animal_id in sorted(ids) if animal_id not in asked]
+    if remaining:
+        asked |= {
+            animal_id
+            for animal_id, programme in await owed_doses(
+                db, farm_id, animal_ids=remaining, programmes=[name]
+            )
+        }
     return asked
 
 

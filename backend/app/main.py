@@ -1269,6 +1269,11 @@ _REQUIRED_IDEMPOTENCY_HEADER_ROUTES = (
     ("/api/feeding/inventory/{item_id}/add", "post"),
     ("/api/feeding/records/{record_id}/void", "post"),
     ("/api/health/events/{event_id}/void", "post"),
+    # herd-round-deferrals-and-spacing (R29, D8): voiding a 'Not fit today'
+    # mark. tests/test_contract_drift.py checks that this tuple is exactly
+    # the routes that depend on required_idempotency_key, and that the
+    # frontend registry covers each one.
+    ("/api/health/fitness-marks/{mark_id}/void", "post"),
     ("/api/purchases/new", "post"),
     ("/api/auth/farms", "post"),
 )

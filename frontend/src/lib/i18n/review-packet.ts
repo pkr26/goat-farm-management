@@ -125,6 +125,19 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.tickCheckGoats.DEPARTED",
   "serverErrors.tickRecheckWindow",
   "serverErrors.tickFailureConfirm",
+  // herd-round-deferrals-and-spacing: a record that doses a left-out goat, the
+  // 'Vaccinated anyway' tick, the 'Not fit today' mark and its void, and the
+  // leave-out reasons of a herd round and an owed list.
+  "serverErrors.vaccineDeferred",
+  "serverErrors.vaccineDeferredMany",
+  "serverErrors.vaccineDeferralGivenNotTarget",
+  "serverErrors.fitnessFeverTemperature",
+  "serverErrors.fitnessTemperatureIsFever",
+  "serverErrors.exclusionNoDoseOwedOwner",
+  "serverErrors.exclusionKindVaccineOnly",
+  "serverErrors.owedRoundAddition",
+  "serverErrors.fitnessMarkVoidForbidden",
+  "serverErrors.fitnessMarkAlreadyVoided",
 ];
 
 /** Keys outside the sections below that still need the native review. A
@@ -1330,6 +1343,91 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.medicine.acaricide.step9",
   "health.medicine.acaricide.step10",
   "health.medicine.acaricide.step11",
+  // herd-round-deferrals-and-spacing: the health page's 'Before you vaccinate'
+  // steps, the reason and owed day beside each goat the one deferral rule
+  // leaves out of a vaccine, the 'Not fit today' panel, and the review's
+  // left-out list with its 'Vaccinated anyway' tick. The herd-round panel's
+  // strings (health.round.*) and the owed-doses and vet duties (taskGen.*) are
+  // in their own sections, its refusals in NATIVE_REVIEW_REFUSAL_KEYS; the
+  // four drench-gap warnings it reworded are in health-08-worm-checks' rows
+  // above, flagged again. Before te-fu-03's block, whose place at the end of
+  // this list its own test pins.
+  "health.vaxGuide.title",
+  "health.vaxGuide.step1",
+  "health.vaxGuide.reason.diseaseHold",
+  "health.vaxGuide.reason.mayBeInKid",
+  "health.vaxGuide.reason.nearKidding",
+  "health.vaxGuide.reason.earlyPregnancy",
+  "health.vaxGuide.reason.bakridLot",
+  "health.vaxGuide.reason.spacing",
+  "health.vaxGuide.reason.marketReady",
+  "health.vaxGuide.reason.notFit",
+  "health.vaxGuide.step2",
+  "health.vaxGuide.step3",
+  "health.vaxGuide.step4",
+  "health.vaxGuide.step4Drench",
+  "health.vaxGuide.step4Fever",
+  "health.vaxGuide.step4Other",
+  "health.vaxGuide.step5",
+  "health.vaxGuide.step6",
+  "health.deferral.diseaseHold",
+  "health.deferral.diseaseHoldNoDetail",
+  "health.deferral.inContact",
+  "health.deferral.nearTerm",
+  "health.deferral.kidded",
+  "health.deferral.aborted",
+  "health.deferral.kiddingPen",
+  "health.deferral.bakridFmd",
+  "health.deferral.bakridVaccine",
+  "health.deferral.marketReady",
+  "health.deferral.pprLate",
+  "health.deferral.pprPossible",
+  "health.deferral.livePossible",
+  "health.deferral.livePossibleUnnamed",
+  "health.deferral.pprDayUnknown",
+  "health.deferral.early",
+  "health.deferral.spacingDose",
+  "health.deferral.spacingListed",
+  "health.deferral.fitness",
+  "health.deferral.unknown",
+  "health.deferral.owedFrom",
+  "health.deferral.owedFromEstimated",
+  "health.deferral.owedWhenEnds",
+  "health.deferral.line",
+  "health.deferral.anyVaccine",
+  "health.fitness.legend",
+  "health.fitness.sign.FAMACHA_4_5",
+  "health.fitness.sign.BOTTLE_JAW",
+  "health.fitness.sign.BCS_UNDER_2",
+  "health.fitness.sign.FEVER",
+  "health.fitness.sign.ILL",
+  "health.fitness.temperature",
+  "health.fitness.mark",
+  "health.fitness.markCount",
+  "health.fitness.markCountOne",
+  "health.fitness.done",
+  "health.fitness.doneKilledOnly",
+  "health.fitness.vetReview",
+  "health.fitness.feverWithSigns",
+  "health.fitness.pickGoats",
+  "health.fitness.goat",
+  "health.fitness.void",
+  "health.fitness.voidReason",
+  "health.fitness.voided",
+  // herd-round-deferrals-and-spacing repair 1: the Not-fit panel's open
+  // marks and its temperature check.
+  "health.fitness.openMarks",
+  "health.fitness.openMark",
+  "health.fitness.temperatureRange",
+  "health.form.deferredHeading",
+  "health.form.vaccinatedAnyway",
+  "health.form.vaccinatedAnywayHint",
+  "health.form.vaccineDeferralWarning",
+  "health.form.alreadyDosedOrDeferredAll",
+  // herd-round-deferrals-and-spacing verification round 2: the duty board's
+  // skip dialog says what skipping a vaccine list does to its left-out goats.
+  "tasks.skip.vaccineRoundHint",
+  "tasks.skip.owedRoundHint",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -2001,6 +2099,37 @@ const NEW_HEALTH_07 =
 const CHANGED_HEALTH_07 =
   "Rewritten in health-07 (the owner's research register: fenbendazole with the farm's second " +
   "dewormer in place of albendazole); no native speaker has read it.";
+
+const NEW_HRDS =
+  "New in herd-round-deferrals-and-spacing (one rule leaves a goat out of a vaccine while a " +
+  "reason holds, shows the reason and the day her dose is owed, and lists her again on the " +
+  "1st or 15th; 'Not fit today' marks a goat the crew finds unfit); no native speaker has read it.";
+const CHANGED_HRDS =
+  "Changed in herd-round-deferrals-and-spacing; no native speaker has read it.";
+const HRDS_LEFT_OUT_OWED =
+  "'వదిలేశారు' (left out) and 'బాకీ' (owed) are this change's two words for a dose the app " +
+  "holds back: keep them the same on the round panel, the review, the refusals, the owed duty " +
+  "and the guide.";
+const HRDS_HOLD_WORD =
+  "'కదలిక నిషేధం' (movement restriction) is the app's word for the suspected-disease hold; " +
+  "here it must also read as 'no vaccine': check the crew does not take it to mean only 'do " +
+  "not move her'.";
+const HRDS_NOT_FIT =
+  "'ఈరోజు టీకాకు తగదు' (not fit for a vaccine today) is the button's, the mark's and the " +
+  "guide's one phrase: keep it word for word.";
+const HRDS_LIVE_KILLED =
+  "'లైవ్ టీకా' (a live vaccine: PPR, goat pox) and 'చంపిన (killed) టీకా' (FMD, ET, ET + TT): " +
+  "check these are the words the AHD staff and the crew use.";
+const HRDS_SESSION =
+  "'1వ లేదా 15వ తేదీ' is the 1st or the 15th of the month, the days an owed list is issued.";
+const HRDS_DATES =
+  "Its dates ({since}, {on}, {due}, {ekd}, {festival}, {marked_on}, {date}) are dates the " +
+  "phone formats.";
+const HRDS_SERVED =
+  "'దాటించి' / 'దాటించిన తేదీ' (served by the buck, the service date) is new here: the " +
+  "breeding pages say 'సంతానోత్పత్తి'. Give the crew's word.";
+const HRDS_NAMES =
+  "'చిటుకు రోగం (ET)', 'ధనుర్వాతం (TT)' and 'గాలికుంటు (FMD)' follow taskGen.programme.*.";
 
 const FEED_REORDER_FU_01 =
   "Shown under a Buy feed duty the app closed by itself, on the Farm Manager's Completed " +
@@ -5271,8 +5400,8 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "వారం లోపే",
     note:
       `${NEW_HEALTH_08_WORM_CHECKS} A soft warning on a vaccine review: some listed goats were ` +
-      "drenched less than a week from the date. It must not read as 'do not vaccinate': a camp " +
-      "or outbreak dose is always given.",
+      "drenched less than a week from the date. It must not read as 'do not vaccinate' (since " +
+      "herd-round-deferrals-and-spacing its camp sentence names who still waits: flagged below).",
   },
   {
     key: "health.form.drenchGapDrenchWarning",
@@ -5919,6 +6048,560 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   // medicine-fu-01: every key it added, and every one whose text it changed.
   ...MEDICINE_FU_01_NEW_KEYS.map((key) => ({ key, note: NEW_MEDICINE_FU_01 })),
   ...MEDICINE_FU_01_CHANGED_KEYS.map((key) => ({ key, note: CHANGED_MEDICINE_FU_01 })),
+  // herd-round-deferrals-and-spacing: every key it added, and the four drench-gap
+  // warnings whose camp sentence it rewrote.
+  {
+    key: "health.vaxGuide.title",
+    watch: "టీకా వేసే ముందు",
+    note:
+      `${NEW_HRDS} The title of the health page's 'Before you vaccinate' steps, shown above a vaccine record (docs/field-workflows.md, P1).`,
+  },
+  {
+    key: "health.vaxGuide.step1",
+    watch: "లిస్టును దాని పని నుంచే తెరవండి",
+    note:
+      `${NEW_HRDS} Step 1: open the list from its duty; the goats the app leaves out today are shown under it, each with the reason and the day her dose is owed. The reason bullets follow it. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.vaxGuide.reason.diseaseHold",
+    watch: "నిషేధం తీసేవరకు ఏ టీకా వద్దు",
+    note: `${NEW_HRDS} A reason bullet of step 1. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.vaxGuide.reason.mayBeInKid",
+    watch: "చూడి అయ్యుండొచ్చనే",
+    note:
+      `${NEW_HRDS} A reason bullet: a doe that may be in kid gets no goat pox, and PPR only when the list shows her. Check that 'చూడి అయ్యుండొచ్చు' reads 'may be in kid', never 'is in kid'.`,
+  },
+  {
+    key: "health.vaxGuide.reason.nearKidding",
+    watch: "ఈతకు 2 వారాల ముందు నుంచి",
+    note: `${NEW_HRDS} A reason bullet: no vaccine from 2 weeks before kidding to 2 weeks after.`,
+  },
+  {
+    key: "health.vaxGuide.reason.earlyPregnancy",
+    watch: "42 రోజులు నిండని",
+    note: `${NEW_HRDS} A reason bullet: a doe served less than 42 days ago. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.vaxGuide.reason.bakridLot",
+    watch: "బక్రీద్ అమ్మకానికి ఉంచిన మగ మేకలు",
+    note:
+      `${NEW_HRDS} A reason bullet: the males kept for the Bakrid sale get no FMD in the 60 days before Bakrid and no vaccine in the last 28.`,
+  },
+  {
+    key: "health.vaxGuide.reason.spacing",
+    watch: "వారం లోపు గాలికుంటు",
+    note: `${NEW_HRDS} A reason bullet: FMD waits a week after an ET or tetanus dose. ${HRDS_NAMES}`,
+  },
+  {
+    key: "health.vaxGuide.reason.marketReady",
+    watch: "అమ్మకానికి సిద్ధంగా ఉన్న మగ మేకలు",
+    note: `${NEW_HRDS} A reason bullet: males ready for sale get no FMD.`,
+  },
+  {
+    key: "health.vaxGuide.reason.notFit",
+    watch: "గత 2 వారాల్లో",
+    note:
+      `${NEW_HRDS} A reason bullet: a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose). ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.vaxGuide.step2",
+    watch: "40.0 °C లేదా ఎక్కువ అంటే జ్వరం",
+    note:
+      `${NEW_HRDS} Step 2: pen the listed goats in the shade in the cool of the morning, vials on ice; look at each goat, and take the temperature of a dull, coughing or scouring one after she rests: 40.0 °C or more is a fever. 'ఫామాచా', 'దవడ కింద వాపు', 'శరీర స్థితి స్కోరు' and 'విరేచనాలు' follow the worm-check and FAMACHA strings.`,
+  },
+  {
+    key: "health.vaxGuide.step3",
+    watch: "లైవ్ టీకాలు",
+    note:
+      `${NEW_HRDS} Step 3: any of the signs stops the live vaccines; only a fever or a sick goat stops the killed ones. ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.vaxGuide.step4",
+    watch: "రెండోసారి కూడా తగకపోతే",
+    note:
+      `${NEW_HRDS} Step 4: mark each such goat 'Not fit today' before recording; she waits 2 weeks, is asked for again at the next 1st or 15th, and the vet is asked to examine her at a second failure. The three sub-steps follow it. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.vaxGuide.step4Drench",
+    watch: "ఐదు అంశాల పరీక్ష ప్రకారం",
+    note:
+      `${NEW_HRDS} Step 4's first sub-step: a goat with eyelid 4-5, bottle jaw or very thin is drenched now on her own record; a goat in the quarantine pen is never drenched from the list (the owner is told).`,
+  },
+  {
+    key: "health.vaxGuide.step4Fever",
+    watch: "ఆమెను వేరుగా ఉంచండి",
+    note:
+      `${NEW_HRDS} Step 4's second sub-step: a fever with these signs may be PPR or goat pox: keep her apart, tell the owner at once, and her pen gets no vaccine today. It must read as urgent.`,
+  },
+  {
+    key: "health.vaxGuide.step4Other",
+    watch: "అదే రోజు యజమానికి",
+    note: `${NEW_HRDS} Step 4's last sub-step.`,
+  },
+  {
+    key: "health.vaxGuide.step5",
+    watch: "కారణంతో వదిలేయండి",
+    note:
+      `${NEW_HRDS} Step 5: before recording, leave out with the reason a listed goat that was not vaccinated; never vaccinate a sick goat; while a disease hold is open her pen gets no vaccine, and other pens only if the government (AHD) vet agrees. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.vaxGuide.step6",
+    watch: "'బాకీ టీకాలు' లిస్టులో",
+    note:
+      `${NEW_HRDS} Step 6: the owed list, the government camp, and the 'Vaccinated anyway' tick, whose words must match health.form.vaccinatedAnyway's 'అయినా టీకా వేశారు'. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.deferral.diseaseHold",
+    watch: "{disease} అనుమానం",
+    note:
+      `${NEW_HRDS} The reason beside a left-out goat: a disease hold since {since}, with the suspected disease's name. ${HRDS_HOLD_WORD} ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.diseaseHoldNoDetail",
+    watch: "కదలిక నిషేధం: నిషేధం తీసేవరకు",
+    note: `${NEW_HRDS} The same reason with no disease named.`,
+  },
+  {
+    key: "health.deferral.inContact",
+    watch: "మేకతో కలిసి ఉంది",
+    note: `${NEW_HRDS} The reason for a goat penned with a goat under a disease hold.`,
+  },
+  {
+    key: "health.deferral.nearTerm",
+    watch: "సుమారు {ekd} న ఈనాలి",
+    note:
+      `${NEW_HRDS} The reason for a doe due to kid about {ekd} (her expected kidding date). ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.kidded",
+    watch: "{on} న ఈనింది",
+    note: `${NEW_HRDS} The reason for a doe that kidded on {on}.`,
+  },
+  {
+    key: "health.deferral.aborted",
+    watch: "(గర్భస్రావం)",
+    note:
+      `${NEW_HRDS} The reason for a doe that lost her pregnancy on {on}: check that 'చూడి పోయింది (గర్భస్రావం)' is plain and gentle.`,
+  },
+  {
+    key: "health.deferral.kiddingPen",
+    watch: "ఈత దొడ్డిలో ఉంది",
+    note:
+      `${NEW_HRDS} The reason for a doe in the kidding pen who has not kidded yet: 'ఈత దొడ్డి' must be the name the crew uses for that pen.`,
+  },
+  {
+    key: "health.deferral.bakridFmd",
+    watch: "60 రోజుల్లో గాలికుంటు",
+    note:
+      `${NEW_HRDS} The reason for a male of the Bakrid lot: no FMD in the 60 days before Bakrid ({festival}). ${HRDS_DATES}`,
+  },
+  {
+    key: "health.deferral.bakridVaccine",
+    watch: "28 రోజుల్లో ఏ టీకా వద్దు",
+    note: `${NEW_HRDS} The same lot: no vaccine at all in the 28 days before Bakrid.`,
+  },
+  {
+    key: "health.deferral.marketReady",
+    watch: "60 రోజుల్లో అమ్మే అవకాశం",
+    note:
+      `${NEW_HRDS} The reason for a male ready for sale: no FMD while his sale is expected within 60 days.`,
+  },
+  {
+    key: "health.deferral.pprLate",
+    watch: "90వ రోజు నుంచి PPR వద్దు",
+    note: `${NEW_HRDS} The reason for a doe on day {day} of her pregnancy: no PPR from day 90.`,
+  },
+  {
+    key: "health.deferral.pprPossible",
+    watch: "ఈనిన తర్వాతే PPR",
+    note:
+      `${NEW_HRDS} The reason for a doe that may be in kid and already had an adult PPR dose: check that 'పెద్దయ్యాక ఇప్పటికే PPR పడింది' reads 'already had a PPR dose as an adult'.`,
+  },
+  {
+    key: "health.deferral.livePossible",
+    watch: "చూడి అనుమానం ఉన్నంత వరకు",
+    note: `${NEW_HRDS} The reason for a doe that may be in kid: no live vaccine, {programme} names it (goat pox or anthrax; changed by repair 1). ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.deferral.livePossibleUnnamed",
+    watch: "పేరు లేని టీకా వద్దు",
+    note:
+      `${NEW_HRDS} The same for a vaccine recorded with no programme name (it may be a live one).`,
+  },
+  {
+    key: "health.deferral.pprDayUnknown",
+    watch: "చూడి రోజు తెలియదు",
+    note:
+      `${NEW_HRDS} The reason for a doe that may be in kid with no service on record, so her day is unknown. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.deferral.early",
+    watch: "చూడి 42వ రోజు వరకు",
+    note:
+      `${NEW_HRDS} The reason for a doe served {day} days ago: no vaccine before day 42 of her pregnancy. ${HRDS_SERVED}`,
+  },
+  {
+    key: "health.deferral.spacingDose",
+    watch: "7 రోజులు గాలికుంటు టీకా ఆగాలి",
+    note:
+      `${NEW_HRDS} The reason for FMD within 7 days of an ET or tetanus dose given on {on}. ${HRDS_NAMES}`,
+  },
+  {
+    key: "health.deferral.spacingListed",
+    watch: "అది పడిన 7 రోజుల తర్వాతే",
+    note:
+      `${NEW_HRDS} The same while the ET or tetanus dose is still due ({due}, the day its list is due).`,
+  },
+  {
+    key: "health.deferral.fitness",
+    watch: "మళ్లీ చూసే వరకు ఆగాలి",
+    note:
+      `${NEW_HRDS} The reason for a goat marked not fit on {marked_on}; {signs} lists the signs in Telugu. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.deferral.unknown",
+    watch: "ఈరోజు ఈ టీకా నుంచి వదిలేశారు",
+    note:
+      `${NEW_HRDS} The fallback for a reason this screen does not know yet ({reason} is its code).`,
+  },
+  {
+    key: "health.deferral.owedFrom",
+    watch: "నుంచి బాకీ",
+    note: `${NEW_HRDS} After a reason: the day her dose is owed from. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.deferral.owedFromEstimated",
+    watch: "సుమారు {date} నుంచి బాకీ",
+    note: `${NEW_HRDS} The same from an estimated day (an expected kidding date).`,
+  },
+  {
+    key: "health.deferral.owedWhenEnds",
+    watch: "కారణం తీరాక బాకీ",
+    note: `${NEW_HRDS} The same when the end of the reason is not known yet (a hold still open).`,
+  },
+  {
+    key: "health.deferral.line",
+    note:
+      `${NEW_HRDS} One left-out goat in a list or a refusal: tag, vaccine, reason, then the owed day. It is only punctuation around the placeholders: check the order reads naturally in Telugu.`,
+  },
+  {
+    key: "health.deferral.anyVaccine",
+    watch: "ఏ టీకా అయినా",
+    note: `${NEW_HRDS} Stands in for the vaccine's name when the reason stops every vaccine.`,
+  },
+  {
+    key: "health.fitness.legend",
+    watch: "ఈరోజు టీకాకు తగదు",
+    note: `${NEW_HRDS} The 'Not fit today' panel's title on a vaccine list. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.fitness.sign.FAMACHA_4_5",
+    watch: "కనురెప్ప రంగు 4 లేదా 5",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.sign.BOTTLE_JAW",
+    watch: "దవడ కింద వాపు",
+    note: `${NEW_HRDS} A sign on the panel; the worm-check word for bottle jaw.`,
+  },
+  {
+    key: "health.fitness.sign.BCS_UNDER_2",
+    watch: "శరీర స్థితి స్కోరు 2",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.sign.FEVER",
+    watch: "జ్వరం (40.0 °C",
+    note: `${NEW_HRDS} A sign on the panel: a fever is recorded only with the temperature taken.`,
+  },
+  {
+    key: "health.fitness.sign.ILL",
+    watch: "నీరసంగా లేదా జబ్బుగా",
+    note: `${NEW_HRDS} A sign on the panel.`,
+  },
+  {
+    key: "health.fitness.temperature",
+    watch: "మలద్వారం వద్ద",
+    note:
+      `${NEW_HRDS} The temperature box: rectal, in °C. Give the crew's words for taking it if they differ.`,
+  },
+  {
+    key: "health.fitness.mark",
+    watch: "ఈరోజు టీకాకు తగదు",
+    note: `${NEW_HRDS} The panel's button. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.fitness.markCount",
+    watch: "మేకలకు 'ఈరోజు టీకాకు తగదు' అని గుర్తు పెట్టండి",
+    note: `${NEW_HRDS} The button with the number of goats ticked.`,
+  },
+  {
+    key: "health.fitness.markCountOne",
+    watch: "మేకకు 'ఈరోజు టీకాకు తగదు' అని గుర్తు పెట్టండి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.fitness.done",
+    watch: "ఆపే టీకాలు ఆమెకు ఆగుతాయి",
+    note: `${NEW_HRDS} The toast after a mark whose signs stop a vaccine.`,
+  },
+  {
+    key: "health.fitness.doneKilledOnly",
+    watch: "ఈరోజూ వేయొచ్చు",
+    note:
+      `${NEW_HRDS} The toast after a mark whose signs stop only the live vaccines: the killed ones can still be given today. ${HRDS_LIVE_KILLED}`,
+  },
+  {
+    key: "health.fitness.vetReview",
+    watch: "పశువైద్యుడిని ఆమెను చూడమని",
+    note: `${NEW_HRDS} The toast when a second failure asks the vet to examine her.`,
+  },
+  {
+    key: "health.fitness.feverWithSigns",
+    watch: "రోగ అనుమానంతో కదలిక నిషేధం యజమాని పెడతారు",
+    note:
+      `${NEW_HRDS} The warning beside a fever: keep her apart and tell the owner now; only the owner places the hold. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.fitness.pickGoats",
+    watch: "తగని మేకలకు టిక్ పెట్టి",
+    note: `${NEW_HRDS} The panel's hint.`,
+  },
+  {
+    key: "health.fitness.goat",
+    watch: "{tag} టీకాకు తగదు",
+    note: `${NEW_HRDS} One goat's tick on the panel.`,
+  },
+  {
+    key: "health.fitness.void",
+    watch: "ఈ గుర్తు రద్దు చేయండి",
+    note: `${NEW_HRDS} The button that voids a wrong mark; 'రద్దు' follows health.void.*.`,
+  },
+  {
+    key: "health.fitness.voidReason",
+    watch: "ఈ గుర్తు ఎందుకు తప్పు",
+    note: `${NEW_HRDS} The void's reason box.`,
+  },
+  {
+    key: "health.fitness.voided",
+    watch: "గుర్తు రద్దయింది",
+    note: `${NEW_HRDS} The toast after a void. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.fitness.openMarks",
+    watch: "గత 2 వారాల్లో",
+    note: `${NEW_HRDS} Repair 1: the heading of the Not-fit panel's open marks of the last 2 weeks (each can be voided by whoever may).`,
+  },
+  {
+    key: "health.fitness.openMark",
+    watch: "{date}న {signs}",
+    note: `${NEW_HRDS} Repair 1: one open mark: the goat's tag, the day and the signs marked.`,
+  },
+  {
+    key: "health.fitness.temperatureRange",
+    watch: "ఒక దశాంశ అంకె వరకు",
+    note: `${NEW_HRDS} Repair 1: a temperature typed outside 30.0-45.0 °C or with more than one decimal.`,
+  },
+  {
+    key: "health.round.progressDeferred",
+    watch: "ప్రస్తుతానికి ఒక టీకా నుంచి వదిలేశారు",
+    note:
+      `${NEW_HRDS} The herd-round panel's count of goats left out of a vaccine for now. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "health.round.progressDeferredOne",
+    watch: "మేకను ప్రస్తుతానికి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.round.exclusionKind",
+    watch: "ఎందుకు వదిలేశారు",
+    note: `${NEW_HRDS} The label of the leave-out reason's choice.`,
+  },
+  {
+    key: "health.round.exclusionKind.OTHER",
+    watch: "తర్వాతి 1వ లేదా 15వ తేదీన మళ్లీ అడుగుతుంది",
+    note: `${NEW_HRDS} The first choice: her dose stays owed. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.round.exclusionKind.NOT_ELIGIBLE",
+    watch: "అర్హత లేదు",
+    note: `${NEW_HRDS} The choice that ends the dose here (the vet's decision, or too young).`,
+  },
+  {
+    key: "health.round.exclusionKind.NO_DOSE_OWED",
+    watch: "టీకా బాకీ లేదు",
+    note: `${NEW_HRDS} The owner's choice: no dose is owed.`,
+  },
+  {
+    key: "health.round.exclusionKind.LEFT_THE_HERD",
+    watch: "మంద నుంచి వెళ్లిపోయింది",
+    note:
+      `${NEW_HRDS} The reason the app writes when a listed goat dies or is sold: it follows serverErrors.sireLeftHerd's 'మంద నుండి వెళ్లిపోయింది' (నుంచి here): keep one spelling.`,
+  },
+  {
+    key: "health.round.exclusionKindSickHint",
+    watch: "దాని బదులు",
+    note:
+      `${NEW_HRDS} The hint under the choice: a sick goat is marked 'Not fit today' instead. ${HRDS_NOT_FIT}`,
+  },
+  {
+    key: "health.round.owedExcludeHint",
+    watch: "బాకీగానే ఉంటుంది",
+    note: `${NEW_HRDS} The hint on an owed list.`,
+  },
+  {
+    key: "health.round.owedNoAdd",
+    watch: "ఎవరినీ కలపలేరు",
+    note: `${NEW_HRDS} Shown in place of 'Add' on an owed list.`,
+  },
+  {
+    key: "health.round.endedElsewhere",
+    watch: "వేయవద్దు",
+    note:
+      `${NEW_HRDS} Verification round 3: a goat left out of a vaccine on another list as 'Not eligible' or 'No dose owed' gets no dose of it on this list either. {round} is that list's title, {kind} the kind's label (health.round.exclusionKind.*), {reason} the typed reason. 'వేయవద్దు' is the crew's instruction (do not give): check it reads as one, and that 'వదిలేశారు' matches the left-out word of the deferral lines.`,
+  },
+  {
+    key: "health.round.openHolds",
+    watch: "వాటి దొడ్డికి",
+    note:
+      `${NEW_HRDS} The banner on a vaccine round while goats are under a disease hold; {tags} are their tags. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.round.openHoldsOne",
+    watch: "ఆమె దొడ్డికి",
+    note: `${NEW_HRDS} The one-goat form.`,
+  },
+  {
+    key: "health.form.deferredHeading",
+    watch: "ఈరోజు వదిలేసినవి",
+    note: `${NEW_HRDS} The heading over the left-out goats in a vaccine review.`,
+  },
+  {
+    key: "health.form.vaccinatedAnyway",
+    watch: "అయినా టీకా వేశారు",
+    note:
+      `${NEW_HRDS} The tick beside a left-out goat already given the dose. It must be the same words as the refusals' and the guide's, and must never read as leave to vaccinate her.`,
+  },
+  {
+    key: "health.form.vaccinatedAnywayHint",
+    watch: "ఏ కారణాలు దాటి వేశారో",
+    note: `${NEW_HRDS} The hint beside the tick.`,
+  },
+  {
+    key: "health.form.vaccineDeferralWarning",
+    watch: "యాప్ ఈ మేకను వదిలేసింది",
+    note: `${NEW_HRDS} The warning on a one-goat vaccine record; {text} is the reason.`,
+  },
+  {
+    key: "health.form.alreadyDosedOrDeferredAll",
+    watch: "కొత్త టీకా లేకుండానే పని పూర్తవుతుంది",
+    note: `${NEW_HRDS} A batch duty whose every goat is already dosed or left out today.`,
+  },
+  {
+    key: "taskGen.owed_vaccine_dose_session",
+    watch: "బాకీ {components} టీకాలు",
+    note:
+      `${NEW_HRDS} The owed-doses duty, issued on the 1st or 15th: {components} are the vaccines' names, {session} the session's date. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "taskGen.owed_vaccine_dose_session_part",
+    watch: "భాగం {part}",
+    note:
+      `${NEW_HRDS} The same duty when a session has more than one list ({part} is 2, 3 and so on).`,
+  },
+  {
+    key: "taskGen.vaccine_fitness_vet_review",
+    watch: "టీకా ముందు పరీక్షలో {count} సార్లు తగలేదు",
+    note:
+      `${NEW_HRDS} The vet's duty after a second failed fitness check; {programmes} are the vaccines' names.`,
+  },
+  {
+    key: "serverErrors.vaccineDeferred",
+    watch: "'అయినా టీకా వేశారు' టిక్ పెట్టండి",
+    note:
+      `${NEW_HRDS} The refusal when a record doses a left-out goat; {reason} is the reason bullet. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "serverErrors.vaccineDeferredMany",
+    watch: "మళ్లీ సమీక్షించండి",
+    note: `${NEW_HRDS} The same refusal for several goats.`,
+  },
+  {
+    key: "serverErrors.vaccineDeferralGivenNotTarget",
+    watch: "ఈ నమోదులో లేని మేకకు",
+    note: `${NEW_HRDS} The tick names a goat the record does not dose.`,
+  },
+  {
+    key: "serverErrors.fitnessFeverTemperature",
+    watch: "ఉష్ణోగ్రత రాయండి",
+    note: `${NEW_HRDS} A fever ticked without a temperature of 40.0 °C or more.`,
+  },
+  {
+    key: "serverErrors.fitnessTemperatureIsFever",
+    watch: "జ్వరానికి టిక్ పెట్టండి",
+    note: `${NEW_HRDS} A temperature of 40.0 °C or more without the fever tick.`,
+  },
+  {
+    key: "serverErrors.exclusionNoDoseOwedOwner",
+    watch: "ఫారం యజమాని మాత్రమే",
+    note: `${NEW_HRDS} Only the owner leaves a goat out as 'No dose owed'.`,
+  },
+  {
+    key: "serverErrors.exclusionKindVaccineOnly",
+    watch: "పురుగుల పరీక్ష నుంచి",
+    note: `${NEW_HRDS} 'పురుగుల పరీక్ష' (worm check) follows taskGen.deworming_round.`,
+  },
+  {
+    key: "serverErrors.owedRoundAddition",
+    watch: "బాకీ టీకాల లిస్టులో",
+    note: `${NEW_HRDS} Nobody can be added to an owed list.`,
+  },
+  {
+    key: "tasks.skip.vaccineRoundHint",
+    watch: "తెరిచే ఉంచండి",
+    note:
+      `${NEW_HRDS} Verification round 2: the skip dialog of a herd vaccine round. Skipping it means the herd does not get that dose and the goats it left out are not asked again; to put it off, leave it open. 'వదిలివేయి' is the Skip button's word and 'వదిలేసిన' the left-out goats': check the two do not read as one. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "tasks.skip.owedRoundHint",
+    watch: "బాకీగానే ఉంటాయి",
+    note:
+      `${NEW_HRDS} Verification round 2: the skip dialog of an owed-doses list. Skipping it keeps its goats owed: they are listed again at the next 1st or 15th. ${HRDS_LEFT_OUT_OWED}`,
+  },
+  {
+    key: "serverErrors.fitnessMarkVoidForbidden",
+    watch: "అదే రోజు ఈ గుర్తు పెట్టినవారు",
+    note: `${NEW_HRDS} Who may void a mark.`,
+  },
+  {
+    key: "serverErrors.fitnessMarkAlreadyVoided",
+    watch: "ఇప్పటికే రద్దయింది",
+    note: `${NEW_HRDS} A second void of the same mark.`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarning",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note:
+      `${CHANGED_HRDS} The camp sentence now reads: at a government camp the goats the app lists are vaccinated without waiting; never a sick goat, nor her pen while a disease hold is open; other pens only if the AHD vet agrees. It used to say 'always vaccinate at a government camp or in an outbreak'. ${HRDS_HOLD_WORD}`,
+  },
+  {
+    key: "health.form.drenchGapVaccineWarningOne",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} The one-goat form, with the same camp sentence.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrench",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} A one-goat record's note, with the same camp sentence.`,
+  },
+  {
+    key: "health.form.drenchGapAnimalDrenchNoProduct",
+    watch: "ఆగకుండా టీకా వేయండి",
+    note: `${CHANGED_HRDS} The same note with no product named.`,
+  },
 ];
 
 /** One row of the packet. */

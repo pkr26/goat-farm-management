@@ -233,7 +233,11 @@ describe("the drench-vaccine spacing warning on a review (health-08-worm-checks,
     expect(note).toHaveTextContent(
       `1 listed goat was dewormed less than a week from ${formatDate(TODAY, "en")} (marked below). `
         + "Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. "
-        + "Only a warning: always vaccinate at a government camp or in an outbreak.",
+        // herd-round-deferrals-and-spacing (R28): the camp sentence names who
+        // still waits.
+        + "Only a warning: at a government camp, the goats the app lists are vaccinated without "
+        + "waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; "
+        + "vaccinate other pens only if the AHD vet agrees.",
     );
     // Never a block: the record goes through with both goats on it.
     const confirm = within(dialog).getByRole("button", { name: "Confirm for 2 animals" });

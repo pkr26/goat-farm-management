@@ -128,6 +128,7 @@ from app.services.cadence import (
     _kid_pen_worm_count_title,
 )
 from app.services.health import (
+    OWED_DOSE_SESSION_ROUND_KEY,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
@@ -148,6 +149,7 @@ from app.services.health_rounds import (
 )
 from app.services.herd_series import WHOLE_HERD_SERIES
 from app.services.vaccine_course import BOOSTER_COUNT_MIN_DAYS
+from app.services.vaccine_deferrals import DEFERRAL_RULES
 from app.services.young_stock import (
     COHORT_LEAD_DAYS,
     MONTH_NAMES,
@@ -297,6 +299,25 @@ REQUIRED_CONSTANTS = frozenset(
         "TICK_CHECK_MIN_TICKS_BEFORE",
         "TICK_CHECK_RECENT_TREATMENT_DAYS",
         "TICK_CHECK_SAME_TREATMENT_DAYS",
+        # herd-round-deferrals-and-spacing: the one deferral rule's constants
+        # (Q14, Q17, CAL-GOAT-POX, CAL-FMD).
+        "POSSIBLE_PREGNANCY_MIN_AGE_MONTHS",
+        "POSSIBLE_PREGNANCY_BUCKETS",
+        "POSSIBLE_PREGNANCY_LIVE_PROGRAMMES",
+        "POSSIBLE_PREGNANCY_BOUND_DAYS",
+        "PURCHASE_OPEN_SCAN_MIN_DAY",
+        "HERD_VACCINE_EARLY_PREGNANCY_DAYS",
+        "LIVE_VACCINE_LATEST_GESTATION_DAY",
+        "FMD_CLOSTRIDIAL_SPACING_DAYS",
+        "FMD_CLOSTRIDIAL_PROGRAMMES",
+        "FEVER_THRESHOLD_C",
+        "FITNESS_FAMACHA_MIN",
+        "FITNESS_BCS_MIN",
+        "FITNESS_RECHECK_MIN_DAYS",
+        "BATCH_FEVER_RECHECK_DAYS",
+        "FITNESS_MAX_RECHECKS",
+        "FITNESS_KILLED_PROGRAMMES",
+        "MARKET_READY_FMD_OWED_AFTER_DAYS",
         "SPOT_TREAT_ONLY_BUCKETS",
         "SPOT_TREAT_ONLY_FROM_GESTATION_DAY",
         "RESERVE_BAKRID_WINDOW_DAYS",
@@ -602,10 +623,13 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
     # without a row on the page. cadence-jan27: a series the cadence no
     # longer issues (RETIRED_HERD_ROUND_KEYS: the January CCPP round) is
     # kept for retention only and has no row, as the register says.
+    # herd-round-deferrals-and-spacing: the owed-dose rounds list only the
+    # goats a session found owed (server-owned, never age-gated), like the
+    # catch-ups.
     whole_herd_series = (
         CADENCE_HERD_ROUND_KEYS
         - YOUNG_STOCK_ROUND_KEYS
-        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY, OWED_DOSE_SESSION_ROUND_KEY}
         - RETIRED_HERD_ROUND_KEYS
     )
     assert whole_herd_series <= rows.keys(), whole_herd_series - rows.keys()
@@ -640,6 +664,17 @@ async def test_stated_herd_round_gates_equal_round_cohort_for_task() -> None:
             assert (leaves_to_course == "yes") == bool(cohort.course_programmes), title_key
 
 
+def test_stated_deferrals_equal_the_rule() -> None:
+    """herd-round-deferrals-and-spacing (R17): the deferrals table is
+    DEFERRAL_RULES, row for row and in its order: each reason's vaccines,
+    lists and owed-from day as the rule's own docs fields state them."""
+    rows = checked_rows("deferrals")
+    assert rows == [
+        [rule.reason.value, rule.docs_vaccines, rule.docs_lists, rule.docs_owed_from]
+        for rule in DEFERRAL_RULES
+    ]
+
+
 def test_stated_worm_check_limits_equal_the_code() -> None:
     """health-08-worm-checks (CAL-DEWORMING): the pen egg limits and the pens
     where a pen over its limit spares its refugia goats, as the herd-round
@@ -669,6 +704,8 @@ COUNT_WORDS = {
     # medicine-fu-01: the withdrawal-floors and prescriptions tables.
     "nine": 9,
     "ten": 10,
+    # herd-round-deferrals-and-spacing: the deferrals table.
+    "eleven": 11,
 }
 
 
@@ -1137,6 +1174,17 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     after = json_int((await make_kid(client, headers, "Q6-AFTER", sex="M", born=day_after))["id"])
     await age_animal_introduction(farm_id, Q6_ANCHOR)
 
+    async def et_course(animal_id: int, born: date) -> None:
+        """herd-round-deferrals-and-spacing re-baseline: the kid's ET course
+        (2 months and 28 days later) is on record, so no kids' ET round asks
+        its ET while a 4-month round asks its FMD: the one deferral rule
+        holds FMD 7 days after an ET ask (register CAL-FMD)."""
+        await seed_dose(farm_id, animal_id, ET, born + timedelta(days=60))
+        await seed_dose(farm_id, animal_id, ET, born + timedelta(days=88))
+
+    await et_course(at_age, case.born)
+    await et_course(after, day_after)
+
     def first_dose_round(tasks: list[Task], month: str) -> Task:
         (round_,) = [
             task
@@ -1210,6 +1258,7 @@ async def test_q6_worked_dates_are_what_the_sweep_and_the_schedule_page_do(
     entered = json_int(
         (await make_kid(client, headers, "Q6-ENTERED", sex="M", born=case.late_entry_born))["id"]
     )
+    await et_course(entered, case.late_entry_born)
     await run_ensure(farm_id)
     december_rounds = [
         task

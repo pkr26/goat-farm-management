@@ -4,8 +4,10 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { DiseaseHoldOut } from './diseaseHoldOut';
 import type { HealthRoundCombinedTargetOut } from './healthRoundCombinedTargetOut';
 import type { HealthRoundTargetOut } from './healthRoundTargetOut';
+import type { OwedSessionOut } from './owedSessionOut';
 
 export interface HealthRoundOut {
   task_id: number;
@@ -27,4 +29,9 @@ export interface HealthRoundOut {
   targets: HealthRoundTargetOut[];
   limit: number;
   offset: number;
+  deferred_targets?: number;
+  deferred_units?: number;
+  owed_session?: OwedSessionOut | null;
+  open_disease_holds?: DiseaseHoldOut[];
+  open_disease_hold_count?: number;
 }

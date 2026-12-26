@@ -56,13 +56,18 @@ async def test_release_rejects_each_legacy_provenance_fault_or_single_movement_h
                 )
             ).scalars()
         )
+        # herd-round-deferrals-and-spacing re-baseline: two of the four vaccine
+        # duties close with no dose: the one deferral rule leaves the bought
+        # doe out of goat pox (she may be in kid) and out of FMD (recorded the
+        # same day as her ET + TT dose, FMD waits 7 days); both stay owed.
         assert sorted(row.type for row in health) == [
             "DEWORMING",
             "VACCINE",
             "VACCINE",
-            "VACCINE",
-            "VACCINE",
         ]
+        assert sorted(
+            str(row.schedule_template_name) for row in health if row.type == "VACCINE"
+        ) == ["Enterotoxaemia (ET)", "PPR"]
         release = await db.get(Task, release_id)
         animal = await db.get(Animal, animal_id)
         assert release is not None and animal is not None

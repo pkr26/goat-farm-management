@@ -63,6 +63,7 @@ from app.models.species import GOAT_PROFILE
 from app.seed import FEED_RECIPES
 from app.services.cadence import CADENCE_HERD_ROUND_KEYS, RETIRED_HERD_ROUND_KEYS
 from app.services.health import (
+    OWED_DOSE_SESSION_ROUND_KEY,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
@@ -844,10 +845,12 @@ def test_r9_the_gates_table_is_exactly_the_whole_herd_series() -> None:
     cadence no longer issues (RETIRED_HERD_ROUND_KEYS: the January CCPP
     round, kept only for retention) has no row, so the series that do run
     are five."""
+    # herd-round-deferrals-and-spacing re-baseline: the owed-dose rounds list
+    # only the goats a session found owed (server-owned), like the catch-ups.
     series = (
         CADENCE_HERD_ROUND_KEYS
         - YOUNG_STOCK_ROUND_KEYS
-        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+        - {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY, OWED_DOSE_SESSION_ROUND_KEY}
         - RETIRED_HERD_ROUND_KEYS
     )
     rows = {row[1] for row in checked_table("gates")}

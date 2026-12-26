@@ -120,6 +120,15 @@ QUARANTINE_CATCH_UP_ROUND_KEY = "quarantine_release_catch_up_round"
 # per-component rule are server-owned args (services/health_rounds
 # void_catch_up_of).
 VOID_CATCH_UP_ROUND_KEY = "health_record_void_catch_up_round"
+# herd-round-deferrals-and-spacing: the herd-level round the cadence issues on
+# a vaccination session day (the 1st or the 15th) or a Bakrid catch-up day for
+# the doses the one deferral rule held back and that are now owed
+# (services/health_rounds.owed_doses). Its components, the session and the
+# animals it lists are server-owned args (owed_session_of).
+OWED_DOSE_SESSION_ROUND_KEY = "owed_vaccine_dose_session"
+# The vet's look at a goat that failed the vaccination fitness check twice
+# (a HEALTH_CHECK duty routed to the VET role; services/health_rounds).
+VACCINE_FITNESS_VET_REVIEW_KEY = "vaccine_fitness_vet_review"
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -454,12 +463,23 @@ def is_void_catch_up_round(task: Task) -> bool:
     )
 
 
+def is_owed_session_round(task: Task) -> bool:
+    """A herd-level round of owed doses (herd-round-deferrals-and-spacing)."""
+    return (
+        task.title_key == OWED_DOSE_SESSION_ROUND_KEY
+        and task.category == HealthEventType.VACCINE.value
+        and task.animal_id is None
+        and task.purchase_batch_id is None
+    )
+
+
 def has_server_owned_components(task: Task) -> bool:
     """A herd round whose programmes are its ``title_args["components"]``."""
     return (
         is_young_stock_round(task)
         or is_quarantine_catch_up_round(task)
         or is_void_catch_up_round(task)
+        or is_owed_session_round(task)
     )
 
 
@@ -804,6 +824,7 @@ async def record_health_event(
     prescription_ref: str | None = None,
     reserve_justification_kind: str | None = None,
     reserve_justification: str | None = None,
+    deferral_reasons: Mapping[int, Sequence[str]] | None = None,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
 
@@ -833,6 +854,10 @@ async def record_health_event(
     only when it has one, the submission's ``prescription_ref`` (the vet is
     ``vet_name``); a reserve antibiotic's justification only on a row giving
     a reserve (AMEG category B) drug; each given product link its dose basis.
+
+    ``deferral_reasons`` (herd-round-deferrals-and-spacing): an animal in the
+    map is a vaccine dose given while the one deferral rule left her out
+    ('Vaccinated anyway'), stored with the reasons it overrode.
     """
     exact_total_cost = money(total_cost) if total_cost is not None else None
     suspicion = restriction_target if restriction_target is not None else disease_target
@@ -891,6 +916,9 @@ async def record_health_event(
             dosed_on=dosed_on,
             no_medicine_given=no_medicine_given,
         )
+        overrode = (deferral_reasons or {}).get(animal.id)
+        if overrode:
+            event.deferral_reasons = list(overrode)
         if medicine is not None:
             event.substances = list(medicine.substances)
             event.withdrawal_rule_until = medicine.withdrawal_rule_until

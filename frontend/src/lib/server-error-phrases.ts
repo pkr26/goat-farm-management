@@ -37,6 +37,7 @@ import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
 import { substanceLabel, substanceList } from "@/lib/medicines";
 import { formatPersistedKg } from "@/lib/persisted-numbers";
 import { pinLengthMessage } from "@/lib/worker-pin";
+import { REASON_BULLET } from "@/lib/vaccine-deferrals";
 
 /** A refusal's parameters, as api-client's ApiError keeps them. */
 export type ServerErrorParams = Readonly<Record<string, string | number | readonly string[]>>;
@@ -168,6 +169,21 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
       return t("serverErrors.ownerDeleteBlocked");
     case "ET_REPEAT":
       return etRepeatSentence(t, params);
+    // herd-round-deferrals-and-spacing: a vaccine record names goats the one
+    // deferral rule leaves out on its dose day (params: aligned animal_ids,
+    // tags, each one's first reason and owed-from day, and the count).
+    case "VACCINE_DEFERRED": {
+      const tags = listParam(params, "tags");
+      const reasons = listParam(params, "reasons");
+      const count = numberParam(params, "count");
+      if (tags === null || reasons === null || tags.length === 0 || tags.length !== reasons.length) {
+        return null;
+      }
+      if (tags.length === 1) {
+        return t("serverErrors.vaccineDeferred", { tag: tags[0], reason: deferralReasonLabel(t, reasons[0]) });
+      }
+      return t("serverErrors.vaccineDeferredMany", { count: count ?? tags.length });
+    }
     // breeding-fu-02: a dam that kidded in her purchase quarantine waits for
     // her batch's release (her weaning, its skip, a new pregnancy).
     case "AWAITS_QUARANTINE_RELEASE":
@@ -315,6 +331,13 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     default:
       return null;
   }
+}
+
+/** herd-round-deferrals-and-spacing: a deferral reason in the worker's words
+ *  (the 'Before you vaccinate' bullet it is), or the code when unknown. */
+function deferralReasonLabel(t: TFn, reason: string): string {
+  const bullet = (REASON_BULLET as Readonly<Record<string, MessageKey>>)[reason];
+  return bullet === undefined ? reason : t(bullet).replace(/[;.]$/, "");
 }
 
 /** health-fu-03: the ET_REPEAT refusal's sentence. params.tags and
@@ -652,6 +675,23 @@ const CODES: Record<string, Parameters<TFn>[0]> = {
 // English detail (byte-exact) → catalog key.
 const PHRASES: Record<string, Parameters<TFn>[0]> = {
   "Invalid PIN.": "serverErrors.invalidPin",
+  // herd-round-deferrals-and-spacing: the one deferral rule's refusals
+  // (backend schemas/health.py, byte-pinned).
+  "vaccine_deferral_given_ids names a goat this record does not dose":
+    "serverErrors.vaccineDeferralGivenNotTarget",
+  "A fever is a rectal temperature of 40.0 °C or more: record the temperature you took, or leave the fever sign off":
+    "serverErrors.fitnessFeverTemperature",
+  "A temperature of 40.0 °C or more is a fever: tick the fever sign":
+    "serverErrors.fitnessTemperatureIsFever",
+  "Only the farm owner can leave a goat out as 'No dose owed'":
+    "serverErrors.exclusionNoDoseOwedOwner",
+  "Only a vaccination round takes 'Not eligible' or 'No dose owed'; leave a goat out of a worm check with a reason":
+    "serverErrors.exclusionKindVaccineOnly",
+  "An owed-doses round lists only the goats it was issued for; add nobody to it":
+    "serverErrors.owedRoundAddition",
+  "Only the farm owner, or whoever recorded this mark on the same farm day, can void it":
+    "serverErrors.fitnessMarkVoidForbidden",
+  "This fitness mark is already voided": "serverErrors.fitnessMarkAlreadyVoided",
   // medicine-register: the product list and the record route's details.
   "An active medicine with this name is already on the farm's list": "serverErrors.medicineDuplicate",
   "dosed_on must be after the record's date and at most 30 days after it":

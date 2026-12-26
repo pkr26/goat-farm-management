@@ -125,7 +125,10 @@ async def scene(
     await make_herd_animal(client, headers, tag="HERD-1")
     round_id = await seed_round(headers, round_title, category)
     arrived = today() - timedelta(days=ARRIVED_DAYS_AGO)
-    batch_id = await purchase_batch(client, headers, arrived, count=count)
+    # herd-round-deferrals-and-spacing re-baseline: bought males, whom no
+    # pregnancy rule leaves off the batch's or the round's vaccine (a bought
+    # doe may be in kid: no goat pox, register CAL-GOAT-POX).
+    batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
     animals, tags = await batch_members(batch_id)
     if add:
         await add_to_round(client, headers, round_id, animals[:add])
@@ -325,10 +328,23 @@ async def test_a_deworming_round_dose_leaves_the_animal_out_of_the_day4_deworm_d
 async def test_the_fmd_marker_names_the_day40_duty_before_it_falls_due(
     client: httpx.AsyncClient,
 ) -> None:
-    s = await scene(client, "FMD round (September 2025)")
+    s = await scene(client, "FMD round (September 2025)", add=0)
     first, second, third = s.animals
     fmd = s.duties["quarantine_fmd_vaccine"]
     assert fmd.due_date > today()
+    # herd-round-deferrals-and-spacing re-baseline: the day-20 ET + Tetanus
+    # duty, overdue here, is closed before the vet's addition: while it stays
+    # pending the one deferral rule holds every arrival's FMD until 7 days
+    # after it (register CAL-FMD), on the round too, and a deferred unit is
+    # not asked.
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(Task)
+            .where(Task.id == s.duties["quarantine_et_tetanus_vaccine"].id)
+            .values(status="DONE", completed_at=func.now())
+        )
+        await db.commit()
+    await add_to_round(client, s.headers, s.round_id, [first])
 
     rows = await round_rows(client, s)
     assert batch_markers(rows[first]) == [(fmd.id, "FMD", False)]
@@ -452,7 +468,7 @@ async def test_a_second_batch_is_reviewed_and_marked_on_its_own_doses(
     client: httpx.AsyncClient,
 ) -> None:
     s = await scene(client, "Goat Pox round (2025)", add=0)
-    other_batch = await purchase_batch(client, s.headers, s.arrived, count=2)
+    other_batch = await purchase_batch(client, s.headers, s.arrived, count=2, sex="M")
     others, _tags = await batch_members(other_batch)
     other_duties = await batch_duties(s.farm_id, other_batch)
     await add_to_round(client, s.headers, s.round_id, [others[0]])

@@ -20,11 +20,11 @@ Dates are fixed in the past so linked health events can be recorded against
 the rounds (an event cannot postdate the real farm date).
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db import get_sessionmaker
 from app.models import HealthEvent, HealthRound, Task, VaccineTemplate
@@ -179,8 +179,12 @@ async def task_by_id(task_id: int) -> Task:
 
 
 async def farm_with_kids(
-    client: httpx.AsyncClient, born: date, *, adult: bool = True
+    client: httpx.AsyncClient, born: date, *, adult: bool = True, et_course: bool = False
 ) -> tuple[Headers, int, JsonObject, JsonObject]:
+    """Two kids born ``born``; with ``et_course`` (herd-round-deferrals-and-
+    spacing re-baseline) their ET course is on record (2 months and 28 days
+    later), so no kids' ET round asks them while their 4-month FMD is under
+    test (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -188,6 +192,10 @@ async def farm_with_kids(
         await make_animal(client, headers, "ADULT-DOE")
     buckling = await make_kid(client, headers, "KID-M", sex="M", born=born)
     doeling = await make_kid(client, headers, "KID-F", sex="F", born=born)
+    if et_course:
+        for kid in (buckling, doeling):
+            await seed_dose(farm_id, json_int(kid["id"]), ET, born + timedelta(days=60))
+            await seed_dose(farm_id, json_int(kid["id"]), ET, born + timedelta(days=88))
     return headers, farm_id, buckling, doeling
 
 
@@ -232,7 +240,11 @@ async def test_first_dose_round_waits_for_the_cohort_window_then_targets_the_kid
         assert round_.required_components == ["FMD", "PPR", "Goat Pox"]
     # Only the kids: the adult (no birth date) is the herd rounds' business.
     assert await round_target_ids(first.id) == sorted([buckling["id"], doeling["id"]])
-    assert await round_counts_for(first.id) == (2, 0, 0, 6)
+    # herd-round-deferrals-and-spacing re-baseline: November's open ET round
+    # still asks both kids' ET, so the one deferral rule defers their FMD here
+    # (FMD 7 days after an ET dose or ask, register CAL-FMD): two of the six
+    # units are deferred, owed at a 1st or 15th session.
+    assert await round_counts_for(first.id) == (2, 0, 0, 4)
     # November's open ET round keeps the kids: December issues no second one.
     assert [components_of(task) for task in await young_stock_rounds(farm_id, FIRST_DOSE)] == [
         [ET],
@@ -252,7 +264,9 @@ async def test_one_component_per_pen_event_covers_only_that_component(
 ) -> None:
     """A bucket-scoped PPR event in MALE_KIDS covers only PPR for the buckling;
     the round closes only once every kid has every first dose."""
-    headers, farm_id, buckling, doeling = await farm_with_kids(client, date(2025, 7, 26))
+    headers, farm_id, buckling, doeling = await farm_with_kids(
+        client, date(2025, 7, 26), et_course=True
+    )
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
     (first,) = await first_dose_rounds(farm_id, FOUR_MONTH)
@@ -344,7 +358,9 @@ async def test_first_dose_round_credits_doses_given_since_the_minimum_age(
     an FMD dose given at 3 months (more than 14 days below the 4-month
     minimum, health-07) is not a valid first dose, so the round still asks
     for FMD."""
-    _headers, farm_id, buckling, doeling = await farm_with_kids(client, date(2025, 7, 26))
+    _headers, farm_id, buckling, doeling = await farm_with_kids(
+        client, date(2025, 7, 26), et_course=True
+    )
     await seed_dose(farm_id, json_int(buckling["id"]), "PPR", date(2025, 11, 27))
     await seed_dose(farm_id, json_int(buckling["id"]), "FMD", date(2025, 10, 26))
 
@@ -378,6 +394,23 @@ async def test_purchased_animal_gets_the_booster_its_quarantine_fmd_dose_needs(
         for task in await young_stock_rounds(farm_id, BOOSTER)
         if components_of(task) == ["FMD"]
     ] == []
+    # herd-round-deferrals-and-spacing re-baseline: January's ET booster round
+    # asks the released animals' ET booster; while it is open and asking, the
+    # one deferral rule holds their FMD until 7 days after it (register
+    # CAL-FMD). The crew gives that ET booster on 10 Jan (the round closes),
+    # so the February FMD booster round asks every FMD dose.
+    (et_booster,) = [
+        task for task in await young_stock_rounds(farm_id, BOOSTER) if components_of(task) == [ET]
+    ]
+    for animal_id in await round_target_ids(et_booster.id):
+        await seed_dose(farm_id, animal_id, ET, date(2026, 1, 10))
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(Task)
+            .where(Task.id == et_booster.id)
+            .values(status="DONE", completed_at=datetime(2026, 1, 10))
+        )
+        await db.commit()
 
     freeze_business_date(monkeypatch, date(2026, 2, 1))
     await run_ensure(farm_id)
@@ -549,12 +582,19 @@ async def kid_with_lone_fmd_dose(
     dosed: date,
     vet_next_due: date | None,
 ) -> int:
-    """A kid with its 4-month PPR and Goat Pox doses and one valid FMD dose."""
+    """A kid with its 4-month PPR and Goat Pox doses and one valid FMD dose.
+
+    herd-round-deferrals-and-spacing re-baseline: and her ET course (2
+    months and 28 days later), so no kids' ET round asks her ET in her FMD
+    booster's month: the one deferral rule would hold the FMD booster until
+    7 days after that ET (register CAL-FMD), which is not under test."""
     farm_id = int(headers["X-Farm-Id"])
     kid = json_int((await make_kid(client, headers, tag, sex="F", born=born))["id"])
     for name in ("PPR", "Goat Pox"):
         await seed_dose(farm_id, kid, name, dosed)
     await seed_dose(farm_id, kid, "FMD", dosed, next_due=vet_next_due)
+    await seed_dose(farm_id, kid, ET, born + timedelta(days=60))
+    await seed_dose(farm_id, kid, ET, born + timedelta(days=88))
     return kid
 
 

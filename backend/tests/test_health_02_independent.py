@@ -35,6 +35,7 @@ from app.services.health_rounds import ensure_round_snapshot, round_counts
 from app.utils import add_months, today, utcnow
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferral_rows
 from .test_cadence import (
     age_animal_introduction,
     age_farm_creation,
@@ -191,7 +192,14 @@ async def _protocol_dose(
     )
     preview = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": duty.due_date.isoformat(),
+        },
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
@@ -1261,7 +1269,10 @@ async def test_r2_a_live_goat_pox_protocol_dose_is_a_whole_course_on_release(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 11, 20))
-    batch_id = await purchase_batch(client, headers, date(2025, 11, 24), count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the day-30 goat
+    # pox is given (a bought doe may be in kid and the one deferral rule leaves
+    # her out of the live vaccine).
+    batch_id = await purchase_batch(client, headers, date(2025, 11, 24), count=2, sex="M")
     arrivals = await _batch_animals(batch_id)
     freeze_business_date(monkeypatch, date(2025, 11, 24))
     await run_ensure(farm_id)
@@ -1271,7 +1282,7 @@ async def test_r2_a_live_goat_pox_protocol_dose_is_a_whole_course_on_release(
         for task in await farm_tasks(farm_id)
         if task.purchase_batch_id == batch_id
     }
-    release_day = duties["quarantine_release"]
+    release_day = duties["quarantine_release_males"]
     priming_day = duties["quarantine_goat_pox_vaccine"]
     freeze_business_date(monkeypatch, release_day)
     await run_ensure(farm_id)
@@ -1757,13 +1768,30 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
         (("Enterotoxaemia (ET)",), "February"),
         (("FMD",), "February"),
     }
-    for booster in boosters.values():
-        assert booster.status == "PENDING"
-        assert await _targets(booster.id) == arrivals
-        assert await _counts(booster.id) == (3, 0, 0, 3)
+    # herd-round-deferrals-and-spacing re-baseline: both boosters fall in
+    # February's window, so the ET booster round asks the arrivals in the week
+    # their FMD booster is asked: the one deferral rule leaves them out of the
+    # FMD booster (FMD_CLOSTRIDIAL_SPACING, owed 7 days after it) and that
+    # round, with nothing left to ask, closes at once, attributed to nobody.
+    et_booster = boosters[(("Enterotoxaemia (ET)",), "February")]
+    assert et_booster.status == "PENDING"
+    assert await _targets(et_booster.id) == arrivals
+    assert await _counts(et_booster.id) == (3, 0, 0, 3)
+    fmd_booster = boosters[(("FMD",), "February")]
+    assert (fmd_booster.status, fmd_booster.completed_by_id) == ("DONE", None)
+    assert await _targets(fmd_booster.id) == arrivals
+    assert await _counts(fmd_booster.id) == (3, 0, 0, 0)
+    spaced = await deferral_rows(fmd_booster.id)
+    assert {key: row.reason for key, row in spaced.items()} == {
+        (animal_id, "FMD"): "FMD_CLOSTRIDIAL_SPACING" for animal_id in arrivals
+    }
+    # herd-round-deferrals-and-spacing re-baseline: January's kids' 4-month
+    # round lists the 10-month arrivals too (their goat pox is still owed,
+    # below), credits their protocol FMD and PPR, and closes at once.
     assert sorted(key or "" for key in by_key) == [
         "goat_pox_round",
         "ppr_vaccination_round",
+        "young_stock_first_dose_round",
     ]
     assert all(len(tasks) == 1 for tasks in by_key.values())
     (goat_pox,) = by_key["goat_pox_round"]
@@ -1774,6 +1802,19 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     ):
         assert (closed.status, closed.completed_by_id) == ("DONE", None), closed.title
         assert set((await _coverage(closed.id)).values()) == set(protocol[programme])
+    # herd-round-deferrals-and-spacing re-baseline: the does were bought as
+    # adults 30 days before their day-30 goat pox, so they may be in kid: the
+    # one deferral rule left them out of the live vaccine (its duty closed
+    # with no dose), and the November round, which lists them at release,
+    # leaves them out too (owed once no pregnancy can still run).
+    assert protocol["quarantine_goat_pox_vaccine"] == []
+    (kids_round,) = by_key["young_stock_first_dose_round"]
+    assert (kids_round.status, kids_round.completed_by_id) == ("DONE", None)
+    assert await _counts(kids_round.id) == (3, 0, 0, 0)
+    for closed in (goat_pox, kids_round):
+        assert {key: row.reason for key, row in (await deferral_rows(closed.id)).items()} == {
+            (animal_id, "Goat Pox"): "LIVE_VACCINE_POSSIBLE_PREGNANCY" for animal_id in arrivals
+        }
 
     for sweep_day in (date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2)):
         freeze_business_date(monkeypatch, sweep_day)
@@ -1782,8 +1823,23 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     # open February FMD booster round, so the 1 March FMD round leaves them
     # out rather than ask them a second time; with nobody else on the farm
     # it is deferred until that booster is recorded (it then credits it).
-    assert await herd_rounds(farm_id, "fmd_vaccination_round") == []
-    fmd_booster = boosters[(("FMD",), "February")]
+    # herd-round-deferrals-and-spacing re-baseline: the February ET booster
+    # round, still open, still asks the arrivals' ET, so the 1 March FMD round
+    # and March's FMD booster round list them, leave them out with
+    # FMD_CLOSTRIDIAL_SPACING rows (owed 7 days after that ET) and close at
+    # once; the February FMD booster round credited nothing.
+    march = [
+        task for task in await herd_health_rounds(farm_id) if task.due_date == date(2026, 3, 1)
+    ]
+    assert sorted(task.title_key or "" for task in march) == [
+        "fmd_vaccination_round",
+        "young_stock_booster_round",
+    ]
+    for task in march:
+        assert (task.status, task.completed_by_id) == ("DONE", None), task.title
+        assert {key: row.reason for key, row in (await deferral_rows(task.id)).items()} == {
+            (animal_id, "FMD"): "FMD_CLOSTRIDIAL_SPACING" for animal_id in arrivals
+        }
     assert await _targets(fmd_booster.id) == arrivals
     assert await _coverage(fmd_booster.id) == {}
     _freeze_schedule_day(monkeypatch, date(2026, 3, 1))
@@ -1795,8 +1851,9 @@ async def test_r3_owner_timeline_sweeps_through_quarantine_and_release_issue_eac
     )
     # Goat Pox, PPR and the two booster rounds (cadence-jan27: seven before,
     # with the January CCPP and deworming rounds; health-07: no Goat Pox
-    # booster round).
-    assert len(await herd_health_rounds(farm_id)) == 4
+    # booster round); herd-round-deferrals-and-spacing: with January's kids'
+    # round and March's two FMD rounds, each closed at once.
+    assert len(await herd_health_rounds(farm_id)) == 7
 
 
 async def test_r3_eligibility_probe_is_per_farm(

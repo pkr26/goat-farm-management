@@ -49,12 +49,12 @@ Pox (a live vaccine) never. The kids' birth dates move to the new ages.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 
 from app.db import get_sessionmaker
 from app.models import (
@@ -179,9 +179,22 @@ async def kid(
 
 async def primed_4_month_doses(farm_id: int, animal_id: int, on: date) -> None:
     """The 4-month PPR and Goat Pox doses, so the 4-month kids' round credits
-    them and only FMD is under test."""
+    them and only FMD is under test.
+
+    herd-round-deferrals-and-spacing re-baseline: and the kid's ET course
+    (2 months and its booster, weeks before), so no kids' ET round asks her
+    ET in the FMD rounds' month: the one deferral rule would hold her FMD
+    until 7 days after that ET (register CAL-FMD), which is not under test."""
     for name in ("PPR", GOAT_POX):
         await seed_dose(farm_id, animal_id, name, on)
+    await et_course(farm_id, animal_id, on)
+
+
+async def et_course(farm_id: int, animal_id: int, four_months: date) -> None:
+    """A complete ET course, at 2 months and 28 days later (both before the
+    4-month doses of ``four_months``)."""
+    await seed_dose(farm_id, animal_id, ET, four_months - timedelta(days=60))
+    await seed_dose(farm_id, animal_id, ET, four_months - timedelta(days=32))
 
 
 async def api_dose(
@@ -259,6 +272,9 @@ async def test_spec_scenario_through_the_api_from_the_vets_date_to_the_recorded_
     for animal in (vet, plain):
         for name in ("PPR", GOAT_POX):
             await api_dose(client, headers, animal, name, date(2025, 11, 5))
+        # herd-round-deferrals-and-spacing re-baseline: her ET course, so no
+        # kids' ET round holds her FMD booster (see primed_4_month_doses).
+        await et_course(farm_id, animal, date(2025, 11, 5))
     await api_dose(client, headers, vet, "FMD", date(2025, 11, 5), vet_next_due=date(2025, 12, 3))
     await api_dose(client, headers, plain, "FMD", date(2025, 11, 5))
 
@@ -448,6 +464,9 @@ async def test_a_kids_round_and_a_booster_round_each_ask_only_their_own_dose(
     headers, farm_id = await new_farm(client)
     animal = await kid(client, headers, "CAMP-FMD", born=date(2025, 8, 1))
     await seed_dose(farm_id, animal, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 5))
+    # herd-round-deferrals-and-spacing re-baseline: her ET course (see
+    # primed_4_month_doses), so no kids' ET round holds her FMD booster.
+    await et_course(farm_id, animal, date(2025, 12, 1))
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     (kids_round,) = [
@@ -490,6 +509,9 @@ async def test_only_a_valid_lone_dose_carries_the_vets_date_to_the_booster_round
     headers, farm_id = await new_farm(client)
     early_only = await kid(client, headers, "EARLY-ONLY", born=date(2025, 8, 1))
     await seed_dose(farm_id, early_only, "FMD", date(2025, 10, 25), next_due=date(2025, 11, 20))
+    # herd-round-deferrals-and-spacing re-baseline: her ET course (see
+    # primed_4_month_doses), so no kids' ET round holds her FMD booster.
+    await et_course(farm_id, early_only, date(2025, 12, 1))
     then_valid = await kid(client, headers, "EARLY-THEN-VALID", born=date(2025, 4, 20))
     await seed_dose(farm_id, then_valid, "FMD", date(2025, 7, 20))
     await seed_dose(farm_id, then_valid, "FMD", date(2025, 8, 25), next_due=date(2025, 12, 20))
@@ -767,7 +789,14 @@ async def work_protocol_with_vet_fmd_date(
         elif duty.category in ("VACCINE", "DEWORMING"):
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": duty.id,
+                    # herd-round-deferrals-and-spacing: reviewed on the day it is
+                    # recorded, as the writer judges the deferrals.
+                    "event_date": duty.due_date.isoformat(),
+                },
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text
@@ -822,6 +851,21 @@ async def test_a_released_batchs_vet_dated_fmd_dose_gets_the_booster_round_of_th
     assert await listed_by_booster_round(farm_id, ET, "November", 2025) == batch_animals
     for animal in batch_animals:
         assert await asking_rounds(animal, GOAT_POX) == []
+    # herd-round-deferrals-and-spacing re-baseline: the crew records
+    # November's ET boosters (the round closes): while it still asked them,
+    # the one deferral rule would hold their FMD booster until 7 days after
+    # that ET (register CAL-FMD), which is not under test.
+    et_round = await booster_round(farm_id, ET, "November", 2025)
+    assert et_round is not None
+    for animal in batch_animals:
+        await seed_dose(farm_id, animal, ET, date(2025, 11, 3))
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(Task)
+            .where(Task.id == et_round.id)
+            .values(status="DONE", completed_at=datetime(2025, 11, 3))
+        )
+        await db.commit()
 
     await sweep(monkeypatch, farm_id, date(2025, 12, 1))
     december = await booster_round(farm_id, "FMD", "December", 2025)

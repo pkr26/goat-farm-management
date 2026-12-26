@@ -1648,15 +1648,21 @@ async def asked_by_round(
     client: httpx.AsyncClient, headers: dict[str, str], task_id: int, animal_id: int, component: str
 ) -> bool:
     """Whether the round still asks the animal for ``component``: listed, not
-    excluded and not covered."""
+    excluded, not covered and (herd-round-deferrals-and-spacing) not left out
+    of it by the one deferral rule (the target's deferrals)."""
     progress = await client.get(
         f"/api/health/rounds/{task_id}", params={"limit": 200}, headers=headers
     )
     assert progress.status_code == 200, progress.text
     for target in progress.json()["targets"]:
         if target["animal_id"] == animal_id:
+            deferred = any(
+                deferral["programme"] == component for deferral in target.get("deferrals", [])
+            )
             return (
-                target["exclusion_reason"] is None and component not in target["covered_components"]
+                target["exclusion_reason"] is None
+                and component not in target["covered_components"]
+                and not deferred
             )
     return False
 

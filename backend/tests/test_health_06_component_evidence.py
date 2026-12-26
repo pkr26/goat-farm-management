@@ -1236,7 +1236,13 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
     leaves her out while she is in her vaccine quiet period, so the round of
     her booster's month does not list her; before, it took her. The first
     round from 14 days after her kidding whose window holds her booster
-    date (still inside its catch-up window) lists her."""
+    date (still inside its catch-up window) lists her.
+
+    herd-round-deferrals-and-spacing re-baseline (R13): the booster rule no
+    longer reads her quiet period (in_vaccine_quiet_period is gone): the
+    round of her booster's month lists her, and the one deferral rule writes
+    her QUIET_PERIOD row there, owed at the first session after kidding + 14.
+    The round from 14 days after her kidding lists her as before."""
     owner = await owner_with_farm(client)
     doe, duty = await _pre_kidding_duty(client, owner, "PK-ONE")
     (dose,) = await record_event(
@@ -1284,7 +1290,7 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
         )
     assert kidding is not None
     assert kidding - timedelta(days=40) <= booster < kidding
-    assert listed == []
+    assert listed == [doe]
     # Kidded on her expected date (rolled back below): the first booster
     # round from the 14th day after it whose window holds her booster date
     # lists her (the round of that day's month, or the next month's when her
@@ -1350,10 +1356,13 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
     for phrase in (
         "On a pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET "
         "row, not for her pre-kidding course:",
+        # herd-round-deferrals-and-spacing re-baseline (R13): the round lists
+        # her, and the deferral rule leaves her out for her quiet period.
         f"if it is her only recorded ET dose, that row then asks for an ET booster {days} days "
-        "later, close to kidding, and the monthly ET booster round lists her for it once her "
-        "quiet period (14 days either side of kidding) has passed "
-        "([Clinical sign-off](clinical-signoff.md) Q4).",
+        "later, close to kidding, and the monthly ET booster round lists her for it; inside "
+        "her quiet period (14 days either side of kidding) the app leaves her out and her dose "
+        "is owed: the next 1st or 15th after it lists her on an owed-dose round, unless one of "
+        "her own duties asks for it ([Clinical sign-off](clinical-signoff.md) Q4).",
         "The two-week check still holds a second ET dose.",
         "A tetanus dose counts for her yearly Tetanus row.",
         "Her pre-kidding duty stays on the board, as it too closes only with both vaccines: "
@@ -1365,9 +1374,10 @@ async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_
         "An ET-only dose given in place of her pre-kidding ET + TT cannot be recorded through "
         "her pre-kidding duty, which closes only with both vaccines (health-06).",
         f"if it is her only recorded ET dose, her ET row asks for a booster {days} days later, "
-        "close to kidding, and the monthly ET booster round lists her for it once her quiet "
-        "period has passed (14 days after kidding), while her pre-kidding duty stays on the "
-        "board.",
+        "close to kidding, and the monthly ET booster round lists her for it; inside her quiet "
+        "period the one deferral rule leaves her out and her booster is owed at the first 1st "
+        "or 15th from 14 days after kidding (unless one of her own duties asks for it), while "
+        "her pre-kidding duty stays on the board.",
     ):
         assert phrase in q4, phrase
 

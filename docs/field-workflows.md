@@ -27,6 +27,80 @@ delivery is not guaranteed exactly once. Recipient phones and per-class opt-ins 
 managed by the farm owner via `GET/PUT /api/team/workers/{id}/notifications` —
 notifications are never an account-recovery channel.
 
+## Before you vaccinate
+
+Work every vaccination this way: a herd round, a kids' or booster round, an "Owed
+doses" list, a purchase batch's vaccine duty, a goat's own vaccine duty, or a dose
+recorded for one goat or a pen. The health page shows these steps above every vaccine
+record, and this is the only list of the reasons the app leaves a goat out (each
+reason's vaccines, lists and owed day are in the deferrals table of the
+[Clinical sign-off](clinical-signoff.md)).
+
+1. Open the list from its duty. The goats the app leaves out today are shown under it, each with the reason and the day her dose is owed. Never give one of them a dose:
+   - a goat under a disease hold (no vaccine at all until it is cleared);
+   - a doe that may be in kid (no goat pox, and PPR only when the list shows her);
+   - any doe from 2 weeks before kidding to 2 weeks after (no vaccine at all);
+   - a doe served less than 42 days ago;
+   - the Bakrid lot in the weeks before Bakrid;
+   - FMD within a week of an ET or tetanus dose;
+   - males ready for sale (no FMD);
+   - a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).
+2. Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.
+3. PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.
+4. Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:
+   - eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);
+   - a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;
+   - any other sick goat: tell the owner or the vet the same day.
+5. Before you record, leave out, with the reason, any listed goat you did not vaccinate (not found, tag unreadable): the app asks for her at the next 1st or 15th. Then vaccinate the other listed goats and record the list. Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees.
+6. Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.
+
+## Working an Owed doses list
+
+On the 1st and the 15th of a month, and on the day the Bakrid lot's catch-up comes (a
+week after Bakrid), the board may show "Owed … doses (…) — listed animals only". It
+lists the goats an earlier list left out whose reason has passed: a goat that was not
+fit, a doe after kidding, the Bakrid lot after Bakrid. Nobody can be added to it.
+
+1. Open it from its duty on the 1st or 15th, or on the Bakrid catch-up day. In February,
+   June, August and October, owed PPR, goat pox, FMD, HS and CCPP doses come on the 15th,
+   after the worm check's drench, so a drench and a vaccine stay a week apart. FMD comes
+   on its own list a week after the goat's ET or tetanus dose.
+2. Work it with [Before you vaccinate](#before-you-vaccinate), steps 2 to 5. A goat that
+   owes PPR and goat pox (two lists on the same day) gets both in one handling, on
+   opposite sides of the neck.
+3. To stop asking for one goat's owed dose, leave her out with "Not eligible" (the vet's
+   decision, or too young) or, for the owner only, "No dose owed", on whichever list you
+   are working. Either one ends every dose of that list's vaccines she was owed until that
+   day, whichever list left her out, and every other open list that asks her for one of
+   those vaccines stops asking her for it (each says so beside her tag); its other
+   vaccines are still asked. A list that takes her in later asks, or owes, its own dose
+   again. Leaving her out for any other reason keeps her dose owed, and she is listed
+   again at the next 1st or 15th.
+4. To put off a whole list (no vaccine in stock, a disease on the farm), leave it open.
+   Skipping an "Owed doses" list keeps its goats owed: they are listed again at the next
+   1st or 15th. Skipping any other vaccine round means the herd does not get that dose
+   this time, so the goats it left out are not asked again for it.
+5. A goat in the quarantine pen (a kid born there) is worked last, with that pen's own
+   boots and tools.
+
+## When the vet is asked to examine a goat
+
+A goat marked "Not fit today" a second time, at her re-check, gives the vet the duty
+"Vet: examine … — failed the vaccination fitness check … times".
+
+1. Examine the goat that failed the vaccination check twice.
+2. Use the duty's "Record a treatment" link, which opens her own record (a deworming when
+   she was marked for her eyelid colour, bottle jaw or thinness; a treatment for a fever
+   or illness), so the withdrawal is set. Or keep her waiting, or mark her a cull
+   candidate.
+3. Her owed vaccines stay on the "Owed doses" lists until she is fit (the crew checks her
+   there by [Before you vaccinate](#before-you-vaccinate) again), or until they are
+   stopped as in [Working an Owed doses list](#working-an-owed-doses-list) step 3.
+4. Tap Done.
+
+A goat with a fever and a runny nose, mouth sores, scours, a cough or pox spots is kept
+apart and the owner told at once; only the owner places the suspected-disease hold.
+
 ## Kids' vaccinations and parasite checks
 
 This section describes the rounds as the app issues them today. The clinical decisions of
@@ -55,8 +129,9 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   tick "The vet set this date". A slip (30 Nov typed for 30 Dec) would put the
   kid in the booster round days after its first dose. Open a round from its duty, pick
   one vaccine, review the pen, record; do the next vaccine the same way. The vaccines may be given on different days if the vet wants them spaced. A
-  kid that cannot be vaccinated (sick, too weak) is excluded with a reason and comes
-  back in next month's round while it is still in the catch-up window.
+  kid that is not fit today (sick, too weak) is marked "Not fit today", as [Before you
+  vaccinate](#before-you-vaccinate) says: her dose is owed, and an "Owed doses" list asks
+  for her on a 1st or 15th once she has waited.
 - **An animal's schedule page** (Health › Vaccination schedule) shows only the core
   vaccines (FMD, PPR, ET, Goat Pox) as Overdue. HS, CCPP and anthrax (conditional),
   tetanus, deworming and the coccidiosis drench (given after a check, a wound or a sign)
@@ -154,10 +229,11 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
 - **Keep a week between a drench and a vaccine.** A drench (an ivermectin injection for
   mange counts) and a PPR, Goat Pox, FMD, HS or CCPP vaccine are kept at least a week apart,
   either way round, and never given on the same day. The review and the one-animal form
-  mark the goats with the other one less than a week away; it is only a warning. Always
-  vaccinate at a government camp or in an outbreak, and drench a goat with eyelid score 4-5
-  or bottle jaw at once. ET and tetanus shots, pre-kidding doses included, go ahead on their
-  dates.
+  mark the goats with the other one less than a week away; it is only a warning. At a
+  government camp, the goats the app lists are vaccinated without waiting. Never vaccinate
+  a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the
+  AHD vet agrees. Drench a goat with eyelid score 4-5 or bottle jaw at once. ET and tetanus
+  shots, pre-kidding doses included, go ahead on their dates.
 - **A quarantine animal the vet orders into a round.** A bought animal still in
   quarantine joins a herd round only when you tick "The vet ordered this dose during
   quarantine"; the warning above the box says which of the round's vaccines its batch
@@ -169,8 +245,8 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   review lists nobody; tap "Close this duty" (leave the cost empty) and the duty closes
   without a new record. ET + Tetanus is the exception: the herd's ET dose gave no tetanus,
   so the day-20 ET + Tetanus duty still lists the animal, marked "this duty also gives
-  Tetanus". Ask the vet before dosing it: the duty is recorded for every animal it
-  lists.
+  Tetanus". Ask the vet before dosing it: the duty's record covers every animal its
+  review lists.
 - **After each kidding** the vet's list gets two litter checks. Both close themselves if no
   kid of the litter is left.
   - At 4 weeks, the coccidiosis check: look at every kid and send one pooled sample of the
@@ -274,16 +350,27 @@ Farm-born kids get their own duties; they no longer wait for the next whole-herd
   pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET row, not
   for her pre-kidding course: if it is her only recorded ET dose, that row then asks for
   an ET booster 28 days later, close to kidding, and the monthly ET booster round lists
-  her for it once her quiet period (14 days either side of kidding) has passed
-  ([Clinical sign-off](clinical-signoff.md) Q4). The two-week check still holds
+  her for it; inside her quiet period (14 days either side of kidding) the app leaves her
+  out and her dose is owed: the next 1st or 15th after it lists her on an owed-dose round,
+  unless one of her own duties asks for it ([Clinical sign-off](clinical-signoff.md) Q4).
+  The two-week check still holds
   a second ET dose. A tetanus dose counts for her yearly Tetanus row. Her pre-kidding duty
   stays on the board, as it too closes only with both vaccines: skip it with the vet's
   reason when the vet says so. If it is still open at her kidding and her ET dose came in
   her last 6 to 2 weeks before kidding, the kidding closes it and puts "Tetanus (TT) after
   kidding" on the board (see "The dam after kidding" above).
-- **Leaving a goat out of a round** (sick, too young): tick it in the round panel, type
-  the reason and tap "Exclude selected targets" (Enter in the reason box does the same
-  when only one action fits). The record button waits while a ticked goat, a chosen
+- **Leaving a goat out of a round**: a sick or unfit goat is marked "Not fit today"
+  instead ([Before you vaccinate](#before-you-vaccinate)), so her dose stays owed and the
+  vet is asked if she fails again. For any other reason tick it in the round panel and
+  choose why: "Not found, tag unreadable or other" (she is asked again at the next 1st or
+  15th), "Not eligible (the vet's decision, or too young)" or, for the owner only, "No
+  dose owed"; on a worm check only the first. "Not eligible" and "No dose owed" end every
+  dose of the round's vaccines she was owed until that day, from this list or an earlier
+  one, and every other open list (an "Owed doses" list too) stops asking her for those
+  vaccines ([Working an Owed doses list](#working-an-owed-doses-list) step 3). Type the
+  reason and tap "Exclude selected targets" (Enter in the reason box does the same when
+  only one action fits). A goat that
+  dies or is sold leaves every round as "Left the herd". The record button waits while a ticked goat, a chosen
   arrival or a typed reason is not saved: save it, or clear it (untick, delete the
   reason, set the arrival to none), then review the pen again. Check the list before
   recording: a recorded dose is never edited.
@@ -548,9 +635,26 @@ lists them).
 
 ## A pregnant doe in quarantine
 
+Work each protocol vaccine duty of a purchase batch with [Before you
+vaccinate](#before-you-vaccinate), from the duty's own review. Only these facts are
+specific to quarantine:
+
+1. The duty closes when the listed goats are recorded, even when the app left some out,
+   and the batch release still runs. A goat under a disease hold is left out, and the
+   release waits for her clearance.
+2. The goats left out come back on the herd's "Owed doses" lists on the 1st or 15th after
+   their release, once their reason has passed. They are never listed in the quarantine
+   pen.
+3. A fever or illness mark on a quarantine dose day lasts 1 week, so she is checked again
+   at the next dose day; any other sign lasts 2 weeks.
+4. A goat still in the quarantine pen is worked last, with that pen's own boots and tools.
+
 A doe bought in kid and recorded pregnant on arrival (Breeding › Record a pregnancy from an
-off-farm service) still follows her batch's quarantine duties: no duty leaves her out. The
-review of each batch duty marks her row with what to watch, in yellow. What she is given
+off-farm service) still follows her batch's quarantine duties, worked the same way: each
+vaccine duty leaves her out of the vaccines that wait for her, and its review lists her
+under "Left out today" with the reason and the day her dose is owed (after her release, on
+an "Owed doses" list). For the rest, the review of each
+batch duty marks her row with what to watch, in yellow. What she is given
 was decided on 18 December 2026 ([Clinical sign-off](clinical-signoff.md) Q14, with the
 clusters that build it); the marks below are what the duties show today:
 
@@ -564,8 +668,11 @@ clusters that build it); the marks below are what the duties show today:
   she may be in kid: no albendazole for this doe…"), since the bucks run with the does; to
   leave her out of a round, exclude her with a reason as usual (that leaves her out of every
   dose the round gives).
-- **Day 10 PPR and day 30 Goat Pox.** "Pregnant (day 95): ask the vet before this live
-  vaccine." Every pregnant doe is marked, whatever her day.
+- **Day 10 PPR and day 30 Goat Pox.** She gets no Goat Pox while she is, or may be, in
+  kid, no PPR from day 90 of her pregnancy, and no vaccine at all from 2 weeks before
+  kidding to 2 weeks after; a doe bought at 6 months or older is taken as possibly in kid
+  until a scan from quarantine day 30 finds her open. The duty's review lists her under
+  "Left out today": never dose her from it.
 - **Day 20, ET + Tetanus.** A doe recorded at about day 77 to 121 of her pregnancy has her
   pre-kidding ET + TT (or its booster) due within two weeks of this dose. Her row says
   "Pregnant: her pre-kidding ET + TT is due on …. Give one ET dose, record it once, and ask
@@ -599,10 +706,12 @@ clusters that build it); the marks below are what the duties show today:
   given in its place, the booster is still saved on its own day, as long as that one dose
   came at least 10 days before. Closer than 10 days, or when she has already had two ET
   doses, the app asks for the vet's word as above.
-- **A batch duty is recorded for every goat it lists**, her included: the app cannot yet
-  record a batch dose without one goat. If the vet keeps her off a batch dose, give the
-  others their dose and tell the manager before recording the duty. What she is given was
-  decided on 18 December 2026 (Q14), and its clusters change these duties.
+- **A batch duty doses only the goats its review lists.** A goat it leaves out is shown
+  under "Left out today" with the reason; record the duty for the others. If a goat it left
+  out was vaccinated anyway (by a camp team, on the vet's order), tick "Vaccinated anyway"
+  beside her name when you record, so her dose is saved. If the vet keeps another goat off
+  a batch dose, mark her "Not fit today" or leave her out with the reason before
+  recording.
 - **Recording her day-20 or pre-kidding dose** in Telugu, or when only one of ET and
   tetanus was given: see "The day-20 ET + Tetanus and the pre-kidding ET + TT duties are
   one dose of both vaccines" and "Only one of the two vaccines was given" under [Kids'
@@ -862,6 +971,12 @@ its order, is in [Deployment](deployment.md#vaccination-records-at-go-live)):
    herd round lost is judged as that round judged the goat on the day it took her in, and
    also by her own schedule, so a corrected date never asks a dose months early. Leave
    "Ask for ... again" ticked for a wrong date; untick it for a record on the wrong goat.
+6. **Record each adult doe's last kidding, service or scan.** The app leaves a doe that may
+   be in kid out of goat pox and PPR (and, near kidding, out of every vaccine) from what is
+   recorded: a doe in the breeding or pregnancy pens with no service, scan or kidding on
+   record is taken as possibly in kid. Record each adult doe's last kidding, her last
+   service and her last scan with their real dates, so the rounds dose the does that are
+   open and leave out only those that may be in kid.
 
 ## Worker tablet app
 

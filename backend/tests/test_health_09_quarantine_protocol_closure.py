@@ -163,7 +163,14 @@ async def _record_linked_dose(
 ) -> httpx.Response:
     preview = await client.post(
         "/api/health/events/preview",
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+        json={
+            "scope": "batch",
+            "purchase_batch_id": batch_id,
+            "task_id": duty.id,
+            # herd-round-deferrals-and-spacing: reviewed on the day it is
+            # recorded, as the writer judges the deferrals.
+            "event_date": iso(duty.due_date),
+        },
         headers=owner,
     )
     assert preview.status_code == 200, preview.text

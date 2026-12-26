@@ -417,7 +417,10 @@ async def quarantine_batch(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     arrived = today() - timedelta(days=days_ago)
-    batch_id = await purchase_batch(client, headers, arrived, count=count)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid and the one deferral rule leaves her out of the
+    # live vaccines (and, on a herd round, of PPR).
+    batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
     return headers, farm_id, batch_id, await batch_animal_ids(batch_id), arrived
 
 
@@ -446,7 +449,13 @@ async def test_q18_every_single_programme_vaccine_duty_leaves_out_and_et_tetanus
         "quarantine_fmd_vaccine": (animals[2], "FMD"),
     }
     for key, (left_out, programme) in expected.items():
-        review = await review_duty(client, headers, batch_id, duties[key])
+        # herd-round-deferrals-and-spacing re-baseline: each duty reviewed for
+        # its own day; reviewed for today, the day-40 FMD would leave out
+        # every animal while the day-20 ET + Tetanus duty is still pending (the
+        # one deferral rule holds FMD 7 days after an ET ask).
+        review = await review_duty(
+            client, headers, batch_id, duties[key], event_date=duties[key].due_date
+        )
         assert review["target_animal_ids"] == [a for a in animals if a != left_out], key
         assert dosed_rows(review) == [(left_out, programme, day_3.isoformat(), True)], key
     combined = await review_duty(client, headers, batch_id, duties["quarantine_et_tetanus_vaccine"])
@@ -629,21 +638,29 @@ async def test_q18_a_round_dose_on_quarantine_day_5_is_boosted_40_or_61_days_lat
         task for task in await herd_rounds(farm_id, round_key) if task.due_date == round_day
     ]
     assert await round_target_ids(herd_round.id) == [herd]
-    added = await client.post(
-        f"/api/health/rounds/{herd_round.id}/targets",
-        json={
-            "animal_ids": arrivals,
-            "reason": "Vet ordered the round's dose in quarantine",
-            "quarantine_acknowledged": True,
-        },
-        headers=headers,
-    )
-    assert added.status_code == 200, added.text
-    await dose_round(client, headers, herd_round.id, programme, round_day, bucket="QUARANTINE")
-    if booster_round_on_board:
-        # The herd animal's first-ever dose is this round's: it is due its
-        # booster on the same day as the arrivals.
-        await dose_round(client, headers, herd_round.id, programme, round_day)
+    # herd-round-deferrals-and-spacing re-baseline: the addition and the round
+    # doses are judged on the round's day, when the crew works them; judged on
+    # the real today, the batch's day-20 ET + Tetanus duty (then pending and
+    # overdue) would hold the arrivals' FMD for 7 days after it (the one
+    # deferral rule).
+    with monkeypatch.context() as on_round_day:
+        for target in ("app.api.health.today", "app.services.health_rounds.today"):
+            on_round_day.setattr(target, lambda *_args, _day=round_day, **_kwargs: _day)
+        added = await client.post(
+            f"/api/health/rounds/{herd_round.id}/targets",
+            json={
+                "animal_ids": arrivals,
+                "reason": "Vet ordered the round's dose in quarantine",
+                "quarantine_acknowledged": True,
+            },
+            headers=headers,
+        )
+        assert added.status_code == 200, added.text
+        await dose_round(client, headers, herd_round.id, programme, round_day, bucket="QUARANTINE")
+        if booster_round_on_board:
+            # The herd animal's first-ever dose is this round's: it is due its
+            # booster on the same day as the arrivals.
+            await dose_round(client, headers, herd_round.id, programme, round_day)
 
     duties = await batch_duties(farm_id, batch_id)
     duty = duties[duty_key]
@@ -725,7 +742,10 @@ async def test_q18_a_goat_pox_round_dose_in_quarantine_needs_no_booster(
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, round_day - timedelta(days=31))
     herd = json_int((await make_animal(client, headers, "Q18-POX-HERD"))["id"])
-    batch_id = await purchase_batch(client, headers, arrival, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid and the one deferral rule leaves her out of the
+    # live vaccines (and, on a herd round, of PPR).
+    batch_id = await purchase_batch(client, headers, arrival, count=2, sex="M")
     arrivals = await batch_animal_ids(batch_id)
     await age_animal_introduction(farm_id, round_day - timedelta(days=31))
 

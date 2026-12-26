@@ -21,6 +21,7 @@ import { z } from "zod";
 import {
   healthRoundProgressApiHealthRoundsTaskIdGet,
   medicineCheckApiHealthEventsMedicineCheckPost,
+  vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost,
   useMedicineRegisterApiHealthMedicinesGet,
   useDrenchGapCheckApiHealthEventsDrenchGapCheckGet,
   useEtRepeatCheckApiHealthEventsEtRepeatCheckGet,
@@ -47,6 +48,8 @@ import {
   type MedicineCheckIn,
   type ScheduleTemplateOut,
   type TaskOut,
+  type VaccineDeferralCheckIn,
+  type VaccineReviewIn,
 } from "@/api/generated/models";
 import { DataTableCard } from "@/components/data-table-card";
 import {
@@ -136,6 +139,9 @@ import {
   NO_ANIMALS_MATCH_DETAIL,
 } from "@/lib/server-error-phrases";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
+import { deferralLine, deferralsByAnimal } from "@/lib/vaccine-deferrals";
+import { FitnessMarkPanel } from "@/components/fitness-mark-panel";
+import { VaccinationGuide } from "@/components/vaccination-guide";
 import { canVoidHealthEvent, useHealthVoidViewer } from "@/lib/health-void";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { MAX_PAGE_OFFSET, useUrlState } from "@/lib/use-url-state";
@@ -633,7 +639,10 @@ function samePenRepeatReview(a: PenRepeatReview | null, b: PenRepeatReview | nul
 function closesDutyAlreadyDosed(preview: HealthBulkTargetPreviewOut): boolean {
   return (
     preview.target_animal_ids.length === 0
-    && (preview.already_dosed ?? []).some((dose) => dose.left_out)
+    && ((preview.already_dosed ?? []).some((dose) => dose.left_out)
+      // herd-round-deferrals-and-spacing (R14): a batch duty whose goats are
+      // all dosed or left out by the one deferral rule closes with no dose.
+      || (preview.scope === "batch" && preview.task_id != null && (preview.deferred ?? []).length > 0))
   );
 }
 
@@ -1001,6 +1010,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  ("" for a blank box: the farm's today). The review counts only the doses
    *  dated up to it, as the record does, so another date needs a new review. */
   const [reviewedEventDate, setReviewedEventDate] = useState<string | null>(null);
+  /** herd-round-deferrals-and-spacing: the vaccine facts and dose day the
+   *  review judged its deferrals on (a change re-reviews). */
+  const [reviewedVaccineKey, setReviewedVaccineKey] = useState<string | null>(null);
+  const [reviewedDosedOn, setReviewedDosedOn] = useState<string | null>(null);
   /** hfu-16: the record (nextDueKey) the server refused because its next-due
    *  date is close to the dose. The confirmation box shows for it even when
    *  the programme list could not tell (not loaded, or an older server). */
@@ -1454,6 +1467,81 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [medicineCheck]);
   const medicineRemembered = rememberedFor(rememberedCheck, medicineQuestion, medicineCurrent);
+  /** herd-round-deferrals-and-spacing (D6 (d)): a one-animal VACCINE record
+   *  asks, before it is saved, whether the one deferral rule leaves this
+   *  goat out on its dose day (a quiet period, a disease hold, a possible
+   *  pregnancy, FMD within a week of ET...). The form then shows why, with a
+   *  'Vaccinated anyway' tick for a dose already given (a camp team, the
+   *  vet's order); unticked, the server refuses the record (409). A seller's
+   *  earlier dose is never checked. The typed fields settle first.
+   *  Repair 1 (RI4): the check judges the writer's dose day: it sends the
+   *  write's own dosed_on (medicineRequestFields), only when set, so a
+   *  same-day body is unchanged. Declared after the medicine check's consts
+   *  it reads (block-scoped: a render-time use before them would throw). */
+  const deferralCheckDosedOn = medicineRequestFields(
+    medicineQuestion,
+    medicineCurrent,
+    "write",
+    medicineCheck ?? null,
+  ).dosed_on;
+  const deferralCheckBody: VaccineDeferralCheckIn | null =
+    open &&
+    canManage &&
+    scope === "animal" &&
+    wType === "VACCINE" &&
+    etCheckAnimalId !== null &&
+    !medicineQuestion.sellerDose
+      ? {
+          animal_id: Number(etCheckAnimalId),
+          type: "VACCINE",
+          ...(wDate ? { date: wDate } : {}),
+          ...(typeof deferralCheckDosedOn === "string" ? { dosed_on: deferralCheckDosedOn } : {}),
+          ...(etCheckTaskId !== null ? { task_id: Number(etCheckTaskId) } : {}),
+          ...(wTemplateName?.trim() ? { schedule_template_name: wTemplateName.trim() } : {}),
+          ...(pickedVaccineIds.length > 0
+            ? { product_ids: [...pickedVaccineIds] }
+            : wProductName?.trim()
+              ? { product_name: wProductName.trim() }
+              : {}),
+          ...(wDiseaseTarget?.trim() ? { disease_target: wDiseaseTarget.trim() } : {}),
+        }
+      : null;
+  const deferralCheckKey = deferralCheckBody === null ? null : JSON.stringify(deferralCheckBody);
+  const [settledDeferralKey, setSettledDeferralKey] = useState<string | null>(null);
+  useEffect(() => {
+    const handle = setTimeout(() => setSettledDeferralKey(deferralCheckKey), ET_CHECK_SETTLE_MS);
+    return () => clearTimeout(handle);
+  }, [deferralCheckKey]);
+  const deferralCheckSettled = deferralCheckBody !== null && settledDeferralKey === deferralCheckKey;
+  const deferralCheckQuery = useQuery({
+    queryKey: ["vaccine-deferral-check", deferralCheckKey],
+    queryFn: async () => {
+      const response = await vaccineDeferralCheckApiHealthEventsVaccineDeferralCheckPost(
+        deferralCheckBody!,
+      );
+      return response.status === 200 ? response.data : undefined;
+    },
+    enabled: deferralCheckSettled,
+    retry: false,
+    gcTime: 0,
+  });
+  /** Why the rule leaves this goat out of this vaccine on its dose day (empty
+   *  while the check settles, loads or fails: never an earlier answer). */
+  const animalDeferrals =
+    deferralCheckSettled && !deferralCheckQuery.isFetching && deferralCheckQuery.data?.applies
+      ? deferralCheckQuery.data.deferrals ?? []
+      : [];
+  /** The 'Vaccinated anyway' tick, for the record it was ticked on. */
+  const [animalGivenKey, setAnimalGivenKey] = useState<string | null>(null);
+  const animalGivenAnyway = animalDeferrals.length > 0 && animalGivenKey === deferralCheckKey;
+  /** herd-round-deferrals-and-spacing (R15, R22): the reviewed set's goats the
+   *  rule left out that the crew ticks as 'Vaccinated anyway', for the review
+   *  they were ticked on. */
+  const [givenAnywayFor, setGivenAnywayFor] = useState<{
+    preview: HealthBulkTargetPreviewOut | null;
+    ids: number[];
+  }>({ preview: null, ids: [] });
+
   /** The dose-day question's one owner (repair I24). */
   const medicineDoseDay = doseDayState({
     type: wType,
@@ -1921,6 +2009,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     const nextDueConfirmed = nextDueConfirmNeeded && nextDueAckKey === nextDue;
     if (nextDueConfirmNeeded && !nextDueConfirmed) return;
     let reviewedAnimalIds: number[] | undefined;
+    /** herd-round-deferrals-and-spacing (R15): the left-out goats ticked
+     *  'Vaccinated anyway' on this review (recorded, with their reasons). */
+    let givenAnywayIds: number[] = [];
     /** The reviewed set is one part of a herd round's pen (health-05), or of
      *  an unlinked pen treatment (hfu-10). */
     let moreToReview = false;
@@ -1966,12 +2057,50 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // to the record's date, so it is made for the date box.
       const batchDutyDate =
         values.scope === "batch" && selectedTaskId !== null ? values.date || "" : null;
+      // herd-round-deferrals-and-spacing (R22, R24): a vaccine review is
+      // judged on the dose day (the record's dosed_on when later than its
+      // date), and an unlinked one says what the record gives, so it leaves
+      // out the goats the one deferral rule defers and says why.
+      const reviewDosedOn = (medicinePayload() as { dosed_on?: string | null }).dosed_on ?? null;
+      const vaccineReview: VaccineReviewIn | null =
+        values.type === "VACCINE" && selectedTaskId === null
+          ? {
+              date: values.date || farmToday(),
+              ...(reviewDosedOn ? { dosed_on: reviewDosedOn } : {}),
+              ...(values.schedule_template_name?.trim()
+                ? { schedule_template_name: values.schedule_template_name.trim() }
+                : {}),
+              ...(values.disease_target?.trim() ? { disease_target: values.disease_target.trim() } : {}),
+              ...(pickedVaccineIds.length > 0
+                ? { product_ids: [...pickedVaccineIds] }
+                : values.product_name?.trim()
+                  ? { product_name: values.product_name.trim() }
+                  : {}),
+            }
+          : null;
+      const vaccineKey = vaccineReview === null ? null : JSON.stringify(vaccineReview);
+      // herd-round-deferrals-and-spacing repair 1 (RI4): a VACCINE herd
+      // round's linked review is judged on the writer's day: the record's
+      // date when it is not today, or its dose day (dosed_on) when it has
+      // one. A same-day review and every worm check keep their old body.
+      const herdRoundVaccineLink =
+        herdRoundDutyLinked && values.type === "VACCINE" && values.scope === "bucket"
+        && selectedTaskId !== null;
+      const herdRoundEventDate =
+        herdRoundVaccineLink && ((values.date && values.date !== farmToday()) || reviewDosedOn)
+          ? values.date || farmToday()
+          : null;
+      const herdRoundDosedOn = herdRoundEventDate !== null && reviewDosedOn ? reviewDosedOn : null;
+      const reviewEventDate = batchDutyDate ?? herdRoundEventDate;
+      const reviewDosedOnSent = batchDutyDate && reviewDosedOn ? reviewDosedOn : herdRoundDosedOn;
       const previewMatchesSelection =
         bulkPreview?.scope === values.scope &&
         (!herdRoundDutyLinked || bulkPreview.round_component === values.disease_target) &&
         bulkPreview.task_id === selectedTaskId &&
         samePenRepeatReview(reviewedRepeat, repeat) &&
-        (batchDutyDate === null || reviewedEventDate === batchDutyDate) &&
+        ((batchDutyDate === null && !herdRoundVaccineLink) || reviewedEventDate === reviewEventDate) &&
+        reviewedVaccineKey === vaccineKey &&
+        reviewedDosedOn === reviewDosedOnSent &&
         (values.scope === "bucket"
           ? bulkPreview.bucket === values.bucket
           : bulkPreview.purchase_batch_id === selectedBatchId);
@@ -1989,6 +2118,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 ...(herdRoundDutyLinked
                   ? { round_component: values.disease_target, allow_partial: true }
                   : {}),
+                ...(herdRoundEventDate ? { event_date: herdRoundEventDate } : {}),
+                ...(herdRoundDosedOn ? { dosed_on: herdRoundDosedOn } : {}),
                 // hfu-10: an unlinked pen treatment is reviewed set by set
                 // too, tracked by its type, date and product: the animals
                 // already recorded with it that day drop out of the next
@@ -2009,6 +2140,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       allow_partial: !repeat.include,
                     }
                   : {}),
+                ...(vaccineReview !== null ? { vaccine: vaccineReview } : {}),
               }
             : {
                 scope: "batch",
@@ -2016,6 +2148,8 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 ...(selectedTaskId !== null ? { task_id: selectedTaskId } : {}),
                 // health-fu-03: the record's date, when the box has one.
                 ...(batchDutyDate ? { event_date: batchDutyDate } : {}),
+                ...(reviewDosedOnSent ? { dosed_on: reviewDosedOnSent } : {}),
+                ...(vaccineReview !== null ? { vaccine: vaccineReview } : {}),
         };
         setRecordError(null);
     const epoch = ++submissionEpoch.current;
@@ -2070,11 +2204,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             (target.scope === "bucket"
               ? getValues("bucket") === target.bucket
               : Number(getValues("purchase_batch_id")) === target.purchase_batch_id) &&
-            (batchDutyDate === null || (getValues("date") || "") === batchDutyDate);
+            (batchDutyDate === null || (getValues("date") || "") === batchDutyDate) &&
+            // Repair 1 (RI4): a VACCINE herd round's review answered after the
+            // date box changed is not shown.
+            (!herdRoundVaccineLink || (getValues("date") || "") === (values.date || ""));
           if (stillCurrent) {
             setBulkPreview(response.data);
             setReviewedRepeat(repeat);
-            setReviewedEventDate(batchDutyDate);
+            setReviewedEventDate(reviewEventDate);
+            setReviewedVaccineKey(vaccineKey);
+            setReviewedDosedOn(reviewDosedOnSent);
             setSavedChunk(null);
             setFinishedPen(null);
           }
@@ -2120,12 +2259,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         return;
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
+      givenAnywayIds = givenAnywayFor.preview === bulkPreview ? givenAnywayFor.ids : [];
       moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
-      closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview);
+      closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview) && givenAnywayIds.length === 0;
       // health-fu-02: an empty review (every animal of the pen already has
       // it recorded) has nothing to record; the button waits too. Only a
       // batch duty whose animals all had its vaccine closes with an empty set.
-      if (reviewedAnimalIds.length === 0 && !closesAlreadyDosed) return;
+      if (reviewedAnimalIds.length === 0 && givenAnywayIds.length === 0 && !closesAlreadyDosed) return;
       // health-fu-02: listed animals given this product in the days around
       // wait for the vet's tick on this very review (the button waits too).
       if ((bulkPreview.recent_doses ?? []).length > 0) {
@@ -2206,7 +2346,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       ...(combinedComponents !== null ? { schedule_components: [...combinedComponents] } : {}),
       // medicine-register: a goat answered 'Not given: leave out' is not on
       // the record.
-      expected_animal_ids: reviewedAnimalIds?.filter((id) => !medicineCurrent.leftOut.includes(id)),
+      expected_animal_ids:
+        reviewedAnimalIds === undefined
+          ? undefined
+          : [...reviewedAnimalIds.filter((id) => !medicineCurrent.leftOut.includes(id)), ...givenAnywayIds],
+      // herd-round-deferrals-and-spacing (R15): the goats the one deferral
+      // rule left out that were vaccinated anyway (a camp team, the vet's
+      // order); each is saved with the reasons it overrode.
+      ...(givenAnywayIds.length > 0 ? { vaccine_deferral_given_ids: givenAnywayIds } : {}),
+      ...(values.scope === "animal" && animalGivenAnyway && values.animal_id && values.type === "VACCINE"
+        ? { vaccine_deferral_given_ids: [Number(values.animal_id)] }
+        : {}),
       ...medicinePayload(),
       // hfu-10: the operator ticked "a second dose the same day" for this
       // review; without it the server refuses an animal recorded already.
@@ -2380,6 +2530,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       if (err instanceof ApiError && isEtRepeatRefusal(err.detail, err.status, err)) {
         setEtRepeatRefusedKey(etKey);
       }
+      // herd-round-deferrals-and-spacing: the server found a goat the one
+      // deferral rule leaves out (the review was cleared above): a one-animal
+      // record reads the check again, so the reason and the tick show.
+      if (err instanceof ApiError && err.reason === "VACCINE_DEFERRED") {
+        void queryClient.invalidateQueries({ queryKey: ["vaccine-deferral-check"] });
+      }
       // medicine-register: a caution, a banned drug or alternatives the
       // server found under its locks: read the check again for the answers.
       if (
@@ -2510,7 +2666,17 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (dose.left_out) continue;
     markedDoses.set(dose.animal_id, [...(markedDoses.get(dose.animal_id) ?? []), dose]);
   }
-  const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview);
+  const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview)
+    && !(givenAnywayFor.preview === bulkPreview && givenAnywayFor.ids.length > 0);
+  /** herd-round-deferrals-and-spacing: the goats this review left out, and
+   *  those ticked 'Vaccinated anyway' on it. */
+  const reviewDeferred = scope !== "animal" && bulkPreview !== null ? bulkPreview.deferred ?? [] : [];
+  /** The review's goats a 'Not fit today' mark left out (R29: their marks
+   *  stay voidable from this review). */
+  const reviewFitnessLeftOut = [
+    ...new Set(reviewDeferred.filter((row) => row.reason === "FITNESS").map((row) => row.animal_id)),
+  ];
+  const givenAnyway = givenAnywayFor.preview === bulkPreview ? givenAnywayFor.ids : [];
   /** health-fu-03: the listed pregnant does' marks, per animal. */
   const pregnancyNotesByAnimal = new Map<number, NonNullable<HealthBulkTargetPreviewOut["pregnancy_notes"]>>();
   for (const note of scope !== "animal" && bulkPreview !== null ? bulkPreview.pregnancy_notes ?? [] : []) {
@@ -3106,10 +3272,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               of from the fieldset below. */}
           {roundPanelShown ? (
             <HealthRoundProgress key={wTaskId} taskId={Number(wTaskId)} component={wDiseaseTarget || ""}
+              taskDueDate={linkedFormTask?.due_date}
               // health-08-worm-checks: the linked duty's key, so a worm check's
               // notes speak of its own rules (the tablet's Record link too).
               roundKey={linkedFormTask?.title_key}
               disabled={recordMutation.isPending}
+              isOwner={perms.isOwner}
               onComponentChange={(component, templateName) => {
                 setBulkPreview(null);
                 // hfu-09: a combined vial records its target ("Enterotoxaemia
@@ -3135,6 +3303,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           {roundPanelShown ? (
             // health-08-worm-checks: a worm check's rules beside its round.
             <WormCheckGuide roundKey={linkedFormTask?.title_key} />
+          ) : null}
+          {wType === "VACCINE" ? (
+            // herd-round-deferrals-and-spacing (R16): 'Before you vaccinate' on
+            // every vaccine record (never on a drench).
+            <VaccinationGuide />
           ) : null}
           <form
             onSubmit={handleSubmit(onSubmit, revealCollapsedErrors)}
@@ -3533,15 +3706,72 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     )}
                   </p>
                 ) : null}
+                {(bulkPreview.open_disease_hold_count ?? 0) > 0 ? (
+                  // pa-01 (5): every vaccine review shows the farm's open holds.
+                  <p role="note" data-testid="health-open-holds" data-tone="warning" className="mt-1 font-medium">
+                    {t(bulkPreview.open_disease_hold_count === 1 ? "health.round.openHoldsOne" : "health.round.openHolds", {
+                      count: bulkPreview.open_disease_hold_count ?? 0,
+                      tags: (bulkPreview.open_disease_holds ?? []).map((hold) => hold.animal_tag).join(", "),
+                    })}
+                  </p>
+                ) : null}
+                {reviewDeferred.length > 0 ? (
+                  // herd-round-deferrals-and-spacing (R22): who the one deferral
+                  // rule leaves out today and why; never dosed from this list.
+                  // A dose already given (a camp team, the vet's order) is
+                  // ticked 'Vaccinated anyway' and recorded with its reasons.
+                  <div data-testid="health-deferred" data-tone="warning"
+                    className="mt-2 space-y-1 rounded border border-warning/50 bg-warning-tint px-2 py-1.5 text-warning-tint-foreground dark:border-warning/40">
+                    <p className="font-medium">{t("health.form.deferredHeading")}</p>
+                    {[...deferralsByAnimal(reviewDeferred)].map(([animalId, rows]) => (
+                      <div key={animalId} data-testid={`reviewed-deferred-${animalId}`} className="space-y-0.5">
+                        {rows.map((row) => (
+                          <p key={`${row.programme ?? "any"}-${row.reason}`} data-reason={row.reason}>
+                            {deferralLine(row, t, language)}
+                          </p>
+                        ))}
+                        <label className="flex items-center gap-2 text-xs">
+                          <input type="checkbox" data-testid={`reviewed-given-anyway-${animalId}`}
+                            checked={givenAnyway.includes(animalId)}
+                            onChange={(event) => setGivenAnywayFor({
+                              preview: bulkPreview,
+                              ids: event.target.checked
+                                ? [...givenAnyway, animalId]
+                                : givenAnyway.filter((id) => id !== animalId),
+                            })} />
+                          {t("health.form.vaccinatedAnyway")}
+                        </label>
+                      </div>
+                    ))}
+                    <p className="text-xs">{t("health.form.vaccinatedAnywayHint")}</p>
+                  </div>
+                ) : null}
+                {wType === "VACCINE" && !herdRoundDutyLinked
+                  && (bulkPreview.target_animals.length > 0 || reviewFitnessLeftOut.length > 0) ? (
+                  // herd-round-deferrals-and-spacing (R8): 'Not fit today' for the
+                  // listed goats the crew finds unfit; the review is then read
+                  // again, leaving them out. Verification round 5 (R29): the
+                  // goats a mark left out keep their open marks listed here,
+                  // so a wrong goat's mark is voided from this review.
+                  <FitnessMarkPanel taskId={bulkPreview.task_id ?? null} testId="review-fitness"
+                    taskDueDate={linkableHealthTasks.find((task) => task.id === bulkPreview.task_id)?.due_date}
+                    disabled={recordMutation.isPending}
+                    goats={bulkPreview.target_animals.map((animal) => ({ id: animal.id, tag: animal.tag_number }))}
+                    leftOutForMarks={reviewFitnessLeftOut}
+                    onMarked={() => setBulkPreview(null)}
+                    onVoided={() => setBulkPreview(null)} />
+                ) : null}
                 <p className="mt-1 text-xs">
                   {t("health.form.reviewedExplainer")}
                 </p>
                 {closingAlreadyDosed ? (
                   <>
                     <p data-testid="health-already-dosed-all" className="mt-2 font-medium">
-                      {t("health.form.alreadyDosedAll", {
-                        component: programmeLabel(leftOutDoses[0]?.component ?? "", language),
-                      })}
+                      {leftOutDoses.length > 0
+                        ? t("health.form.alreadyDosedAll", {
+                            component: programmeLabel(leftOutDoses[0]?.component ?? "", language),
+                          })
+                        : t("health.form.alreadyDosedOrDeferredAll")}
                     </p>
                     {/* health-fu-03: the close writes no record, so the boxes
                         below that would go on it are disabled. */}
@@ -4438,6 +4668,40 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                   </Label>
                 </div>
               </div>
+            ) : null}
+            {scope === "animal" && animalDeferrals.length > 0 ? (
+              // herd-round-deferrals-and-spacing (D6 (d)): the one deferral rule
+              // leaves this goat out of this vaccine on its dose day; a dose
+              // already given is saved only with 'Vaccinated anyway' ticked.
+              <div data-testid="health-animal-deferral" data-tone="warning"
+                className="space-y-2 rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground">
+                {animalDeferrals.map((deferral) => (
+                  <p key={`${deferral.programme ?? "any"}-${deferral.reason}`} role="note"
+                    data-reason={deferral.reason} className="font-medium">
+                    {t("health.form.vaccineDeferralWarning", { text: deferralLine(deferral, t, language) })}
+                  </p>
+                ))}
+                <div className="flex items-start gap-2">
+                  <Checkbox id="vaccine_deferral_given" data-testid="health-animal-given-anyway"
+                    checked={animalGivenAnyway}
+                    onCheckedChange={(checked) => setAnimalGivenKey(checked === true ? deferralCheckKey : null)} />
+                  <Label htmlFor="vaccine_deferral_given" className="font-normal">
+                    {t("health.form.vaccinatedAnyway")}
+                  </Label>
+                </div>
+              </div>
+            ) : null}
+            {scope === "animal" && wType === "VACCINE" && etCheckAnimalId !== null ? (
+              // herd-round-deferrals-and-spacing (R8): 'Not fit today' for this
+              // goat (on her own duty, or with no duty).
+              <FitnessMarkPanel taskId={etCheckTaskId !== null ? Number(etCheckTaskId) : null}
+                taskDueDate={etCheckTaskId !== null
+                  ? linkableHealthTasks.find((task) => String(task.id) === String(etCheckTaskId))?.due_date
+                  : undefined}
+                testId="animal-fitness" disabled={recordMutation.isPending}
+                goats={[{ id: Number(etCheckAnimalId), tag: animalDeferrals[0]?.animal_tag ?? `#${etCheckAnimalId}` }]}
+                onMarked={() => void queryClient.invalidateQueries({ queryKey: ["vaccine-deferral-check"] })}
+                onVoided={() => void queryClient.invalidateQueries({ queryKey: ["vaccine-deferral-check"] })} />
             ) : null}
             {scope !== "animal" && bulkPreview !== null && medicineCurrent.leftOut.length > 0 ? (
               // medicine-register: the goats answered 'Not given: leave out'

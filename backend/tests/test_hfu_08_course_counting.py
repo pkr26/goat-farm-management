@@ -15,7 +15,9 @@ Register Q2, Q4, Q6 and H07-VALUES (decided 18 December 2026):
   (before, a doe with one pre-kidding dose and the May ET dose got a June
   ET booster round);
 * the booster rounds leave out a doe from 14 days before her expected
-  kidding date to 14 days after kidding.
+  kidding date to 14 days after kidding (since herd-round-deferrals-and-
+  spacing the round lists her and the one deferral rule leaves her out with
+  a QUIET_PERIOD row, owed after kidding + 14: S-BOOSTER-QUIET below).
 
 The sweep's business date is pinned; doses are recorded with fixed dates.
 """
@@ -31,14 +33,17 @@ from sqlalchemy import update
 from app.db import get_sessionmaker
 from app.models import Animal, BreedingRecord, KiddingRecord
 from app.services.health import SEEDED_PROGRAMMES, record_programme_names
+from app.services.health_rounds import owed_doses
 from app.services.young_stock import COHORT_CATCH_UP_DAYS, COHORT_LEAD_DAYS
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferral_rows, owed_listing, owed_rounds
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
     herd_rounds,
     make_animal,
+    round_counts_for,
     round_target_ids,
     run_ensure,
 )
@@ -295,6 +300,22 @@ async def kidded(farm_id: int, doe_id: int, on: date, *, record_id: int | None =
 async def test_a_booster_round_leaves_out_a_doe_in_her_quiet_period(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """S-BOOSTER-QUIET (herd-round-deferrals-and-spacing rewrites this hfu-08
+    test; register Q4, R13). The 1 December 2026 ET booster round lists every
+    doe whose lone ET dose (5 November) is due its booster, a doe in her
+    vaccine quiet period included, and the one deferral rule leaves each
+    quiet doe out on the day her quiet period reaches the round (a
+    QUIET_PERIOD row): the doe that kidded on 18 November on 1 December
+    (owed from 2 December), the doe due on 15 December on 2 December, the
+    one due on 21 December on 8 December and the one due on 22 December on
+    9 December. The doe that kidded on 17 November and the open doe stay
+    asked. No owed booster is settled by the lone dose it boosts. The
+    15 December owed round lists the 18-November doe; on 1 January the
+    January booster round lists the doe that kidded on 15 December, and the
+    1 January owed round does not (one ask per dose).
+
+    matrix: HRDS-S-BOOSTER-QUIET
+    """
     assert COHORT_LEAD_DAYS == 7
     headers, farm_id = await farm(client)
     anchor = date(2026, 12, 1)
@@ -302,28 +323,72 @@ async def test_a_booster_round_leaves_out_a_doe_in_her_quiet_period(
         tag: await adult(client, headers, tag)
         for tag in ("Q-DUE15", "Q-DUE21", "P-DUE22", "K-18NOV", "K-17NOV", "OPEN")
     }
+    tags = {animal_id: tag for tag, animal_id in does.items()}
     for doe in does.values():
         # A lone ET dose: booster 3 December, in December's window.
         await seed_dose(farm_id, doe, ET, date(2026, 11, 5))
-    # The round's first week runs to 8 December: the quiet period (from 13
-    # days before the expected kidding date) of a doe due by 21 December
-    # starts in it.
     due_15 = await pregnant(farm_id, does["Q-DUE15"], date(2026, 12, 15))
     await pregnant(farm_id, does["Q-DUE21"], date(2026, 12, 21))
     await pregnant(farm_id, does["P-DUE22"], date(2026, 12, 22))
     # Kidded on 18 November: quiet through 1 December. On 17 November: not.
     await kidded(farm_id, does["K-18NOV"], date(2026, 11, 18))
     await kidded(farm_id, does["K-17NOV"], date(2026, 11, 17))
+
+    async def quiet_rows(task_id: int) -> dict[str, tuple[date, date | None]]:
+        return {
+            tags[animal_id]: (row.deferred_on, row.give_from)
+            for (animal_id, _programme), row in (await deferral_rows(task_id)).items()
+            if row.reason == "QUIET_PERIOD"
+        }
+
     await sweep(monkeypatch, farm_id, anchor)
-    targets = set(await booster_round_targets(farm_id, ET))
-    assert targets >= {does["P-DUE22"], does["K-17NOV"], does["OPEN"]}
-    assert targets.isdisjoint({does["Q-DUE15"], does["Q-DUE21"], does["K-18NOV"]})
-    # She kids on 15 December: the next round, once her quiet period has
-    # passed (28 December), asks her. Her booster date stays inside the
-    # 240-day catch-up window.
+    (december,) = [
+        task for task in await herd_rounds(farm_id, BOOSTER) if components_of(task) == [ET]
+    ]
+    assert set(await round_target_ids(december.id)) == set(does.values())
+    assert await quiet_rows(december.id) == {"K-18NOV": (anchor, date(2026, 12, 2))}
+    # Daily sweeps with nothing dosed: each quiet period that reaches the
+    # round writes its row that day.
+    for day in (date(2026, 12, 2), date(2026, 12, 8), date(2026, 12, 9)):
+        await sweep(monkeypatch, farm_id, day)
+    assert {tag: on for tag, (on, _give) in (await quiet_rows(december.id)).items()} == {
+        "K-18NOV": date(2026, 12, 1),
+        "Q-DUE15": date(2026, 12, 2),
+        "Q-DUE21": date(2026, 12, 8),
+        "P-DUE22": date(2026, 12, 9),
+    }
+    # The doe that kidded on 17 November and the open doe are still asked.
+    assert await round_counts_for(december.id) == (6, 0, 0, 2)
+    # A quiet doe's booster stays owed: her lone 5 November dose is the dose
+    # it boosts, never its settlement (the course rule).
+    async with get_sessionmaker()() as db:
+        owed = await owed_doses(db, farm_id, programmes=[ET])
+    assert {tags[animal_id] for animal_id, _programme in owed} == {
+        "K-18NOV",
+        "Q-DUE15",
+        "Q-DUE21",
+        "P-DUE22",
+    }
+
+    # 15 December: the session's owed ET round lists the 18-November doe,
+    # owed from 2 December; the others are still quiet. (Her PPR, which the
+    # December PPR round left out the same way, has its own owed round.) The
+    # 15-December doe kids that day.
     await kidded(farm_id, does["Q-DUE15"], date(2026, 12, 15), record_id=due_15)
+    await sweep(monkeypatch, farm_id, date(2026, 12, 15))
+    listed = owed_listing(await owed_rounds(farm_id), date(2026, 12, 15))
+    assert listed[(ET,)] == [does["K-18NOV"]]
+    # 1 January: her quiet period over (29 December), the January booster
+    # round lists the doe that kidded on 15 December (her booster date stays
+    # inside the 240-day catch-up window), so the 1 January owed round does
+    # not list her too.
     await sweep(monkeypatch, farm_id, date(2027, 1, 1))
     assert does["Q-DUE15"] in await booster_round_targets(farm_id, ET)
+    listed_january = owed_listing(await owed_rounds(farm_id), date(2027, 1, 1))
+    assert does["Q-DUE15"] not in listed_january.get((ET,), [])
+    # Her PPR, which the December PPR round left out in her quiet period, is
+    # asked by the 1 January owed round.
+    assert does["Q-DUE15"] in listed_january[("PPR",)]
 
 
 async def test_a_live_vaccine_dose_below_its_window_never_counts_whatever_its_next_due_date(

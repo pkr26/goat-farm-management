@@ -145,7 +145,14 @@ async def work_protocol(
             given = duty.due_date + timedelta(days=(late_days or {}).get(duty.title_key, 0))
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": duty.id,
+                    # herd-round-deferrals-and-spacing: reviewed on the day it is
+                    # recorded, as the writer judges the deferrals.
+                    "event_date": given.isoformat(),
+                },
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text

@@ -6,6 +6,7 @@
  */
 import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
+import type { DiseaseHoldOut } from './diseaseHoldOut';
 import type { DrenchVaccineGapOut } from './drenchVaccineGapOut';
 import type { EtDoseOut } from './etDoseOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
@@ -14,6 +15,7 @@ import type { PregnancyNoteOut } from './pregnancyNoteOut';
 import type { RecentDoseOut } from './recentDoseOut';
 import type { RoundAskOut } from './roundAskOut';
 import type { SameDayOtherProductOut } from './sameDayOtherProductOut';
+import type { VaccineDeferralOut } from './vaccineDeferralOut';
 
 export interface HealthBulkTargetPreviewOut {
   scope: HealthBulkTargetPreviewOutScope;
@@ -36,4 +38,7 @@ export interface HealthBulkTargetPreviewOut {
   pregnancy_notes?: PregnancyNoteOut[];
   recent_et_doses?: EtDoseOut[];
   drench_vaccine_gaps?: DrenchVaccineGapOut[];
+  deferred?: VaccineDeferralOut[];
+  open_disease_holds?: DiseaseHoldOut[];
+  open_disease_hold_count?: number;
 }

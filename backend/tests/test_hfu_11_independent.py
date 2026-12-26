@@ -517,6 +517,13 @@ async def test_a_release_first_deployed_mid_month_keeps_the_window_to_the_8th(
     on_9th = json_int(
         (await make_kid(client, headers, "DEP-09", sex="M", born=date(2025, 6, 9)))["id"]
     )
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses are on
+    # record, so no kids' ET round asks their ET while a 4-month round asks
+    # their FMD (the one deferral rule holds FMD 7 days after an ET ask, and
+    # the next 4-month round would ask a deferred FMD again).
+    for kid, born_on in ((on_8th, date(2025, 6, 8)), (on_9th, date(2025, 6, 9))):
+        await seed_dose(farm_id, kid, ET, born_on + timedelta(days=60))
+        await seed_dose(farm_id, kid, ET, born_on + timedelta(days=88))
     await age_animal_introduction(farm_id, OCT)
 
     deployed = freeze_business_date(monkeypatch, date(2025, 10, 15))
@@ -566,6 +573,13 @@ async def test_et_and_vet_dated_boosters_get_the_same_lead_and_wait(
     vet_8th = await kid("VET-08")
     vet_9th = await kid("VET-09")
     vet_recent = await kid("VET-24")
+    # herd-round-deferrals-and-spacing re-baseline: the vet-dated kids' ET
+    # courses are on record, so no kids' ET round asks their ET while a
+    # booster round asks their FMD (the one deferral rule holds FMD 7 days
+    # after an ET ask, and the next month's round would ask it again).
+    for animal in (vet_8th, vet_9th, vet_recent):
+        await seed_dose(farm_id, animal, ET, born + timedelta(days=60))
+        await seed_dose(farm_id, animal, ET, born + timedelta(days=88))
     await seed_dose(farm_id, vet_8th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 8))
     await seed_dose(farm_id, vet_9th, "FMD", date(2025, 11, 17), next_due=date(2025, 12, 9))
     await seed_dose(farm_id, vet_recent, "FMD", date(2025, 11, 24), next_due=date(2025, 12, 8))
@@ -611,6 +625,12 @@ async def test_an_animal_added_to_an_open_booster_round_mid_month_gets_the_same_
             (await make_kid(client, headers, tag, sex="F", born=date(2025, 5, 1)))["id"]
         )
         await seed_dose(farm_id, animal, "FMD", dosed)
+        # herd-round-deferrals-and-spacing re-baseline: and her ET course, so
+        # no kids' ET round asks her ET while the booster round asks her FMD
+        # (the one deferral rule holds FMD 7 days after an ET ask, and a round
+        # whose every unit it defers closes at once).
+        await seed_dose(farm_id, animal, ET, date(2025, 6, 30))
+        await seed_dose(farm_id, animal, ET, date(2025, 7, 28))
         return animal
 
     member = await kid_with_fmd("MEMBER", date(2025, 9, 10))

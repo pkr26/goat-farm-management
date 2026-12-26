@@ -56,6 +56,7 @@ from app.services.health import canonical_target_for_task, programme_components_
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferral_rows, et_course, owed_listing, owed_rounds
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
@@ -200,6 +201,12 @@ async def test_first_dose_window_takes_kids_due_by_the_8th_and_back_240_days(
     lead_out = await make_kid(client, headers, "LEAD-OUT", sex="F", born=date(2025, 8, 9))
     catch_in = await make_kid(client, headers, "CATCH-IN", sex="M", born=date(2024, 12, 5))
     catch_out = await make_kid(client, headers, "CATCH-OUT", sex="F", born=date(2024, 12, 4))
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses, so no
+    # kids' ET round holds the 4-month FMD (FMD 7 days after ET, CAL-FMD).
+    for each in (lead_in, lead_out, catch_in, catch_out):
+        await et_course(
+            farm_id, json_int(each["id"]), date.fromisoformat(str(each["date_of_birth"]))
+        )
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
@@ -450,9 +457,17 @@ async def test_course_recorded_through_the_api_feeds_the_boosters_and_et(
     assert december is not None and et_round is not None
     assert components_of(et_round) == [ET]
     assert await round_target_ids(et_round.id) == kids
+    # herd-round-deferrals-and-spacing re-baseline (register CAL-FMD: FMD
+    # and an ET dose at least 7 days apart, FMD waits): the ET round asks
+    # both kids the day the 4-month round does, so the one deferral rule
+    # defers their FMD on it. PPR, Goat Pox and ET are recorded on 2 Dec and
+    # both rounds close; the FMD is owed, and the 15 Dec session's owed-doses
+    # round asks it (ET + 7 days has passed).
+    rows = await deferral_rows(december.id)
+    assert set(rows) == {(kid_id, "FMD") for kid_id in kids}
+    assert {row.reason for row in rows.values()} == {"FMD_CLOSTRIDIAL_SPACING"}
     for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
         for task, component in (
-            (december, "FMD"),
             (december, "PPR"),
             (december, "Goat Pox"),
             (et_round, ET),
@@ -470,38 +485,60 @@ async def test_course_recorded_through_the_api_feeds_the_boosters_and_et(
         assert (await task_by_id(task.id)).status == "DONE"
     first_doses = sorted([december.id, et_round.id])
 
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
+    await run_ensure(farm_id)
+    assert owed_listing(await owed_rounds(farm_id), date(2025, 12, 15)) == {("FMD",): kids}
+    (owed_fmd,) = await owed_rounds(farm_id)
+    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
+        recorded = await record_round_component(
+            client, headers, owed_fmd.id, bucket=bucket, component="FMD", on=date(2025, 12, 16)
+        )
+        assert recorded.status_code == 201, (bucket, recorded.text)
+    assert (await task_by_id(owed_fmd.id)).status == "DONE"
+
     freeze_business_date(monkeypatch, date(2025, 12, 20))
     await run_ensure(farm_id)
     assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
     assert await young_stock_rounds(farm_id, BOOSTER) == []
 
+    # January asks the ET booster (28 days after 2 Dec); the FMD booster (28
+    # days after 16 Dec, 13 Jan) is February's.
     freeze_business_date(monkeypatch, date(2026, 1, 1))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
-    # Only December's first-dose rounds.
     assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
     boosters = {components_of(task)[0]: task for task in await young_stock_rounds(farm_id, BOOSTER)}
-    assert set(boosters) == {"FMD", ET}
-    for task in boosters.values():
-        assert await round_target_ids(task.id) == kids
-        assert await round_counts_for(task.id) == (2, 0, 0, 2)
-
+    assert set(boosters) == {ET}
+    assert await round_target_ids(boosters[ET].id) == kids
     for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
-        for component, task in boosters.items():
-            recorded = await record_round_component(
-                client, headers, task.id, bucket=bucket, component=component, on=date(2026, 1, 2)
-            )
-            assert recorded.status_code == 201, recorded.text
-    for task in boosters.values():
-        assert (await task_by_id(task.id)).status == "DONE"
+        recorded = await record_round_component(
+            client, headers, boosters[ET].id, bucket=bucket, component=ET, on=date(2026, 1, 2)
+        )
+        assert recorded.status_code == 201, recorded.text
+    assert (await task_by_id(boosters[ET].id)).status == "DONE"
 
     freeze_business_date(monkeypatch, date(2026, 2, 1))
+    await run_ensure(farm_id)
+    february = [
+        task
+        for task in await young_stock_rounds(farm_id, BOOSTER)
+        if task.title_args.get("month") == "February"
+    ]
+    assert [components_of(task) for task in february] == [["FMD"]]
+    assert await round_target_ids(february[0].id) == kids
+    for bucket in ("MALE_KIDS", "FEMALE_KIDS"):
+        recorded = await record_round_component(
+            client, headers, february[0].id, bucket=bucket, component="FMD", on=date(2026, 2, 2)
+        )
+        assert recorded.status_code == 201, recorded.text
+
+    freeze_business_date(monkeypatch, date(2026, 3, 1))
     await run_ensure(farm_id)
     # Fully boosted FMD and ET: no third dose asked by the course.
     assert [
         task
         for task in await young_stock_rounds(farm_id, BOOSTER)
-        if task.title_args.get("month") == "February"
+        if task.title_args.get("month") == "March"
     ] == []
     assert sorted(task.id for task in await young_stock_rounds(farm_id, FIRST_DOSE)) == first_doses
 
@@ -514,6 +551,9 @@ async def test_young_stock_round_refuses_foreign_templates_and_mismatched_target
     naming a different programme from the chosen template is refused."""
     headers, farm_id = await new_farm(client)
     kid = await make_kid(client, headers, "KID", sex="M", born=date(2025, 7, 26))
+    # herd-round-deferrals-and-spacing re-baseline: his ET course, so no kids'
+    # ET round holds his 4-month FMD (FMD 7 days after ET, CAL-FMD).
+    await et_course(farm_id, json_int(kid["id"]), date(2025, 7, 26))
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
     december = await first_dose_round(farm_id, 4)
@@ -563,6 +603,9 @@ async def test_kid_in_an_open_mid_month_ppr_round_still_gets_its_fmd_and_goat_po
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-OCT", sex="M", born=date(2024, 10, 12))
+    # herd-round-deferrals-and-spacing re-baseline: his ET course, so no kids'
+    # ET round holds his FMD (FMD 7 days after ET, CAL-FMD).
+    await et_course(farm_id, json_int(kid["id"]), date(2024, 10, 12))
 
     freeze_business_date(monkeypatch, date(2025, 2, 20))
     await run_ensure(farm_id)
@@ -791,7 +834,11 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
     assert await round_target_ids(goat_pox.id) == kids
     for kid in kids:
         for component, expected in (
-            ("FMD", [BOOSTER]),
+            # herd-round-deferrals-and-spacing re-baseline: the ET booster
+            # round asks the kids the same month, so the one deferral rule
+            # defers every kid's FMD booster (FMD 7 days after ET, register
+            # CAL-FMD) and the FMD booster round closes at once, owing it.
+            ("FMD", []),
             (ET, [BOOSTER]),
             ("Goat Pox", []),
             ("PPR", [FIRST_DOSE]),
@@ -846,10 +893,28 @@ async def record_what_the_board_asks(
     The worker opens the first round that lists the animal for a vaccine,
     reviews the pen and records it. A dose counts in every open round that
     lists the animal, so after that no other round may still ask for it.
+
+    herd-round-deferrals-and-spacing re-baseline: the pen review leaves out
+    a goat the one deferral rule defers that day (FMD within 7 days of an ET
+    dose or ask, register CAL-FMD), so the worker does not dose her from
+    that list: her dose is owed and asked at a later 1st or 15th session.
     """
     for component in BOARD_VACCINES:
         asking = await rounds_asking(farm_id, animal_id, component, pending_only=True)
         if not asking:
+            continue
+        reviewed = await client.post(
+            "/api/health/events/preview",
+            json={
+                "scope": "bucket",
+                "bucket": bucket,
+                "task_id": asking[0].id,
+                "round_component": component,
+                "allow_partial": True,
+            },
+            headers=headers,
+        )
+        if reviewed.status_code == 200 and animal_id not in reviewed.json()["target_animal_ids"]:
             continue
         recorded = await record_round_component(
             client, headers, asking[0].id, bucket=bucket, component=component, on=on
@@ -989,6 +1054,10 @@ async def test_r2_off_round_doses_credit_only_what_each_round_would_count(
         name: json_int(kid["id"])
         for name, kid in (("sick", sick), ("early", early), ("valid", valid))
     }
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses, so no
+    # kids' ET round holds the 4-month FMD (FMD 7 days after ET, CAL-FMD).
+    for kid_id in ids.values():
+        await et_course(farm_id, kid_id, born, first=50, second=78)
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
@@ -1056,7 +1125,11 @@ async def test_r2_off_round_doses_credit_only_what_each_round_would_count(
         sick_camp = (
             await db.execute(
                 select(HealthEvent.id).where(
-                    HealthEvent.animal_id == ids["sick"], HealthEvent.type == "VACCINE"
+                    HealthEvent.animal_id == ids["sick"],
+                    HealthEvent.type == "VACCINE",
+                    # herd-round-deferrals-and-spacing re-baseline: her ET
+                    # course is on record too.
+                    HealthEvent.date == date(2025, 12, 3),
                 )
             )
         ).scalar_one()
@@ -1083,6 +1156,9 @@ async def test_r2_two_camp_doses_recorded_at_once_close_the_round_exactly_once(
     for kid_id in kids:
         for name in ("PPR", "Goat Pox"):
             await seed_dose(farm_id, kid_id, name, date(2025, 11, 27))
+        # herd-round-deferrals-and-spacing re-baseline: the kid's ET course,
+        # so no kids' ET round holds his FMD (FMD 7 days after ET, CAL-FMD).
+        await et_course(farm_id, kid_id, born)
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)
     december = await first_dose_round(farm_id, 4)
@@ -1134,6 +1210,9 @@ async def test_r2_an_overdue_fmd_booster_round_does_not_keep_the_kid_out_of_sept
     adult = await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-MAR", sex="M", born=date(2025, 11, 20))
     kid_id = json_int(kid["id"])
+    # herd-round-deferrals-and-spacing re-baseline: his ET course, so no kids'
+    # ET round holds his April FMD (FMD 7 days after ET, CAL-FMD).
+    await et_course(farm_id, kid_id, date(2025, 11, 20))
 
     freeze_business_date(monkeypatch, date(2026, 4, 1))
     await run_ensure(farm_id)
@@ -1153,7 +1232,11 @@ async def test_r2_an_overdue_fmd_booster_round_does_not_keep_the_kid_out_of_sept
     may_booster = await booster_round(farm_id, "FMD", "May")
     assert may_booster is not None
     assert await round_target_ids(may_booster.id) == [kid_id]
-    assert (await task_by_id(may_booster.id)).status == "PENDING"
+    # herd-round-deferrals-and-spacing re-baseline: the May ET + HS round asks
+    # the kid's ET, so the one deferral rule holds his FMD booster until 7
+    # days after it (register CAL-FMD): his only unit is deferred and the
+    # May booster round closes (owing it at a session), never left asking.
+    assert (await task_by_id(may_booster.id)).status == "DONE"
 
     (september,) = [
         task
@@ -1185,11 +1268,15 @@ async def test_r2_an_open_four_month_round_short_of_goat_pox_does_not_skip_novem
     may = await first_dose_round(farm_id, 4)
     assert may is not None
     assert await round_target_ids(may.id) == [kid_id]
-    for component in ("FMD", "PPR"):
-        recorded = await record_round_component(
-            client, headers, may.id, bucket="FEMALE_KIDS", component=component, on=date(2026, 5, 2)
-        )
-        assert recorded.status_code == 201, recorded.text
+    # herd-round-deferrals-and-spacing re-baseline: the May ET + HS round asks
+    # her ET the same day, so the one deferral rule defers her 4-month FMD
+    # (FMD 7 days after ET, register CAL-FMD; owed at a session). PPR is
+    # given; Goat Pox, short, is not, so the round stays open.
+    assert (kid_id, "FMD") in await deferral_rows(may.id)
+    recorded = await record_round_component(
+        client, headers, may.id, bucket="FEMALE_KIDS", component="PPR", on=date(2026, 5, 2)
+    )
+    assert recorded.status_code == 201, recorded.text
     assert (await task_by_id(may.id)).status == "PENDING"
 
     for month in range(6, 12):
@@ -1397,11 +1484,21 @@ async def _work_a_year_of_kids(
                 continue
             if given[0] < milestone - timedelta(days=14):
                 problems.append(f"{tag} {programme}: first dose {given[0]} before {milestone}")
-            if given[0] > milestone + timedelta(days=31 + lag_days):
+            # herd-round-deferrals-and-spacing re-baseline: FMD may wait for
+            # the ET dose it is spaced from (FMD 7 days after ET, register
+            # CAL-FMD) and then for the next 1st or 15th session that may
+            # list it, which a board worked late reaches a session later:
+            # up to two sessions (31 days).
+            fmd_wait = 31 if programme == "FMD" else 0
+            if given[0] > milestone + timedelta(days=31 + lag_days + fmd_wait):
                 problems.append(f"{tag} {programme}: first dose {given[0]} late for {milestone}")
             for index in range(1, len(given)):
                 gap = (given[index] - given[index - 1]).days
-                if index < primary and not 18 <= gap <= 70:
+                # herd-round-deferrals-and-spacing re-baseline: an FMD
+                # booster may wait for an ET dose (the May ET round, a kid's
+                # ET booster) and the next sessions that may list it, as the
+                # first dose may (fmd_wait).
+                if index < primary and not 18 <= gap <= 70 + fmd_wait:
                     problems.append(f"{tag} {programme}: booster gap {gap} days {given}")
                 # hfu-08 re-baseline (register Q1, the reach rule): a herd
                 # round credits a completed FMD or ET course only while its
@@ -1812,6 +1909,10 @@ async def test_r4_booster_duty_tells_the_pen_to_dose_its_listed_animals_only(
     kid_b = json_int(
         (await make_kid(client, headers, "KID-B", sex="M", born=date(2025, 10, 1)))["id"]
     )
+    # herd-round-deferrals-and-spacing re-baseline: their ET courses, so no
+    # kids' ET round holds their FMD (FMD 7 days after ET, CAL-FMD).
+    await et_course(farm_id, kid_a, date(2025, 11, 5))
+    await et_course(farm_id, kid_b, date(2025, 10, 1))
     for name in ("FMD", "PPR", "Goat Pox"):
         await seed_dose(farm_id, kid_b, name, date(2026, 2, 5))
 
@@ -1826,7 +1927,11 @@ async def test_r4_booster_duty_tells_the_pen_to_dose_its_listed_animals_only(
         client, headers, three.id, bucket="MALE_KIDS", component="FMD", on=date(2026, 3, 2)
     )
     assert recorded.status_code == 201, recorded.text
-    assert (await vaccine_dates(farm_id, kid_a)) == {"FMD": [date(2026, 3, 2)]}
+    # herd-round-deferrals-and-spacing re-baseline: her ET course is on
+    # record too (seeded above).
+    assert {
+        name: days for name, days in (await vaccine_dates(farm_id, kid_a)).items() if name != ET
+    } == {"FMD": [date(2026, 3, 2)]}
 
     review = await client.post(
         "/api/health/events/preview",
@@ -1920,6 +2025,9 @@ async def test_r5_a_kids_round_first_needed_mid_month_is_issued_once(
     late = json_int(
         (await make_kid(client, headers, "KID-LATE", sex="M", born=date(2025, 7, 20)))["id"]
     )
+    # herd-round-deferrals-and-spacing re-baseline: his ET course, so no kids'
+    # ET round holds his FMD (FMD 7 days after ET, CAL-FMD).
+    await et_course(farm_id, late, date(2025, 7, 20))
     camp = await record_on_animal(client, headers, late, "PPR", date(2025, 12, 9))
     assert camp.status_code == 201, camp.text
     for day in (10, 10, 12):
@@ -1937,6 +2045,7 @@ async def test_r5_a_kids_round_first_needed_mid_month_is_issued_once(
     later = json_int(
         (await make_kid(client, headers, "KID-NEXT", sex="M", born=date(2025, 7, 25)))["id"]
     )
+    await et_course(farm_id, later, date(2025, 7, 25))
     for day in (15, 15, 20, 31):
         freeze_business_date(monkeypatch, date(2025, 12, day))
         await run_ensure(farm_id)
@@ -1957,7 +2066,11 @@ async def test_r5_a_kids_round_first_needed_mid_month_is_issued_once(
             on=date(2025, 12, 16),
         )
         assert recorded.status_code == 201, recorded.text
-    assert await vaccine_dates(farm_id, later) == {}
+    # herd-round-deferrals-and-spacing re-baseline: his ET course is on
+    # record (seeded above), and nothing else.
+    assert {
+        name: days for name, days in (await vaccine_dates(farm_id, later)).items() if name != ET
+    } == {}
     assert (await task_by_id(december.id)).status == "DONE"
 
     freeze_business_date(monkeypatch, date(2026, 1, 1))

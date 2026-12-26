@@ -171,7 +171,14 @@ async def _work_quarantine_protocol(
         else:
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": duty.id,
+                    # herd-round-deferrals-and-spacing: reviewed on the day it is
+                    # recorded, as the writer judges the deferrals.
+                    "event_date": duty.due_date.isoformat(),
+                },
                 headers=owner,
             )
             assert preview.status_code == 200, preview.text

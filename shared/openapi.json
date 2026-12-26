@@ -8321,6 +8321,569 @@
         }
       }
     },
+    "/api/health/fitness-marks": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Record Fitness Marks",
+        "description": "'Not fit today' for these goats (herd-round-deferrals-and-spacing,\nregister Q17 decision 6, OD-18), from any vaccine surface: a started herd\nround's targets (not excluded), a purchase batch's protocol duty's\nquarantine goats, the goat of her own vaccine duty, or (no task_id) any\nactive goat (a one-animal form, an unlinked review).\n\nEvery mark is stored (signs, the temperature taken, a note, the\nrecorder, today), an identical mark the same day a replay. FEVER needs a\ntemperature of 40.0 \u00b0C or more, and 40.0 or more needs FEVER (422). On a\nround or batch duty the rule's rows are written for the vaccines the\nsigns stop (a live vaccine waits for any sign, a killed one for a fever\nor illness only), which may close the round; every other list reads the\nmark for 14 days (7 for a fever or illness on a batch dose). A goat's\nsecond failure since her last dose of a vaccine she owes adds one\nvaccine_fitness_vet_review duty for the vet (vet_review_task_ids). No\ndose or health record is written.\n\n404 for an unknown or another farm's goat or duty (byte-equal); 422 for\na duty that gives no vaccine; 409 for a duty not pending or not due, a\nround not started, or a goat not on the duty's list.",
+        "operationId": "record_fitness_marks_api_health_fitness_marks_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FitnessMarkIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FitnessMarkOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "List Fitness Marks",
+        "description": "The open 'Not fit today' marks of these goats (R29's reach): the\nfarm's non-voided marks of the last 14 days (the longest any mark\ndefers), newest first, each with ``can_void``: the viewer holds\nhealth.manage and is the farm owner, or the mark's recorder on the farm\nday it was recorded (the void route's rule). Every Not-fit panel lists\nthem, so a mark that wrote no line (a FAMACHA mark on an FMD-only round,\na task-less mark) can still be voided. 1 to 250 unique ids; another\nfarm's or an unknown id lists nothing (byte-equal).",
+        "operationId": "list_fitness_marks_api_health_fitness_marks_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "animal_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 1,
+              "maxItems": 250,
+              "title": "Animal Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FitnessMarkListOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/fitness-marks/{mark_id}/void": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Void Fitness Mark Route",
+        "description": "Void a 'Not fit today' mark made on the wrong goat (R29): once, with\na reason; the farm owner on any day, its recorder on the farm day it was\nrecorded (403 otherwise). A voided mark defers nothing more and does not\ncount toward the vet's review; rows already written from it stay, and\nthose doses are judged again at the next session. 404 for an unknown or\nanother farm's mark (byte-equal); 409 when it is already voided.",
+        "operationId": "void_fitness_mark_route_api_health_fitness_marks__mark_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "mark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Mark Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FitnessMarkVoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FitnessMarkSummaryOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health/schedule-templates": {
       "get": {
         "tags": [
@@ -10087,6 +10650,180 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EtRepeatCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/events/vaccine-deferral-check": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Vaccine Deferral Check",
+        "description": "Before a one-animal VACCINE record is saved (herd-round-deferrals-and-\nspacing, D6 (d)): why the one deferral rule leaves this goat out on its\ndose day (its dosed_on when later than its date), judged as the record\nroute will judge it: her own pending vaccine duty (task_id) by that\nduty's list (never early pregnancy or FMD spacing), else as an unlinked\nrecord. The vaccines are the record's schedule template, typed product\nor registered products and target; none named is an unnamed vaccine,\njudged as any vaccine could be.\n\n``applies`` is false for any other type, a date after the farm's today,\nand an unknown or another farm's goat (the same answer); ``deferrals``\nempty means she may be dosed. The form shows each reason with a\n'Vaccinated anyway' tick, which sends her id in\nvaccine_deferral_given_ids.",
+        "operationId": "vaccine_deferral_check_api_health_events_vaccine_deferral_check_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaccineDeferralCheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaccineDeferralCheckOut"
                 }
               }
             }
@@ -31539,6 +32276,58 @@
         "title": "DeploymentCapabilitiesOut",
         "description": "What this server has switched on, the same for every farm and caller (ui-bug-09).\n\nThe app hides a feature this server has off instead of offering it and failing:\n``screening`` is Photo screening, ``sms`` is SMS alerts (notifications are on and\ntheir provider can send), ``worker_roster`` is the shared tablet's tap-your-name\nsign-in. A tablet PIN takes ``worker_pin_min_length`` to ``worker_pin_max_length``\ndigits; production's minimum is 12."
       },
+      "DiseaseHoldOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "current_bucket": {
+            "type": "string",
+            "title": "Current Bucket"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "disease": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disease"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "current_bucket",
+          "status"
+        ],
+        "title": "DiseaseHoldOut",
+        "description": "herd-round-deferrals-and-spacing (pa-01 (5)): an animal of the farm\nwith an open disease hold, shown on every vaccine review: no vaccine for\nher, and none for her pen unless the AHD vet agrees."
+      },
       "DispenseIn": {
         "properties": {
           "bucket": {
@@ -31710,6 +32499,64 @@
         ],
         "title": "DrenchVaccineGapOut",
         "description": "health-08-worm-checks (register H08-GAP): a listed animal whose drench\nand PPR, Goat Pox, FMD, HS or CCPP dose would be less than 7 days apart,\nin either order: the nearest such record of the other kind, before or\nafter the reviewed record's date. A soft warning, never a block."
+      },
+      "EndedElsewhereOut": {
+        "properties": {
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title_args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Title Args"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "exclusion_kind": {
+            "type": "string",
+            "title": "Exclusion Kind"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "task_id",
+          "title_key",
+          "title_args",
+          "title",
+          "exclusion_kind",
+          "reason",
+          "recorded_at"
+        ],
+        "title": "EndedElsewhereOut",
+        "description": "herd-round-deferrals-and-spacing (RI12, verification round 3): this\nround no longer asks the target for ``component`` because a person's\n'Not eligible' or 'No dose owed' (``exclusion_kind``, with its\n``reason``) was recorded for her on another vaccine list after this one\ntook her in. That list is identified like a duty on the board (title_key\nand title_args render its localized title; title is the English\nfallback). The round's other vaccines are still asked."
       },
       "ErrorOut": {
         "properties": {
@@ -33322,6 +34169,285 @@
         ],
         "title": "FinishedFeedStockOut"
       },
+      "FitnessMarkIn": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer",
+              "maximum": 4.611686018427388e+18,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 250,
+            "minItems": 1,
+            "title": "Animal Ids"
+          },
+          "signs": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "FAMACHA_4_5",
+                "BOTTLE_JAW",
+                "BCS_UNDER_2",
+                "FEVER",
+                "ILL"
+              ]
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Signs"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 45.0,
+                "minimum": 30.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_ids",
+          "signs"
+        ],
+        "title": "FitnessMarkIn",
+        "description": "POST /api/health/fitness-marks (herd-round-deferrals-and-spacing, R8):\n'Not fit today' for these goats, on a vaccine duty (a herd round, a\npurchase batch's protocol duty, her own duty) or none (a one-animal form,\nan unlinked review). The signs (register Q17 decision 6), the rectal\ntemperature taken (30.0-45.0 \u00b0C, one decimal; 40.0 or more is a fever)\nand a note."
+      },
+      "FitnessMarkListOut": {
+        "properties": {
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/FitnessMarkSummaryOut"
+            },
+            "type": "array",
+            "title": "Marks",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "FitnessMarkListOut",
+        "description": "GET /api/health/fitness-marks: the farm's open (non-voided) 'Not fit\ntoday' marks of these goats from the last 14 days, newest first, each\nwith whether the viewer may void it (R29: every surface's panel lists\nthem, with Void only where can_void)."
+      },
+      "FitnessMarkOut": {
+        "properties": {
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/FitnessMarkSummaryOut"
+            },
+            "type": "array",
+            "title": "Marks"
+          },
+          "deferred": {
+            "items": {
+              "$ref": "#/components/schemas/VaccineDeferralOut"
+            },
+            "type": "array",
+            "title": "Deferred",
+            "default": []
+          },
+          "round": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthRoundOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vet_review_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Vet Review Task Ids",
+            "default": []
+          },
+          "killed_vaccines_wait": {
+            "type": "boolean",
+            "title": "Killed Vaccines Wait",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "marks"
+        ],
+        "title": "FitnessMarkOut",
+        "description": "The marks stored, the deferral rows they wrote on the marked list,\nthe round (when the mark was made on one), the vet's review duties a\nsecond failure added, and whether the killed vaccines (FMD, ET, ET + TT)\nwait for these signs (only a fever or a sick goat stops them)."
+      },
+      "FitnessMarkSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag",
+            "default": ""
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "marked_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Marked On"
+          },
+          "signs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signs"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_by_id": {
+            "type": "integer",
+            "title": "Recorded By Id"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "voided_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided By Id"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "can_void": {
+            "type": "boolean",
+            "title": "Can Void",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "animal_id",
+          "marked_on",
+          "signs",
+          "recorded_by_id",
+          "recorded_at"
+        ],
+        "title": "FitnessMarkSummaryOut",
+        "description": "A stored 'Not fit today' mark (herd-round-deferrals-and-spacing)."
+      },
+      "FitnessMarkVoidIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "FitnessMarkVoidIn",
+        "description": "POST /api/health/fitness-marks/{id}/void: why the mark is wrong."
+      },
       "GrowthAssumptions": {
         "properties": {
           "growth_regime": {
@@ -33600,6 +34726,28 @@
               }
             ],
             "title": "Event Date"
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "vaccine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VaccineReviewIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -33800,6 +34948,27 @@
             "type": "array",
             "title": "Drench Vaccine Gaps",
             "default": []
+          },
+          "deferred": {
+            "items": {
+              "$ref": "#/components/schemas/VaccineDeferralOut"
+            },
+            "type": "array",
+            "title": "Deferred",
+            "default": []
+          },
+          "open_disease_holds": {
+            "items": {
+              "$ref": "#/components/schemas/DiseaseHoldOut"
+            },
+            "type": "array",
+            "title": "Open Disease Holds",
+            "default": []
+          },
+          "open_disease_hold_count": {
+            "type": "integer",
+            "title": "Open Disease Hold Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -34462,6 +35631,23 @@
                 "type": "null"
               }
             ]
+          },
+          "vaccine_deferral_given_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vaccine Deferral Given Ids"
           }
         },
         "additionalProperties": false,
@@ -35009,6 +36195,14 @@
               }
             ],
             "title": "Prescription State"
+          },
+          "deferral_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Deferral Reasons",
+            "default": []
           }
         },
         "type": "object",
@@ -35748,6 +36942,38 @@
           "offset": {
             "type": "integer",
             "title": "Offset"
+          },
+          "deferred_targets": {
+            "type": "integer",
+            "title": "Deferred Targets",
+            "default": 0
+          },
+          "deferred_units": {
+            "type": "integer",
+            "title": "Deferred Units",
+            "default": 0
+          },
+          "owed_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwedSessionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_disease_holds": {
+            "items": {
+              "$ref": "#/components/schemas/DiseaseHoldOut"
+            },
+            "type": "array",
+            "title": "Open Disease Holds"
+          },
+          "open_disease_hold_count": {
+            "type": "integer",
+            "title": "Open Disease Hold Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -35791,6 +37017,16 @@
             "type": "boolean",
             "title": "Quarantine Acknowledged",
             "default": false
+          },
+          "exclusion_kind": {
+            "type": "string",
+            "enum": [
+              "OTHER",
+              "NOT_ELIGIBLE",
+              "NO_DOSE_OWED"
+            ],
+            "title": "Exclusion Kind",
+            "default": "OTHER"
           }
         },
         "additionalProperties": false,
@@ -35896,6 +37132,31 @@
             },
             "type": "array",
             "title": "Pregnancy Notes"
+          },
+          "deferrals": {
+            "items": {
+              "$ref": "#/components/schemas/VaccineDeferralOut"
+            },
+            "type": "array",
+            "title": "Deferrals"
+          },
+          "exclusion_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion Kind"
+          },
+          "ended_elsewhere": {
+            "items": {
+              "$ref": "#/components/schemas/EndedElsewhereOut"
+            },
+            "type": "array",
+            "title": "Ended Elsewhere"
           }
         },
         "type": "object",
@@ -40580,6 +41841,38 @@
         ],
         "title": "OptimizationResult",
         "description": "Bounded search result, ranked under the selected objective."
+      },
+      "OwedSessionOut": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "format": "date",
+            "title": "Session"
+          },
+          "part": {
+            "type": "integer",
+            "title": "Part",
+            "default": 1
+          },
+          "festival": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Festival"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session"
+        ],
+        "title": "OwedSessionOut",
+        "description": "An owed-dose round's session (herd-round-deferrals-and-spacing): the\n1st or 15th (or the Bakrid catch-up day) it was issued for, its part and\nthe festival whose catch-up it is."
       },
       "OwnedFarmExport": {
         "properties": {
@@ -49194,6 +50487,307 @@
           "name"
         ],
         "title": "UserOut"
+      },
+      "VaccineDeferralCheckIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "VACCINE",
+              "DEWORMING",
+              "TREATMENT",
+              "FOOTBATH",
+              "VITAMIN",
+              "EXAM",
+              "FECAL_EXAM"
+            ],
+            "title": "Type"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "schedule_template_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Template Name"
+          },
+          "disease_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disease Target"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "product_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id",
+          "type"
+        ],
+        "title": "VaccineDeferralCheckIn",
+        "description": "POST /api/health/events/vaccine-deferral-check: a one-animal record\nbefore it is saved (herd-round-deferrals-and-spacing, D6 (d))."
+      },
+      "VaccineDeferralCheckOut": {
+        "properties": {
+          "applies": {
+            "type": "boolean",
+            "title": "Applies"
+          },
+          "deferrals": {
+            "items": {
+              "$ref": "#/components/schemas/VaccineDeferralOut"
+            },
+            "type": "array",
+            "title": "Deferrals",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "applies"
+        ],
+        "title": "VaccineDeferralCheckOut",
+        "description": "``applies``: a VACCINE record of one of the farm's active animals,\ndated today or earlier; ``deferrals``: why the rule leaves her out on its\ndose day (empty: she may be dosed). The form shows them with the\n'Vaccinated anyway' tick."
+      },
+      "VaccineDeferralOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag",
+            "default": ""
+          },
+          "programme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Programme"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "give_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Give From"
+          },
+          "give_from_estimated": {
+            "type": "boolean",
+            "title": "Give From Estimated",
+            "default": false
+          },
+          "stored": {
+            "type": "boolean",
+            "title": "Stored",
+            "default": false
+          },
+          "deferred_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deferred On"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "reason"
+        ],
+        "title": "VaccineDeferralOut",
+        "description": "herd-round-deferrals-and-spacing: a goat the one deferral rule leaves\nout of a vaccine today (services/vaccine_deferrals.deferral_for).\n\n``reason`` is a DeferralReason value (a plain string: a newer server may\nsend one an older client does not know); ``programme`` the vaccine\n(None: an unnamed one); ``give_from`` the day her dose is owed from\n(None: when the reason ends), ``give_from_estimated`` when it is a\nprojection (an expected kidding date, a duty's due date). ``stored``:\na row of this list written by the rule (``deferred_on`` its day), else\njudged live today. ``detail``: the reason's facts (variant, since,\ndisease, task_id, title_key, due, signs, festival, gestation_day,\nmarked_on, mark_id, clause, on, ekd)."
+      },
+      "VaccineReviewIn": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "dosed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosed On"
+          },
+          "schedule_template_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Template Name"
+          },
+          "disease_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disease Target"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
+          },
+          "product_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "VaccineReviewIn",
+        "description": "herd-round-deferrals-and-spacing: the VACCINE record an unlinked pen\nor batch review is for (R22, D6 (c)): its date, the day the doses are\ngiven when later (dosed_on), and what it gives (its schedule template,\ntarget, typed product or registered products: at most one product\nform, as HealthRepeatCheckIn reads them)."
       },
       "ViabilityMetrics": {
         "properties": {

@@ -108,6 +108,11 @@ SMOKE_SCRIPT = REPO_ROOT / ".github" / "scripts" / "split_role_smoke.py"
 # The parent of the revision that creates tablet_devices: one step down drops a
 # real table, one step up creates it again, as a release does.
 BEFORE_TABLET_DEVICES = "d0e2f4a6b8c1"
+# The release the failed-grant test lands (it creates tablet_devices): its
+# deliberately failing upgrade targets this revision, never 'head', so a later
+# revision's DDL (herd-round-deferrals-and-spacing's d4f6a8c0e2b5 adds foreign
+# keys to animals) cannot fail it before the grant step it tests (RI7).
+TABLET_DEVICES = "e7b9d1f3a5c8"
 _ADMIN = urlsplit(ADMIN_URL)
 DB_HOST = _ADMIN.hostname or "localhost"
 DB_PORT = _ADMIN.port or 5432
@@ -1580,12 +1585,38 @@ async def test_a_failed_grant_rolls_the_release_back_and_the_backup_role_is_opti
     grant cannot take (a table owned by another login), the release's new
     table and revision marker roll back too. Then the release lands without
     GOATFARM_DB_BACKUP_ROLE (optional in compose) and the nightly dump, taken
-    as the backup login, still reads the table the release added."""
+    as the backup login, still reads the table the release added.
+
+    herd-round-deferrals-and-spacing repair 1 (RI7): the failing upgrade
+    targets the release it tests (TABLET_DEVICES), and the shared database
+    ends at head whatever the outcome.
+
+    matrix: HRDS-OPS01-FAILED-GRANT
+    """
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory(str(BACKEND_DIR / "alembic"))
+    landing = script.get_revision(TABLET_DEVICES)
+    assert landing is not None and landing.down_revision == BEFORE_TABLET_DEVICES
     ci_topology.healthy()
     names = ci_topology.names
     roles = names.roles
     database = names.split_db
     head = await _revision(database)
+    try:
+        await _failed_grant_rolls_back_then_lands(names, roles, database, head, tmp_path)
+    finally:
+        # RI7: the module's shared database ends at head whatever the outcome
+        # (best effort; ownership is restored first, inside the steps).
+        if await _revision(database) != head:
+            await asyncio.to_thread(
+                _alembic_as_owner, names, database, "upgrade", "head", roles=roles.env()
+            )
+
+
+async def _failed_grant_rolls_back_then_lands(
+    names: CiNames, roles: Roles, database: str, head: str, tmp_path: Path
+) -> None:
     down = await asyncio.to_thread(
         _alembic_as_owner, names, database, "downgrade", BEFORE_TABLET_DEVICES, roles=roles.env()
     )
@@ -1599,7 +1630,7 @@ async def test_a_failed_grant_rolls_the_release_back_and_the_backup_role_is_opti
         await _admin(f'REVOKE INSERT ON TABLE public.animals FROM "{roles.api}"', database)
         assert not await _has_in(database, roles.api, "INSERT", "animals")
         failed = await asyncio.to_thread(
-            _alembic_as_owner, names, database, "upgrade", "head", roles=roles.env()
+            _alembic_as_owner, names, database, "upgrade", TABLET_DEVICES, roles=roles.env()
         )
         assert failed.returncode != 0, failed.stdout
         assert "Runtime role grants failed, so the whole migration was rolled back" in (
@@ -1653,10 +1684,24 @@ async def test_foreign_grants_restore_cleanly_and_an_old_style_restore_is_recove
        the foreign grants no longer abort it, but that login owns everything
        and the next migration, run as the migration login, cannot proceed.
     4. The documented remedy, REASSIGN OWNED as a superuser, lets the
-       migration grant the runtime logins, and every login verifies."""
+       migration grant the runtime logins, and every login verifies.
+
+    herd-round-deferrals-and-spacing repair 1: it starts from the script
+    head (an earlier test that left the database below head is named).
+
+    matrix: HRDS-OPS01-FOREIGN-GRANTS
+    """
+    from alembic.script import ScriptDirectory
+
     ci_topology.healthy()
     names = ci_topology.names
     roles = names.roles
+    script_head = ScriptDirectory(str(BACKEND_DIR / "alembic")).get_current_head()
+    assert await _revision(names.split_db) == script_head, (
+        "the split database must start at the script head: an earlier test "
+        "(test_a_failed_grant_rolls_the_release_back_and_the_backup_role_is_optional) "
+        "left it below head"
+    )
     ghost_owner, ghost_reader = _unique("gfg"), _unique("gfr")
     restorer = _unique("gfl")
     target = f"{names.stem}_oldrunbook_test"

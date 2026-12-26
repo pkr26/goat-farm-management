@@ -50,6 +50,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.config import get_migration_settings
 from app.db import get_sessionmaker
 from app.models import Farm, HealthRoundTarget, Task
+from app.services.health import OWED_DOSE_SESSION_ROUND_KEY
 from app.services.young_stock import COHORT_CATCH_UP_DAYS, cohort_window
 from app.utils import add_months
 
@@ -143,8 +144,36 @@ _ASKED = text(
           WHERE c.task_id = t.task_id AND c.animal_id = t.animal_id
             AND c.component = :programme
       )
+      -- herd-round-deferrals-and-spacing: a unit the round deferred is
+      -- settled; the round no longer asks it (it is owed elsewhere).
+      AND NOT EXISTS (
+          SELECT 1 FROM vaccine_deferrals AS d
+          WHERE d.task_id = t.task_id AND d.animal_id = t.animal_id
+            AND d.programme = :programme
+      )
     """
 )
+# herd-round-deferrals-and-spacing: the reasons the farm's herd rounds
+# deferred the animal's programme for (owed at a 1st or 15th session).
+_DEFERRED = text(
+    """
+    SELECT d.reason
+    FROM vaccine_deferrals AS d
+    JOIN tasks AS k ON k.id = d.task_id
+    WHERE d.animal_id = :animal AND k.farm_id = :farm AND d.programme = :programme
+      AND k.animal_id IS NULL AND k.purchase_batch_id IS NULL
+    """
+)
+
+
+async def _deferred_reasons(farm_id: int, animal_id: int, programme: str) -> set[str]:
+    async with get_sessionmaker()() as db:
+        rows = (
+            await db.execute(
+                _DEFERRED, {"animal": animal_id, "farm": farm_id, "programme": programme}
+            )
+        ).scalars()
+        return {str(reason) for reason in rows}
 
 
 async def _asking_rounds(farm_id: int, animal_id: int, programme: str) -> list[int]:
@@ -275,7 +304,15 @@ async def test_the_report_agrees_with_the_board_across_a_year_of_birth_dates(
             if pair in due and due[pair].round_month == NOV:
                 assert asked, context
             if pair in due and due[pair].round_month == DEC:
-                assert nov_end < first <= dec_end, context
+                # herd-round-deferrals-and-spacing re-baseline: a kid November's
+                # ET round still asks has its November FMD deferred (FMD waits 7
+                # days after an ET ask, CAL-FMD): owed at a 1st or 15th session,
+                # the report shows it as a gap for December's round until that
+                # owed round is issued (its docstring).
+                deferred = await _deferred_reasons(farm_id, animal_id, programme)
+                assert nov_end < first <= dec_end or (
+                    programme == "FMD" and deferred == {"FMD_CLOSTRIDIAL_SPACING"}
+                ), (*context, deferred)
             if first <= dec_end:
                 assert asked or pair in missed or (pair in due and due[pair].round_month == DEC), (
                     context
@@ -363,6 +400,11 @@ async def test_booster_edges_match_the_sweep(
     )
     await seed_dose(farm_id, early, "FMD", date(2026, 5, 1))
     await seed_dose(farm_id, early, "FMD", date(2026, 10, 1))
+    # herd-round-deferrals-and-spacing re-baseline: her ET course is on record,
+    # so no kids' ET round asks her ET while November's booster round asks her
+    # FMD booster (the one deferral rule holds FMD 7 days after an ET ask).
+    await seed_dose(farm_id, early, ET, date(2026, 4, 30))
+    await seed_dose(farm_id, early, ET, date(2026, 5, 28))
     freeze_business_date(monkeypatch, FARM_DAY)
     await run_ensure(farm_id)
 
@@ -923,6 +965,12 @@ _OPEN_ASKS = text(
           WHERE c.task_id = t.task_id AND c.animal_id = t.animal_id
             AND c.component = comp.value
       )
+      -- herd-round-deferrals-and-spacing: a deferred unit is settled.
+      AND NOT EXISTS (
+          SELECT 1 FROM vaccine_deferrals AS d
+          WHERE d.task_id = t.task_id AND d.animal_id = t.animal_id
+            AND d.programme = comp.value
+      )
     """
 )
 _EXCLUSIONS = text(
@@ -991,6 +1039,29 @@ async def _open_asks(farm_id: int) -> dict[tuple[int, str], list[_Ask]]:
             _Ask(int(task_id), title_key, due_on)
         )
     return found
+
+
+# herd-round-deferrals-and-spacing: every pair the farm's herd rounds
+# deferred for FMD-clostridial spacing (owed at a 1st or 15th session).
+_SPACING_DEFERRED = text(
+    """
+    SELECT DISTINCT d.animal_id, d.programme
+    FROM vaccine_deferrals AS d
+    JOIN tasks AS k ON k.id = d.task_id
+    WHERE k.farm_id = :farm AND k.animal_id IS NULL AND k.purchase_batch_id IS NULL
+      AND d.reason = 'FMD_CLOSTRIDIAL_SPACING' AND d.programme = 'FMD'
+    """
+)
+
+
+async def _spacing_deferred(farm_id: int) -> set[tuple[int, str]]:
+    """The FMD doses a herd round left out while an ET round still asked the
+    kid (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    The report shows such a dose as a gap for the next kids' round until the
+    owed-dose round is issued (its docstring); no kids' round asks it."""
+    async with get_sessionmaker()() as db:
+        rows = (await db.execute(_SPACING_DEFERRED, {"farm": farm_id})).all()
+    return {(int(animal_id), str(programme)) for animal_id, programme in rows}
 
 
 _Exclusion = tuple[int, date, str, str]
@@ -1408,12 +1479,16 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
         assert named == expected, (goat.tag, item)
 
     # Another November sweep issues the rounds section 2 and 3 promised it.
+    # herd-round-deferrals-and-spacing re-baseline: except an FMD dose the
+    # round defers while November's ET round asks the kid (owed at a 1st or
+    # 15th session, a gap in the report until then).
     await run_ensure(farm_id)
     asks = await _open_asks(farm_id)
+    spaced = await _spacing_deferred(farm_id)
     for pair, item in [*due.items(), *boosters.items()]:
         context = (goats[pair[0]].tag, pair[1], item)
         if item.round_month == NOV:
-            assert asks.get(pair), context
+            assert asks.get(pair) or pair in spaced, context
         if item.round_month is None:
             assert not asks.get(pair), context
     for pair, item in missed.items():
@@ -1423,20 +1498,31 @@ async def test_every_line_matches_the_board_and_the_sweeps_that_follow(
         if item.next_round is not None and not item.next_round.next_sweep:
             assert here == [], context
 
-    # December's sweep asks for every dose the report gave to December.
+    # December's sweep asks for every dose the report gave to December, but
+    # (herd-round-deferrals-and-spacing re-baseline) an FMD dose still held
+    # for an ET round's ask, owed at a session.
     freeze_business_date(monkeypatch, DEC)
     await run_ensure(farm_id)
     asks = await _open_asks(farm_id)
+    spaced = await _spacing_deferred(farm_id)
     for pair, item in [*due.items(), *boosters.items()]:
         context = (goats[pair[0]].tag, pair[1], item)
         if item.round_month is not None:
-            assert asks.get(pair), context
+            assert asks.get(pair) or pair in spaced, context
         else:
             assert not asks.get(pair), context
     for pair, item in missed.items():
         context = (goats[pair[0]].tag, pair[1], item)
         here = asks.get(pair, [])
         assert not [ask for ask in here if ask.title_key in _KIDS_KEYS], context
+        # herd-round-deferrals-and-spacing re-baseline: a dose a round left
+        # out by hand with kind OTHER (the default) is owed: December's
+        # owed-dose session asks it, a gap in the report until that round is
+        # issued (its docstring). Only such a dose is asked there.
+        owed = [ask for ask in here if ask.title_key == OWED_DOSE_SESSION_ROUND_KEY]
+        if owed:
+            assert pair in exclusions or pair in spaced, context
+            here = [ask for ask in here if ask not in owed]
         if item.next_round is not None and not item.next_round.next_sweep:
             assert here == [], context
     # The mix really exercised each kind of line.

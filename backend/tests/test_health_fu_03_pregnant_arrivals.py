@@ -235,7 +235,7 @@ async def test_a_doe_past_gestation_day_45_is_marked_only_for_the_live_vaccines(
     reviews mark her LIVE_VACCINE; the day-40 FMD (killed) marks nobody."""
     owner = await owner_with_farm(client)
     bought = today() - timedelta(days=3)
-    batch_id, (doe, _mate) = await buy_batch(client, owner, bought, count=2)
+    batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
     await record_on_arrival(doe, gestation_day=50, recorded_on=bought)
 
     assert (
@@ -244,9 +244,24 @@ async def test_a_doe_past_gestation_day_45_is_marked_only_for_the_live_vaccines(
         )
         == []
     )
-    for key in ("quarantine_ppr_vaccine", "quarantine_goat_pox_vaccine"):
-        body = await review(client, owner, batch_id, await duty(owner, batch_id, key))
-        assert notes_of(body) == [(doe, "LIVE_VACCINE", 53)], key
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # replaced the LIVE_VACCINE mark. The day-10 PPR lists her unmarked (PPR
+    # waits only from gestation day 90); the day-30 Goat Pox leaves her out,
+    # in kid (LIVE_VACCINE_POSSIBLE_PREGNANCY), and her batch mate too, bought
+    # as an adult and not yet scanned open.
+    ppr = await review(
+        client, owner, batch_id, await duty(owner, batch_id, "quarantine_ppr_vaccine")
+    )
+    assert notes_of(ppr) == []
+    assert ppr["target_animal_ids"] == [doe, mate]
+    pox = await review(
+        client, owner, batch_id, await duty(owner, batch_id, "quarantine_goat_pox_vaccine")
+    )
+    assert notes_of(pox) == []
+    assert sorted((d["animal_id"], d["reason"]) for d in pox["deferred"]) == [
+        (doe, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+        (mate, "LIVE_VACCINE_POSSIBLE_PREGNANCY"),
+    ]
     fmd = await duty(owner, batch_id, "quarantine_fmd_vaccine")
     assert notes_of(await review(client, owner, batch_id, fmd)) == []
 
@@ -356,8 +371,11 @@ async def test_a_vaccine_round_carries_no_deworming_mark(client: httpx.AsyncClie
 def test_the_mark_kinds_follow_the_programmes() -> None:
     assert pregnancy_note_kinds(["Deworming"], batch_duty=True) == {"NO_BENZIMIDAZOLE"}
     assert pregnancy_note_kinds(["Deworming"], batch_duty=False) == {"NO_BENZIMIDAZOLE"}
-    assert pregnancy_note_kinds(["PPR"], batch_duty=True) == {"LIVE_VACCINE"}
-    assert pregnancy_note_kinds(["Goat Pox"], batch_duty=True) == {"LIVE_VACCINE"}
+    # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+    # replaced the LIVE_VACCINE mark (a doe in kid is left out of a live
+    # vaccine), so a live vaccine's review carries no pregnancy mark.
+    assert pregnancy_note_kinds(["PPR"], batch_duty=True) == frozenset()
+    assert pregnancy_note_kinds(["Goat Pox"], batch_duty=True) == frozenset()
     assert pregnancy_note_kinds([ET], batch_duty=True) == {"PRE_KIDDING_ET"}
     assert pregnancy_note_kinds(["FMD"], batch_duty=True) == frozenset()
     # Herd vaccine rounds carry no live-vaccine mark (Q14); a herd round's ET
@@ -1123,7 +1141,10 @@ async def test_a_round_dose_after_a_backdated_duty_record_keeps_the_animal_on_it
     owner = await owner_with_farm(client)
     farm_id = await farm_id_of(owner)
     bought = today() - timedelta(days=35)
-    batch_id, animals = await buy_batch(client, owner, bought, count=2)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, since a doe bought
+    # as an adult may be in kid for 213 days and the one deferral rule leaves
+    # her out of goat pox (a live vaccine) on the round and the duty alike.
+    batch_id, animals = await buy_batch(client, owner, bought, count=2, sex="M")
     # The round needs a member of its own; the batch is in quarantine.
     await make_animal(client, owner, tag="HERD-1")
     async with get_sessionmaker()() as db:
@@ -1211,7 +1232,10 @@ def test_q14_states_each_mark_with_the_codes_numbers() -> None:
         f"a doe below gestation day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} on the dose day "
         "is marked \"no albendazole for this doe: fenbendazole in its place, with the farm's "
         'second dewormer"',
-        "a pregnant doe is marked at any gestation day: ask the vet before this live vaccine",
+        # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
+        # replaced the live-vaccine mark.
+        "On the day-10 PPR and day-30 Goat Pox no mark is shown any more: the deferral rule "
+        "above leaves her out of the live vaccine instead, and the review lists why",
         f"pending and due within {ET_REPEAT_WINDOW_DAYS} days of the dose day, or overdue, is "
         "marked with its date: give one ET dose and record it once",
         f"within {ET_REPEAT_WINDOW_DAYS} days of another, before or after it",
@@ -1263,7 +1287,10 @@ def test_the_field_guide_explains_the_marks() -> None:
     flat = " ".join(section.split())
     for phrase in (
         f"below day {NO_ALBENDAZOLE_BEFORE_GESTATION_DAY} of her pregnancy",
-        '"Pregnant (day 95): ask the vet before this live vaccine."',
+        # herd-round-deferrals-and-spacing re-baseline: the guide's P4 says
+        # which vaccines wait for her, in place of the live-vaccine mark.
+        "She gets no Goat Pox while she is, or may be, in kid, no PPR from day 90 of her "
+        "pregnancy, and no vaccine at all from 2 weeks before kidding to 2 weeks after",
         "Give one ET dose, record it once, and ask the vet which",
         f"within {ET_REPEAT_WINDOW_DAYS} days of another",
         "The vet ordered another ET dose",

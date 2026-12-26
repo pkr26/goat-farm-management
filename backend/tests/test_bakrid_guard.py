@@ -510,8 +510,14 @@ def test_the_signoff_page_states_the_module_and_marks_it_built() -> None:
     # (deliberate: the server-filled withdrawal, the refused drugs and the
     # Bakrid lot's withdrawal caution), placed before bakrid-guard-core's.
     assert "built by medicine-register; the guard module" in answer, answer
+    # herd-round-deferrals-and-spacing re-baseline (R17): it marks built only
+    # the holds on every vaccine list and the catch-up owed round.
+    assert (
+        "The holds on every vaccine list (no FMD for 60 days and no vaccine for 28 days before "
+        "Bakrid for the lot) and the owed round on the day after the holds end built by "
+        "herd-round-deferrals-and-spacing."
+    ) in answer, answer
     for cluster in (
-        "herd-round-deferrals-and-spacing",
         "dated-repeats-and-young-stock-guards",
         "herd-vaccines-01-cadence",
     ):

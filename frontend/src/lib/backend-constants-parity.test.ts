@@ -17,6 +17,13 @@ import {
   PREPARTUM_MOVE_LEAD_DAYS,
 } from "./pregnancy-estimate";
 import { RECHECK_DEFAULT_DAYS, RECHECK_LATEST_GESTATION_DAY } from "./pregnancy-recheck";
+import {
+  BATCH_FEVER_RECHECK_DAYS,
+  FEVER_THRESHOLD_C,
+  FITNESS_BCS_MIN,
+  FITNESS_FAMACHA_MIN,
+  FITNESS_RECHECK_MIN_DAYS,
+} from "./vaccine-deferrals";
 
 const backendConstant = (file: string, name: string): number => {
   const source = readFileSync(
@@ -93,6 +100,23 @@ describe("frontend mirrors of backend constants", () => {
     expect(RECHECK_LATEST_GESTATION_DAY).toBe(
       backendConstant("services/breeding.py", "RECHECK_LATEST_GESTATION_DAY"),
     );
+  });
+
+  // herd-round-deferrals-and-spacing matrix: HRDS-F6
+  it("the Not-fit panel's numbers match the one deferral rule (herd-round-deferrals-and-spacing)", () => {
+    const rule = "services/vaccine_deferrals.py";
+    expect(FEVER_THRESHOLD_C).toBe(backendConstant(rule, "FEVER_THRESHOLD_C"));
+    expect(FITNESS_FAMACHA_MIN).toBe(backendConstant(rule, "FITNESS_FAMACHA_MIN"));
+    expect(FITNESS_BCS_MIN).toBe(backendConstant(rule, "FITNESS_BCS_MIN"));
+    expect(FITNESS_RECHECK_MIN_DAYS).toBe(backendConstant(rule, "FITNESS_RECHECK_MIN_DAYS"));
+    expect(BATCH_FEVER_RECHECK_DAYS).toBe(backendConstant(rule, "BATCH_FEVER_RECHECK_DAYS"));
+    // The backend states the decimals; the regex reads the whole part only.
+    const source = readFileSync(
+      join(process.cwd(), "..", "backend", "app", "services", "vaccine_deferrals.py"),
+      "utf8",
+    );
+    expect(source).toMatch(/^FEVER_THRESHOLD_C = 40\.0$/m);
+    expect(source).toMatch(/^FITNESS_BCS_MIN = 2\.0$/m);
   });
 
   it("a refresh's flight under the cookie lock fits the server's default replay grace (security-12)", () => {

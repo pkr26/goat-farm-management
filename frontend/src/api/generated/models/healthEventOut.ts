@@ -56,4 +56,5 @@ export interface HealthEventOut {
   reserve_justification_kind?: string | null;
   reserve_justification?: string | null;
   prescription_state?: string | null;
+  deferral_reasons?: string[];
 }

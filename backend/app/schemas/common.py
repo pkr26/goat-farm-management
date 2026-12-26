@@ -224,6 +224,15 @@ OWNER_DELETE_BLOCKED_REASON = "OWNER_DELETE_BLOCKED"
 # dose within 14 days of its date. {tags: the animals' tags, dates: each one's
 # ISO dose date (aligned with tags), more: how many more were not listed}.
 ET_REPEAT_REASON = "ET_REPEAT"
+# herd-round-deferrals-and-spacing (409): a vaccine record names a goat the
+# one deferral rule leaves out on its dose day (a disease hold, the quiet
+# period, the Bakrid lot, a possible pregnancy, FMD within 7 days of an ET or
+# tetanus dose, a 'Not fit today' mark...), and the record does not name her
+# in vaccine_deferral_given_ids ('Vaccinated anyway'). {animal_ids: the goats'
+# ids as decimal strings, tags: their tags, reasons: each one's first reason,
+# give_from: each one's owed-from ISO date or '' (all aligned), count: how
+# many goats}.
+VACCINE_DEFERRED_REASON = "VACCINE_DEFERRED"
 # breeding-fu-02 (409): a dam that kidded in her purchase quarantine waits for
 # her batch's pending release, which must come first: her weaning duty cannot
 # be completed or skipped before it, and a new pregnancy is recorded after it.

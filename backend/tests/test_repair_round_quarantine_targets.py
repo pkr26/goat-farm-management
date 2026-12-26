@@ -267,7 +267,10 @@ async def test_an_arrival_already_dosed_through_the_round_is_left_alone(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     herd = await make_animal(client, headers, tag="REPAIR-PARTIAL")
-    batch = await make_batch(client, headers, count=2, create_animals=True)
+    # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
+    # rule's bought-doe clause (may be in kid: no PPR until a service, scan or
+    # kidding dates her) does not leave the arrival out of her PPR dose.
+    batch = await make_batch(client, headers, count=2, create_animals=True, sex="M")
     async with get_sessionmaker()() as db:
         arrivals = list(
             (

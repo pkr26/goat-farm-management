@@ -180,6 +180,12 @@ const en = {
   "tasks.skip.inFlight": "Skipping…",
   "tasks.skip.retry": "Retry skip",
   "tasks.skip.errorSuffix": "Check the reason, then try again.",
+  // herd-round-deferrals-and-spacing (verification round 2, P2 step 4): what a
+  // person's skip of a vaccine list does to the goats it left out.
+  "tasks.skip.vaccineRoundHint":
+    "Skipping a vaccine round means the herd does not get this dose this time: the goats it left out are not asked again for it. To put it off (no vaccine in stock, a disease on the farm), leave it open instead.",
+  "tasks.skip.owedRoundHint":
+    "Skipping an owed-doses list keeps its goats owed: they are listed again at the next 1st or 15th.",
 
   "tasks.reject.title": "Reject duty",
   "tasks.reject.body":
@@ -892,19 +898,213 @@ const en = {
   "health.review.drenchGapDrenchNoProduct": "Dewormed on {date}: less than a week from this vaccine",
   "health.review.drenchGapVaccine": "{programme} vaccine on {date}: less than a week from this deworming",
   "health.form.drenchGapVaccineWarning":
-    "{count} listed goats were dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+    "{count} listed goats were dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
   "health.form.drenchGapVaccineWarningOne":
-    "{count} listed goat was dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+    "{count} listed goat was dewormed less than a week from {date} (marked below). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
   "health.form.drenchGapDrenchWarning":
     "{count} listed goats had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
   "health.form.drenchGapDrenchWarningOne":
     "{count} listed goat had a PPR, Goat Pox, FMD, HS or CCPP vaccine less than a week from {date} (marked below). Keep at least a week between those vaccines and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
   "health.form.drenchGapAnimalDrench":
-    "This goat was dewormed on {date} ({product}). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+    "This goat was dewormed on {date} ({product}). Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
   "health.form.drenchGapAnimalDrenchNoProduct":
-    "This goat was dewormed on {date}. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: always vaccinate at a government camp or in an outbreak.",
+    "This goat was dewormed on {date}. Keep at least a week between a deworming and a PPR, Goat Pox, FMD, HS or CCPP vaccine when you can. Only a warning: at a government camp, the goats the app lists are vaccinated without waiting. Never vaccinate a sick goat, or its pen while a disease hold is open; vaccinate other pens only if the AHD vet agrees.",
   "health.form.drenchGapAnimalVaccine":
     "This goat had a {programme} vaccine on {date}. Keep at least a week between that vaccine and a deworming when you can. Only a warning: a goat with eyelid score 4-5 or bottle jaw is dewormed at once.",
+  // herd-round-deferrals-and-spacing: the one deferral rule's lists, the
+  // 'Before you vaccinate' procedure, 'Not fit today' marks and owed doses.
+  "health.vaxGuide.title":
+    "Before you vaccinate",
+  "health.vaxGuide.step1":
+    "Open the list from its duty. The goats the app leaves out today are shown under it, each with the reason and the day her dose is owed. Never give one of them a dose:",
+  "health.vaxGuide.reason.diseaseHold":
+    "a goat under a disease hold (no vaccine at all until it is cleared);",
+  "health.vaxGuide.reason.mayBeInKid":
+    "a doe that may be in kid (no goat pox, and PPR only when the list shows her);",
+  "health.vaxGuide.reason.nearKidding":
+    "any doe from 2 weeks before kidding to 2 weeks after (no vaccine at all);",
+  "health.vaxGuide.reason.earlyPregnancy":
+    "a doe served less than 42 days ago;",
+  "health.vaxGuide.reason.bakridLot":
+    "the Bakrid lot in the weeks before Bakrid;",
+  "health.vaxGuide.reason.spacing":
+    "FMD within a week of an ET or tetanus dose;",
+  "health.vaxGuide.reason.marketReady":
+    "males ready for sale (no FMD);",
+  "health.vaxGuide.reason.notFit":
+    "a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).",
+  "health.vaxGuide.step2":
+    "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
+  "health.vaxGuide.step3":
+    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.",
+  "health.vaxGuide.step4":
+    "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:",
+  "health.vaxGuide.step4Drench":
+    "eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);",
+  "health.vaxGuide.step4Fever":
+    "a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;",
+  "health.vaxGuide.step4Other":
+    "any other sick goat: tell the owner or the vet the same day.",
+  "health.vaxGuide.step5":
+    "Before you record, leave out, with the reason, any listed goat you did not vaccinate (not found, tag unreadable): the app asks for her at the next 1st or 15th. Then vaccinate the other listed goats and record the list. Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees.",
+  "health.vaxGuide.step6":
+    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
+  "health.deferral.diseaseHold":
+    "Disease hold (suspected {disease}) since {since}: no vaccine until it is cleared",
+  "health.deferral.diseaseHoldNoDetail":
+    "Disease hold: no vaccine until it is cleared",
+  "health.deferral.inContact":
+    "In contact with a goat under a disease hold: no vaccine until it is cleared",
+  "health.deferral.nearTerm":
+    "Due to kid about {ekd}: no vaccine from 2 weeks before kidding to 2 weeks after",
+  "health.deferral.kidded":
+    "Kidded on {on}: no vaccine for 2 weeks after kidding",
+  "health.deferral.aborted":
+    "Lost her pregnancy on {on}: no vaccine for 2 weeks",
+  "health.deferral.kiddingPen":
+    "In the kidding pen and not kidded yet: no vaccine until 2 weeks after she kids",
+  "health.deferral.bakridFmd":
+    "Bakrid lot (Bakrid {festival}): no FMD in the 60 days before Bakrid",
+  "health.deferral.bakridVaccine":
+    "Bakrid lot (Bakrid {festival}): no vaccine in the 28 days before Bakrid",
+  "health.deferral.marketReady":
+    "Market-ready: sale expected within 60 days (no FMD)",
+  "health.deferral.pprLate":
+    "Day {day} of her pregnancy: no PPR from day 90",
+  "health.deferral.pprPossible":
+    "May be in kid and already had an adult PPR dose: no PPR until after kidding",
+  "health.deferral.livePossible":
+    "May be in kid: no {programme} (a live vaccine) while she may be in kid",
+  "health.deferral.livePossibleUnnamed":
+    "May be in kid: no unnamed vaccine (it may be a live one)",
+  "health.deferral.pprDayUnknown":
+    "May be in kid and no service is recorded (her day is unknown): no PPR until her service, scan or kidding is recorded",
+  "health.deferral.early":
+    "Served {day} days ago: no vaccine before day 42 of her pregnancy",
+  "health.deferral.spacingDose":
+    "ET or tetanus dose on {on}: FMD waits 7 days after it",
+  "health.deferral.spacingListed":
+    "An ET or tetanus dose is due for her ({due}): FMD waits 7 days after it",
+  "health.deferral.fitness":
+    "Marked not fit on {marked_on} ({signs}): waits for a re-check",
+  "health.deferral.unknown":
+    "Left out of this vaccine today ({reason})",
+  "health.deferral.owedFrom":
+    "owed from {date}",
+  "health.deferral.owedFromEstimated":
+    "owed from about {date}",
+  "health.deferral.owedWhenEnds":
+    "owed once the reason ends",
+  "health.deferral.line":
+    "{tag} ({programme}): {text}; {owed}",
+  "health.deferral.anyVaccine":
+    "any vaccine",
+  "health.fitness.legend":
+    "Not fit today",
+  "health.fitness.sign.FAMACHA_4_5":
+    "Eyelid colour 4 or 5 (FAMACHA)",
+  "health.fitness.sign.BOTTLE_JAW":
+    "Bottle jaw (swelling under the jaw)",
+  "health.fitness.sign.BCS_UNDER_2":
+    "Very thin (body score under 2)",
+  "health.fitness.sign.FEVER":
+    "Fever (40.0 °C or more)",
+  "health.fitness.sign.ILL":
+    "Dull or sick",
+  "health.fitness.temperature":
+    "Rectal temperature taken (°C)",
+  "health.fitness.mark":
+    "Not fit today",
+  "health.fitness.markCount":
+    "Mark {count} goats not fit today",
+  "health.fitness.markCountOne":
+    "Mark {count} goat not fit today",
+  "health.fitness.done":
+    "Marked: the vaccines these signs stop wait for her",
+  "health.fitness.doneKilledOnly":
+    "Marked. FMD, ET and other killed vaccines can still be given today: only a fever or a sick goat stops them",
+  "health.fitness.vetReview":
+    "She failed the check a second time: the vet is asked to examine her",
+  "health.fitness.feverWithSigns":
+    "A fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart and tell the owner now; the owner places the suspected-disease hold",
+  "health.fitness.pickGoats":
+    "Tick the goats that are not fit, then the signs you saw",
+  "health.fitness.goat":
+    "{tag} is not fit",
+  "health.fitness.void":
+    "Void this mark",
+  "health.fitness.voidReason":
+    "Why is this mark wrong?",
+  "health.fitness.openMarks":
+    "'Not fit today' marks of the last 2 weeks",
+  "health.fitness.openMark":
+    "{tag}: {signs} on {date}",
+  "health.fitness.temperatureRange":
+    "Write the temperature between 30.0 and 45.0 °C, with one decimal at most",
+  "health.fitness.voided":
+    "Mark voided: she is judged again at the next 1st or 15th",
+  "health.round.progressDeferred":
+    "{count} goats are left out of a vaccine for now (owed later)",
+  "health.round.progressDeferredOne":
+    "{count} goat is left out of a vaccine for now (owed later)",
+  "health.round.exclusionKind":
+    "Why left out",
+  "health.round.exclusionKind.OTHER":
+    "Not found, tag unreadable or other (asked again at the next 1st or 15th)",
+  "health.round.exclusionKind.NOT_ELIGIBLE":
+    "Not eligible (the vet's decision, or too young)",
+  "health.round.exclusionKind.NO_DOSE_OWED":
+    "No dose owed (owner only)",
+  "health.round.exclusionKind.LEFT_THE_HERD":
+    "Left the herd",
+  "health.round.exclusionKindSickHint":
+    "A sick goat: use 'Not fit today' instead, so her dose is owed and the vet is asked if she fails again",
+  "health.round.owedExcludeHint":
+    "On an owed list, leaving a goat out for any reason but 'Not eligible' or 'No dose owed' keeps her dose owed: she is listed again at the next 1st or 15th",
+  "health.round.owedNoAdd":
+    "This owed list holds only the goats it was issued for: nobody can be added",
+  "health.round.endedElsewhere":
+    "No {component} for her on this list: she was left out of “{round}” as “{kind}” ({reason}).",
+  "health.round.openHolds":
+    "Disease hold open on {count} goats ({tags}): never vaccinate them, or their pen while the hold is open; vaccinate other pens only if the AHD vet agrees",
+  "health.round.openHoldsOne":
+    "Disease hold open on {count} goat ({tags}): never vaccinate her, or her pen while the hold is open; vaccinate other pens only if the AHD vet agrees",
+  "health.form.deferredHeading":
+    "Left out today (do not dose)",
+  "health.form.vaccinatedAnyway":
+    "Vaccinated anyway (already given: never dose a goat the app leaves out)",
+  "health.form.vaccinatedAnywayHint":
+    "Tick only a dose already given (a camp team, the vet's order): her record keeps the reasons it overrode",
+  "health.form.vaccineDeferralWarning":
+    "The app leaves this goat out of this vaccine today: {text}",
+  "health.form.alreadyDosedOrDeferredAll":
+    "Every goat of this batch already had this dose or is left out today: recording closes the duty with no new dose",
+  "taskGen.owed_vaccine_dose_session":
+    "Owed {components} doses ({session}) — listed animals only: each was left out of an earlier vaccination and is due now; check each goat before dosing",
+  "taskGen.owed_vaccine_dose_session_part":
+    "Owed {components} doses ({session}, part {part}) — listed animals only: each was left out of an earlier vaccination and is due now; check each goat before dosing",
+  "taskGen.vaccine_fitness_vet_review":
+    "Vet: examine {tag} — failed the vaccination fitness check {count} times ({programmes}); record a deworming or treatment from this duty, or keep her waiting",
+  "serverErrors.vaccineDeferred":
+    "{tag} is left out of this vaccine today ({reason}). Leave her out, or tick 'Vaccinated anyway' if she was already given it.",
+  "serverErrors.vaccineDeferredMany":
+    "{count} goats are left out of this vaccine today. Review again: leave them out, or tick 'Vaccinated anyway' for each one already given it.",
+  "serverErrors.vaccineDeferralGivenNotTarget":
+    "'Vaccinated anyway' names a goat this record does not dose.",
+  "serverErrors.fitnessFeverTemperature":
+    "A fever is a rectal temperature of 40.0 °C or more: enter the temperature you took, or untick fever.",
+  "serverErrors.fitnessTemperatureIsFever":
+    "A temperature of 40.0 °C or more is a fever: tick fever.",
+  "serverErrors.exclusionNoDoseOwedOwner":
+    "Only the farm owner can leave a goat out as 'No dose owed'.",
+  "serverErrors.exclusionKindVaccineOnly":
+    "Only a vaccination round takes 'Not eligible' or 'No dose owed'; leave a goat out of a worm check with a reason.",
+  "serverErrors.owedRoundAddition":
+    "An owed-doses list holds only the goats it was issued for: nobody can be added.",
+  "serverErrors.fitnessMarkVoidForbidden":
+    "Only the farm owner, or whoever recorded this mark on the same day, can void it.",
+  "serverErrors.fitnessMarkAlreadyVoided":
+    "This mark is already voided.",
   // health-08-worm-checks: how to work a worm check (the herd round's guide).
   "health.wormCheck.title": "How to work this worm check",
   "health.wormCheck.sample":

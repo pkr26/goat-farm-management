@@ -685,32 +685,43 @@ async def test_q2_first_sweep_lists_adults_with_one_dose_from_8_march_to_10_nove
         "10NOV": date(2026, 11, 10),
         "11NOV": date(2026, 11, 11),
     }
-    animals = {label: await _adult(client, headers, f"Q2-{label}") for label in doses}
-    old = await _adult(client, headers, "Q2-OLD", date_of_birth="2019-01-01")
-    primed = await _adult(client, headers, "Q2-PRIMED")
     programmes = ("FMD", ET)
-    await _event(farm_id, animals["8MAR"], "Goat Pox", date(2026, 11, 1))
-    for programme in programmes:
+    # herd-round-deferrals-and-spacing re-baseline: one set of animals per
+    # programme (it was one set for both). An animal whose ET booster round
+    # asks it in the same week as its FMD booster round has its FMD deferred
+    # (the one deferral rule: FMD waits 7 days after an ET ask, CAL-FMD), and
+    # the next month's FMD round would list it again.
+    sets: dict[str, dict[str, int]] = {}
+    for programme, short in (("FMD", "FMD"), (ET, "ET")):
+        animals = {label: await _adult(client, headers, f"Q2-{short}-{label}") for label in doses}
+        animals["OLD"] = await _adult(
+            client, headers, f"Q2-{short}-OLD", date_of_birth="2019-01-01"
+        )
+        animals["PRIMED"] = await _adult(client, headers, f"Q2-{short}-PRIMED")
+        await _event(farm_id, animals["8MAR"], "Goat Pox", date(2026, 11, 1))
         for label, on in doses.items():
             await _event(farm_id, animals[label], programme, on)
-        await _event(farm_id, old, programme, date(2026, 10, 1))
-        await _event(farm_id, primed, programme, date(2026, 10, 1))
-        await _event(farm_id, primed, programme, date(2026, 10, 26))
+        await _event(farm_id, animals["OLD"], programme, date(2026, 10, 1))
+        await _event(farm_id, animals["PRIMED"], programme, date(2026, 10, 1))
+        await _event(farm_id, animals["PRIMED"], programme, date(2026, 10, 26))
+        sets[programme] = animals
     await age_animal_introduction(farm_id, date(2026, 12, 1))
 
     freeze_business_date(monkeypatch, date(2026, 12, 1))
     await run_ensure(farm_id)
     for programme in programmes:
+        animals = sets[programme]
         december = await _young_stock_round(farm_id, BOOSTER, programme, "December", 2026)
         assert december is not None, programme
         assert await round_target_ids(december.id) == sorted(
-            [animals["8MAR"], animals["10NOV"], old]
+            [animals["8MAR"], animals["10NOV"], animals["OLD"]]
         ), programme
     assert await _young_stock_round(farm_id, BOOSTER, "Goat Pox", "December", 2026) is None
 
     freeze_business_date(monkeypatch, date(2027, 1, 1))
     await run_ensure(farm_id)
     for programme in programmes:
+        animals = sets[programme]
         january = await _young_stock_round(farm_id, BOOSTER, programme, "January", 2027)
         assert january is not None, programme
         assert await round_target_ids(january.id) == [animals["11NOV"]], programme
@@ -1733,7 +1744,14 @@ async def test_q4_a_pregnant_does_december_booster_round_leaves_her_out(
     current = _squash(_field(q4, "Current behaviour"))
     assert "`_booster_due` in `backend/app/services/young_stock.py`" in current
     assert "the 1 December 2026 ET booster round does not list her" in current
-    assert "her quiet period starts on 7 December, inside the round's first week" in current
+    # herd-round-deferrals-and-spacing re-baseline (R13): the round's first
+    # week no longer decides; a deferral row leaves her out from the day her
+    # quiet period starts.
+    assert (
+        "her quiet period starts on 7 December, and had the round listed her, a deferral row "
+        "would leave her out from that day"
+    ) in current
+    assert "with a QUIET_PERIOD row from the day her quiet period starts" in current
     # Before hfu-08 the round listed her: a fourth dose.
     assert (
         f"{COUNT_WORD[len(doses) + 1]} ET-containing doses in 30 days, the last 19 days before "

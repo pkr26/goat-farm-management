@@ -65,6 +65,7 @@ from app.services.health_rounds import (
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import deferral_rows, owed_listing, owed_rounds
 from .test_cadence import age_farm_creation, freeze_business_date, round_target_ids, run_ensure
 from .test_health_event_void import adult, ago, record_pen, voided_ok
 from .test_health_extended import (
@@ -1428,7 +1429,15 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     14): she kids on 29 August, so September's round, three days later,
     leaves her out (in_vaccine_quiet_period) and October's lists her.
     Before, September's round listed her (she had not kidded in this
-    test)."""
+    test).
+
+    herd-round-deferrals-and-spacing re-baseline (R13, S-BOOSTER-QUIET):
+    September's round lists her and the one deferral rule writes her
+    QUIET_PERIOD row (owed from kidding + 14, 12 September). On 15 September
+    her own 'ET + TT after kidding' duty asks her ET, so no owed-dose round
+    lists it (one ask per dose; the owed round of that day lists the PPR
+    August's round left her out of, late in pregnancy); October's booster
+    round lists her, as before."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -1476,26 +1485,42 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     kidded = await post_kidding(client, owner, breeding_id, iso(kidding))
     assert kidded.status_code == 201, kidded.text
     # September's round (window to 8 September, 240 days back) holds her
-    # booster date, but she kidded three days before it: her quiet period.
+    # booster date and lists her, but she kidded three days before it: the
+    # one deferral rule leaves her out for her quiet period (a QUIET_PERIOD
+    # row, owed from kidding + 14).
     freeze_business_date(monkeypatch, date(2026, 9, 1))
     await run_ensure(farm_id)
-    assert await et_booster_rounds_listing_her() == []
-    # October's round, 33 days after kidding, lists her. (Her kidding
-    # skipped the pre-kidding duties she never closed.)
-    freeze_business_date(monkeypatch, date(2026, 10, 1))
+    (september,) = await et_booster_rounds_listing_her()
+    row = (await deferral_rows(september))[(doe, ET)]
+    assert (row.reason, row.give_from) == ("QUIET_PERIOD", kidding + timedelta(days=14))
+    # 15 September: her own 'ET + TT after kidding' duty, due that day, asks
+    # her ET, so the owed-dose round lists only the PPR August's round left
+    # her out of (late pregnancy). (Her kidding skipped the pre-kidding
+    # duties she never closed.)
+    freeze_business_date(monkeypatch, date(2026, 9, 15))
     await run_ensure(farm_id)
-    assert len(await et_booster_rounds_listing_her()) == 1
+    owed = owed_listing(await owed_rounds(farm_id), date(2026, 9, 15))
+    assert owed == {("PPR",): [doe]}
     for duty in (first, booster):
         assert (await _task(duty)).status == "SKIPPED"
+    # October's round, 33 days after kidding, lists her too.
+    freeze_business_date(monkeypatch, date(2026, 10, 1))
+    await run_ensure(farm_id)
+    listing = await et_booster_rounds_listing_her()
+    assert len(listing) == 2 and listing[0] == september
 
     one = _guide_bullet("- **Only one of the two vaccines was given**")
     assert "that row then asks for an ET booster 28 days later, close to kidding" in one
     # hfu-08 re-baseline (register Q4): "can list her for it" became "lists
     # her for it once her quiet period (14 days either side of kidding) has
     # passed".
+    # herd-round-deferrals-and-spacing re-baseline (R13): the round lists her,
+    # the one deferral rule leaves her out for her quiet period, and her dose
+    # is owed at the next session after it unless her own duty asks it.
     assert (
-        "the monthly ET booster round lists her for it once her quiet period (14 days either "
-        "side of kidding) has passed"
+        "the monthly ET booster round lists her for it; inside her quiet period (14 days "
+        "either side of kidding) the app leaves her out and her dose is owed: the next 1st or "
+        "15th after it lists her on an owed-dose round, unless one of her own duties asks for it"
     ) in one
     q4 = " ".join(CLINICAL_SIGNOFF.read_text(encoding="utf-8").split())
     assert "her ET row asks for a booster 28 days later, close to kidding" in q4

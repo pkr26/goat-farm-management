@@ -18,6 +18,7 @@ after the whole-herd rounds of the same sweep (see ensure_cadence_tasks).
 
 import calendar
 import logging
+from collections.abc import Callable
 from datetime import date, timedelta
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -26,6 +27,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..models import (
     GOAT_PROFILE,
+    MAX_BATCH_COUNT,
     Animal,
     AnimalStatus,
     Bucket,
@@ -39,8 +41,10 @@ from ..models import (
 )
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
 from ._common import _add_task
+from .bakrid_guard import BAKRID_CATCH_UP_DAYS, guarded_bakrid
 from .feed_reorder import sync_feed_reorder_duty
 from .health import (
+    OWED_DOSE_SESSION_ROUND_KEY,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
@@ -54,12 +58,17 @@ from .health_rounds import (
     WORM_CHECK_ROUND_KEYS,
     ensure_round_snapshot,
     farm_has_round_eligible_animals,
+    list_owed_session_candidates,
+    owed_session_title,
+    refresh_round_deferrals,
     round_cohort_for_task,
     round_cohort_has_members,
     round_eligibility_clause,
     round_is_complete,
 )
 from .tasks import complete_task, lock_manual_task_queue
+from .vaccine_course import VACCINATION_SESSION_DAYS
+from .vaccine_deferrals import FMD_CLOSTRIDIAL_PROGRAMMES
 from .young_stock import (
     CourseStep,
     course_steps,
@@ -435,6 +444,19 @@ CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
     | RETIRED_HERD_ROUND_KEYS
     | YOUNG_STOCK_ROUND_KEYS
     | {QUARANTINE_CATCH_UP_ROUND_KEY, VOID_CATCH_UP_ROUND_KEY}
+    # herd-round-deferrals-and-spacing: the owed-dose rounds are a cadence
+    # herd series too (their targets, doses and exclusions are the record of
+    # who was owed what).
+    | {OWED_DOSE_SESSION_ROUND_KEY}
+)
+# herd-round-deferrals-and-spacing (R27): the worm-check months (the
+# DEWORMING calendar rounds': February, June, August and October). On the 1st
+# of one of them the owed PPR, Goat Pox, FMD, HS and CCPP doses wait for the
+# 15th, at least 10 days after the drench-by-the-5th (register H08-GAP).
+WORM_CHECK_MONTHS: frozenset[int] = frozenset(
+    month
+    for month, category, _key, _title in _CALENDAR_ROUNDS
+    if category == TaskCategory.DEWORMING
 )
 
 _DAILY_MORNING_FEED_TITLE_KEY = "morning_feed_routine"
@@ -1286,6 +1308,113 @@ async def _ensure_buck_rotations(db: AsyncSession, farm_id: int, reference: date
     return created
 
 
+async def _owed_session_exists(
+    db: AsyncSession, farm_id: int, session: date, components: list[str]
+) -> bool:
+    """Whether an owed round of this session day and vaccines exists, in any
+    status (its server-owned identity: the key, the session, the
+    components). A SKIPPED one still stands for its session."""
+    return await _task_exists(
+        db,
+        farm_id,
+        Task.category == TaskCategory.VACCINE.value,
+        Task.animal_id.is_(None),
+        Task.purchase_batch_id.is_(None),
+        Task.title_key == OWED_DOSE_SESSION_ROUND_KEY,
+        Task.title_args["session"].as_string() == session.isoformat(),
+        Task.title_args["components"] == components,
+    )
+
+
+def _catch_up_festival(today: date) -> date | None:
+    """The Bakrid whose catch-up day ``today`` is (Bakrid + 7), or None."""
+    festival = guarded_bakrid(today - timedelta(days=1))
+    if festival is not None and festival + timedelta(days=BAKRID_CATCH_UP_DAYS) == today:
+        return festival
+    return None
+
+
+async def _ensure_owed_dose_sessions(db: AsyncSession, farm_id: int, today: date) -> bool:
+    """The owed-dose rounds of ``today`` (herd-round-deferrals-and-spacing, R27).
+
+    Issued only on a session day (VACCINATION_SESSION_DAYS: the 1st and the
+    15th) or a Bakrid catch-up day, judged that day with every fact and every
+    ask (health_rounds.list_owed_session_candidates), so no owed round is
+    ever issued mid-half-month: a goat that becomes listable later waits for
+    the next session. On the 1st of a worm-check month (WORM_CHECK_MONTHS)
+    the groups of DEWORM_GAP_PROGRAMMES wait for the 15th. A catch-up day
+    lists only the doses the Bakrid guard held for that festival, unless it
+    is a session day too (then one key, the union). One round per (session,
+    group, part), in any status; the clostridial groups are issued first, so
+    an FMD dose is judged against the ET or tetanus dose listed the same day
+    (FMD_CLOSTRIDIAL_SPACING), then the others, then FMD.
+    """
+    session_day = today.day in VACCINATION_SESSION_DAYS
+    festival = _catch_up_festival(today)
+    if not session_day and festival is None:
+        return False
+    worm_first = today.day == VACCINATION_SESSION_DAYS[0] and today.month in WORM_CHECK_MONTHS
+    clostridial = set(FMD_CLOSTRIDIAL_PROGRAMMES)
+
+    def worm_allowed(group: tuple[str, ...]) -> bool:
+        return not (worm_first and set(group) & set(DEWORM_GAP_PROGRAMMES))
+
+    def clostridial_stage(group: tuple[str, ...]) -> bool:
+        return bool(set(group) & clostridial) and worm_allowed(group)
+
+    def other_stage(group: tuple[str, ...]) -> bool:
+        return not set(group) & clostridial and "FMD" not in group and worm_allowed(group)
+
+    def fmd_stage(group: tuple[str, ...]) -> bool:
+        return "FMD" in group and worm_allowed(group)
+
+    stages: tuple[Callable[[tuple[str, ...]], bool], ...] = (
+        clostridial_stage,
+        other_stage,
+        fmd_stage,
+    )
+    created = False
+    for stage in stages:
+        groups = await list_owed_session_candidates(
+            db,
+            farm_id,
+            today,
+            group_filter=stage,
+            festival=festival,
+            festival_only=not session_day,
+        )
+        for group in groups:
+            components = list(group.components)
+            if await _owed_session_exists(db, farm_id, today, components):
+                continue
+            ids = list(group.animal_ids)
+            chunks = [ids[at : at + MAX_BATCH_COUNT] for at in range(0, len(ids), MAX_BATCH_COUNT)]
+            for part, chunk in enumerate(chunks, start=1):
+                title_args: dict[str, object] = {
+                    "session": today.isoformat(),
+                    "components": components,
+                    "animal_ids": chunk,
+                    "part": part,
+                    "parts": len(chunks),
+                    "due_date": today.isoformat(),
+                }
+                if festival is not None:
+                    title_args["festival"] = festival.isoformat()
+                materialized = await _materialize_herd_round(
+                    db,
+                    farm_id,
+                    owed_session_title(components, today, part, len(chunks)),
+                    today,
+                    TaskCategory.VACCINE,
+                    title_key=OWED_DOSE_SESSION_ROUND_KEY,
+                    title_args=title_args,
+                    snapshot_day=today,
+                )
+                created |= materialized is not None
+        await db.flush()
+    return created
+
+
 async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     """Bring the farm's recurring husbandry calendar onto the task board.
 
@@ -1342,6 +1471,10 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     created |= await _ensure_young_stock_rounds(
         db, farm.id, business_today, round_eligible=round_eligible
     )
+    # herd-round-deferrals-and-spacing: the owed-dose rounds of a session day
+    # or a Bakrid catch-up day (the refresh of the open rounds' rows runs
+    # last, below).
+    created |= await _ensure_owed_dose_sessions(db, farm.id, business_today)
     # health-08-worm-checks: the kid-pen count, the external-parasite check
     # and, after every worm check of the sweep, the seasonal FAMACHA round.
     created |= await _ensure_kid_pen_worm_count(
@@ -1359,6 +1492,18 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
         db, farm.id, business_today, timezone_name=farm.timezone
     )
     created |= await _ensure_buck_rotations(db, farm.id, business_today)
+    # herd-round-deferrals-and-spacing (RI11): rows for the reasons that began
+    # after an open vaccine round took its goats in (a hold placed mid-round,
+    # a doe entering her quiet period, a mark on another list), committed with
+    # the sweep (MC1). It is the sweep's last lock-taking step: its task locks
+    # are SKIP LOCKED, and nothing after it waits on another lock while it
+    # holds a round task. The owed listing above judges each goat live and
+    # skips goats another open list asks, so running this last changes no
+    # listing; the rounds it completes close DONE, attributed to nobody.
+    inserted, completed_rounds = await refresh_round_deferrals(db, farm.id, business_today)
+    for finished in completed_rounds:
+        await complete_task(db, finished, None)
+    created |= inserted > 0 or bool(completed_rounds)
     if created:
         await db.flush()
         await db.commit()

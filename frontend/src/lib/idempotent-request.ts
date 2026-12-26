@@ -267,6 +267,13 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // round (hfu-09): the server REQUIRES the key. Its preview
     // (/void-preview) persists nothing and is not protected.
     /^\/api\/health\/events\/\d+\/void$/.test(path) ||
+    // herd-round-deferrals-and-spacing: a 'Not fit today' mark stores the
+    // mark, writes the deferral rows of the list it was made on and may add
+    // the vet's review duty; the route accepts the key, so a lost answer is
+    // replayed (with its vet_review_task_ids) instead of re-judged. Voiding
+    // a mark made on the wrong goat (R29): the server REQUIRES the key.
+    path === "/api/health/fitness-marks" ||
+    /^\/api\/health\/fitness-marks\/\d+\/void$/.test(path) ||
     // medicine-fu-01: a tick recount closes the recheck duty and may record a
     // failure (the farm's tick drug, a re-treat and a buy duty); its void
     // reopens that. Both routes accept the key, so an ambiguous retry replays

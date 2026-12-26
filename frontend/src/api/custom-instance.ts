@@ -17,14 +17,21 @@
  * backend answers 422. Re-check on orval upgrades.
  *
  * Drift tripwire: every route the spec marks
- * `Idempotency-Key: required` (currently eight POSTs: auth/farms,
+ * `Idempotency-Key: required` (currently nine POSTs: auth/farms,
  * feeding/dispense, feeding/mix, feeding/inventory/{id}/add,
- * feeding/records/{id}/void, health/events/{id}/void, finance/new,
- * purchases/new) MUST stay covered by isIdempotencyProtectedMutation in
- * src/lib/idempotent-request.ts. backend/tests/test_contract_drift.py
- * asserts that superset relationship against shared/openapi.json, so adding
- * a required-key route without extending the registry fails CI instead of
- * surfacing as a bare 422 for SDK-without-mutator consumers.
+ * feeding/records/{id}/void, health/events/{id}/void,
+ * health/fitness-marks/{id}/void, finance/new, purchases/new) MUST stay
+ * covered by isIdempotencyProtectedMutation in src/lib/idempotent-request.ts.
+ * backend/tests/test_contract_drift.py asserts that superset relationship
+ * against shared/openapi.json, and that the spec marks the key required on
+ * exactly the routes that refuse a keyless request (a route missing from
+ * app/main.py's list published it optional, so the tripwire could not see
+ * it), so adding a required-key route without extending the registry fails
+ * CI instead of surfacing as a bare 422 in the app. It also checks the
+ * reverse: every registry entry names a published POST that declares the
+ * header (a key the route ignores would make a retry look replayed when the
+ * server judges it again). src/test/openapi-wire.ts checks the requests
+ * themselves, as this wrapper sends them, against the spec in tests.
  */
 
 import { ApiError, apiFetchEnvelope } from "@/lib/api-client";

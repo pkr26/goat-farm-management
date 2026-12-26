@@ -56,6 +56,7 @@ import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { treatmentHintKey } from "@/lib/task-treatment";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { safeAppPath } from "@/lib/utils";
+import { vaccineSkipHintKey } from "@/lib/vaccine-deferrals";
 
 export function RowActions({
   task,
@@ -113,6 +114,10 @@ export function RowActions({
   // (only for a health.manage holder, as the record needs it).
   const permittedTreatment =
     task.status === "PENDING" ? permittedTaskActionPath(task.treatment_record_url, can) : null;
+  // herd-round-deferrals-and-spacing (verification round 2, P2 step 4): a
+  // vaccine list's skip dialog says what the skip does to the goats it left
+  // out, so an owner putting a round off (no vaccine in stock) leaves it open.
+  const vaccineSkipHint = vaccineSkipHintKey(task);
   const actionButtonClass = touch ? "h-11 px-4" : undefined;
   /** Completing a recurring duty immediately schedules its successor, for
    * every category (duties-01) — a one-tap destructive-ish action requires a
@@ -394,6 +399,14 @@ export function RowActions({
               <DialogTitle>{t("tasks.skip.title")}</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">{t("tasks.skip.body")}</p>
+            {vaccineSkipHint ? (
+              <p
+                data-testid={`skip-vaccine-hint-${task.id}`}
+                className="rounded-md border border-warning/50 bg-warning-tint p-2 text-sm text-warning-tint-foreground dark:border-warning/40"
+              >
+                {t(vaccineSkipHint)}
+              </p>
+            ) : null}
             <div className="space-y-1.5">
               <Label htmlFor={`skip-reason-${task.id}`}>{t("tasks.skip.reason")}</Label>
               <Input

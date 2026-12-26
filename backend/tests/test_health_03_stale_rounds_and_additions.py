@@ -29,6 +29,7 @@ import pytest
 from app.models import Task
 
 from .conftest import owner_with_farm
+from .herd_round_deferrals_helpers import et_course
 from .test_cadence import (
     age_farm_creation,
     freeze_business_date,
@@ -103,6 +104,11 @@ async def test_only_last_months_open_booster_round_keeps_a_kid_off_the_herd_fmd_
     for name in ("FMD", "PPR", "Goat Pox"):
         await seed_dose(farm_id, kid_a, name, date(2026, 6, 28))
         await seed_dose(farm_id, kid_b, name, date(2026, 6, 8))
+    # herd-round-deferrals-and-spacing re-baseline: the kids' ET course is on
+    # record, so no kids' ET round asks their ET while a round asks their FMD
+    # (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    for kid in (kid_a, kid_b):
+        await et_course(farm_id, kid, date(2026, 1, 15))
 
     freeze_business_date(monkeypatch, date(2026, 7, 1))
     await run_ensure(farm_id)
@@ -168,6 +174,10 @@ async def test_animals_added_to_a_booster_round_are_asked_only_from_a_week_befor
         (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2025, 7, 1)))["id"]
     )
     await seed_dose(farm_id, kid, "FMD", date(2025, 11, 10))  # booster 8 Dec
+    # herd-round-deferrals-and-spacing re-baseline: the kid's ET course is on
+    # record, so no kids' ET round asks its ET while a round asks its FMD
+    # (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    await et_course(farm_id, kid, date(2025, 7, 1))
     ids: dict[str, int] = {}
     for tag in ("LEAD-EDGE", "BEYOND-LEAD", "VET-LATE", "VET-SOON", "BOOSTED"):
         ids[tag] = json_int((await make_animal(client, headers, tag))["id"])
@@ -237,6 +247,10 @@ async def test_a_dose_recorded_for_a_booster_round_member_never_credits_its_lone
         (await make_kid(client, headers, "KID-EDGE", sex="F", born=date(2025, 7, 1)))["id"]
     )
     await seed_dose(farm_id, kid, "FMD", date(2025, 11, 10))  # booster 8 Dec
+    # herd-round-deferrals-and-spacing re-baseline: the kid's ET course is on
+    # record, so no kids' ET round asks its ET while a round asks its FMD
+    # (the one deferral rule holds FMD 7 days after an ET ask, CAL-FMD).
+    await et_course(farm_id, kid, date(2025, 7, 1))
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
     await run_ensure(farm_id)

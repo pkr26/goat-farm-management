@@ -3088,6 +3088,9 @@ async def test_generated_vaccine_duty_completed_via_health_form(client: httpx.As
         if row["category"] == "VACCINE" and row["animal_id"] == animal_id
     )
     assert duty["action_url"] == f"/health/new?task_id={duty['id']}&animal_id={animal_id}"
+    # herd-round-deferrals-and-spacing re-baseline: on gestation day 140 she is
+    # due to kid within 2 weeks, so the one deferral rule leaves her out of
+    # every vaccine (QUIET_PERIOD); the record names her as already given it.
     resp = await client.post(
         "/api/health/events",
         json={
@@ -3096,6 +3099,7 @@ async def test_generated_vaccine_duty_completed_via_health_form(client: httpx.As
             "type": "VACCINE",
             "product_name": "PPR",
             "task_id": duty["id"],
+            "vaccine_deferral_given_ids": [animal_id],
         },
         headers=owner,
     )

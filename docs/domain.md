@@ -315,8 +315,10 @@ vaccination or deworming duty chooses it.
   terminal-task purge (see
   [Data retention](data-retention.md#terminal-duties-and-the-husbandry-cadence)).
   Herd-level VACCINE/DEWORMING rounds declare their target animals and required
-  components. Recording a health event starts a round; completion requires coverage for
-  every required animal/component or an attributed exclusion. One bucket or one vaccine
+  components. Recording a health event starts a round; completion requires, for every
+  required animal/component, coverage, a deferral (the one deferral rule left her out of
+  that vaccine: see [Vaccine deferrals and owed doses](#vaccine-deferrals-and-owed-doses))
+  or an attributed exclusion. One bucket or one vaccine
   cannot close an incomplete multi-bucket round. One reviewed bulk record carries at most
   250 animals of a bucket. A round's review (`POST /api/health/events/preview` with
   `allow_partial`) therefore returns a bucket's animals still needing the component in
@@ -633,7 +635,10 @@ vaccination or deworming duty chooses it.
      `not_settled_by_protocol` lists CCPP or HS (the CCPP and ET + HS rounds): an
      exclusion is permanent, because the release never re-adds an excluded animal and no
      catch-up round follows for a round that listed it. Leave them listed and dose them
-     through the round after release. From a round that asks them only for FMD or ET,
+     through the round after release. (Since herd-round-deferrals-and-spacing an exclusion
+     of kind OTHER, the repair's and the round panel's default, leaves the dose owed: an
+     owed-dose round asks it at a 1st or 15th unless a dose of the programme settles it, as
+     the protocol's doses do for the rounds this step settles.) From a round that asks them only for FMD or ET,
      excluding the arrivals is safe: their protocol gives the priming dose and
      the young-stock booster rounds ask for the booster after release. Dosing them
      through the round after release, on or after the booster date on the animal's
@@ -833,6 +838,92 @@ whole pen entry can be voided at once.
   (except a voided suspicion an immutable restriction action cites), skips pending void
   catch-up rounds, and loses the void reasons and entry grouping.
 
+## Vaccine deferrals and owed doses
+
+One rule decides who waits for which vaccine, on every vaccine list
+(`backend/app/services/vaccine_deferrals.py`, built by herd-round-deferrals-and-spacing):
+the herd rounds, the kids' and booster rounds, the owed-dose rounds, a purchase batch's
+protocol duties, a goat's own vaccine duty and a one-goat or pen record. It reads no
+database: `load_deferral_facts` in `backend/app/services/health_rounds.py` loads each
+goat's dated facts (her pen moves, services and their outcomes, kiddings, scans, doses,
+open asks, disease holds, "Not fit today" marks and the Bakrid lot), and `deferral_for`
+returns the first reason of `DEFERRAL_RULES` that applies on the day judged, with the day
+the dose is owed from (always after that day). The reasons, their vaccines, their lists
+and their owed days are the deferrals table of the
+[Clinical sign-off](clinical-signoff.md); the crew's procedure, and the only list of the
+reasons in words, is [Before you vaccinate](field-workflows.md#before-you-vaccinate).
+
+- **Rows.** A list that leaves a goat out writes an append-only row in `vaccine_deferrals`
+  (one per list, goat and vaccine: its reason, the day, the day the dose is owed from and
+  the facts behind it). On a round the row settles that unit: the round no longer asks
+  it, counts it apart ("left out of a vaccine for now"), and closes when every unit is
+  covered, deferred or excluded, attributed to nobody when the last unit is deferred.
+  The cadence sweep refreshes every open round's unsettled targets each run
+  (`refresh_round_deferrals`), so a quiet period, a service or a hold that starts after
+  the round was declared still leaves the goat out on its day.
+- **Records.** A record dosing a goat the rule leaves out on its dose day is refused
+  (409 VACCINE_DEFERRED, with her tag and reason) unless it names her in
+  `vaccine_deferral_given_ids` (the "Vaccinated anyway" tick for a dose already given),
+  and her record keeps the reasons it overrode (`deferral_reasons`). A purchase batch's
+  duty leaves deferred goats out of its exact set; `POST
+  /api/health/events/vaccine-deferral-check` answers the one-goat form.
+- **Owed doses.** A deferral row of any list but an owed one, and an exclusion of kind
+  OTHER from a VACCINE herd round, leave the dose owed (`owed_doses`); the latest such
+  source is the anchor. A list skipped by a person, or holding an ending exclusion of the
+  goat, owes none of the doses it left out; a dose an earlier list left out still stands
+  (a skip is about the list: the herd skips that round's dose). It is settled by a dose of
+  the programme on or after the day it was deferred (or one the list's own credit admits,
+  entered late), or by a waiver: a NOT_ELIGIBLE or NO_DOSE_OWED exclusion of the goat on
+  any VACCINE herd round, owed or not, for a vaccine of that round she has no coverage of
+  there, recorded on or after that day. A waiver is about the goat, so it settles every
+  source of that vaccine dated up to it and the anchor never falls back past it; a list
+  that leaves her out later owes its own dose again. On the 1st and the 15th of a month
+  the sweep issues the owed-dose rounds (`_ensure_owed_dose_sessions` in
+  `backend/app/services/cadence.py`, title key `owed_vaccine_dose_session`, a cadence
+  herd series), judging each owed dose again that day: clostridial vaccines first, then
+  the others, then FMD a week after an ET dose or ask; one round per vaccine group, an
+  animal owing ET and tetanus getting one ET + TT; never a goat in purchase-batch
+  quarantine, and never a dose another open round or her own duty already asks. In
+  February, June, August and October the drench-spaced vaccines (PPR, Goat Pox, FMD, HS,
+  CCPP) wait for the 15th; the Bakrid lot's doses come on the catch-up day. An owed round
+  lists exactly the goats it was issued for: nobody can be added.
+- **Sale males and FMD.** A male ready for sale (`fmd_sale_stock_clause` in
+  `backend/app/services/dashboard.py`: MALE_KIDS, 8 months or older, 24 kg or more, not
+  kept as a sire) gets no FMD for 60 days after the first list since his last FMD dose
+  that left him out: one hold per FMD chain, binding the herd, kids', booster and owed
+  lists alike, so a monthly young-stock list never pushes it out (`market_holds`, read as
+  of the day judged). A weigh-in under 24 kg or a withdrawal does not end it, unless the
+  withdrawal still runs 59 or more days past the day (no sale can fall within the 60
+  days); keeping him as a sire or moving him out of MALE_KIDS does. A list a person
+  skipped holds nothing, as it owes nothing.
+- **Exclusion kinds.** A round's exclusion has a kind (`exclusion_kind`): OTHER (the
+  default: the dose stays owed), NOT_ELIGIBLE (the vet's decision, or too young: owed no
+  more), NO_DOSE_OWED (the owner only) and LEFT_THE_HERD (written by a death, sale or cull,
+  never by hand). A worm check takes OTHER only. NOT_ELIGIBLE and NO_DOSE_OWED are taken
+  on whichever VACCINE herd round they are recorded, owed or not, and end the goat's ask
+  for each of that round's vaccines she has no coverage of there on every other open
+  herd-level round that took her in before the decision (`ended_by_decision_clause` in
+  `backend/app/services/health_rounds.py`, read wherever a round's unit is settled): that
+  round's other vaccines stay asked (a combined ET + TT owed round given an ET decision
+  still asks her tetanus), its panel says why (`ended_elsewhere`), and a round whose last
+  unit it ends closes, attributed to the person who decided. A round that takes her in
+  after the decision asks again. An OTHER exclusion recorded afterwards on a round whose
+  ask the decision had already ended (the crew's 'not found') owes nothing for the
+  vaccines it ended, only for that round's others (`_exclusions_on_ended_asks` in
+  `backend/app/services/health_rounds.py`), as such an ask gets no deferral row.
+- **Not fit today.** `POST /api/health/fitness-marks` stores the crew's marks
+  (`vaccine_fitness_marks`: eyelid score 4-5, bottle jaw, body score under 2, a fever of
+  40.0 °C or more with the temperature taken, or dull and sick), on a vaccine duty or
+  none. A mark keeps the goat off the vaccines its signs stop (a killed vaccine only for a
+  fever or illness) for 14 days (7 for a fever or illness on a batch's dose day), and a
+  second failure gives the vet a duty to examine her (`add_fitness_vet_reviews`). The
+  owner, or whoever recorded a mark on its own day, can void it
+  (`POST /api/health/fitness-marks/{id}/void`); every Not-fit panel lists its goats' open
+  marks of the last 14 days (`GET /api/health/fitness-marks`, each with `can_void`). The
+  void requires an `Idempotency-Key` (a request without one is refused before any work)
+  and the mark accepts one; the app's transport sends both, so a retry after a lost
+  answer replays the first answer instead of being judged again.
+
 ## Young-stock course
 
 The seeded vaccine templates carry each programme's tier, first-dose age and booster
@@ -854,7 +945,7 @@ build what changes them.
 |---|---|---|
 | First vaccinations at 2 months | ET | Animals whose birth date plus 2 months falls no later than the 1st + 7 days and at most 240 days before the 1st (120 before hfu-08), still missing ET |
 | First vaccinations at 4 months | FMD, PPR, Goat Pox | The same window at 4 months, still missing one of the three |
-| Booster round | FMD or ET (one round each) | Animals of any age whose course is unboosted (one dose once doses less than 14 days apart merge into the earliest) and whose booster date falls in the same window: the vet-set next-due date on the course's doses when one has it, otherwise the first dose + 4 weeks (the schedule page shows it as next due and booster due either way); a booster on a vet's date is never asked before day 14, and a doe in her vaccine quiet period (14 days before her expected kidding date to 14 days after kidding) over the round's first week is left out. PPR and Goat Pox, live vaccines, have no booster |
+| Booster round | FMD or ET (one round each) | Animals of any age whose course is unboosted (one dose once doses less than 14 days apart merge into the earliest) and whose booster date falls in the same window: the vet-set next-due date on the course's doses when one has it, otherwise the first dose + 4 weeks (the schedule page shows it as next due and booster due either way); a booster on a vet's date is never asked before day 14. A doe in her vaccine quiet period (14 days before her expected kidding date to 14 days after kidding) is listed, and a deferral row leaves her out from the day her quiet period starts: her booster is owed at the first 1st or 15th after it. PPR and Goat Pox, live vaccines, have no booster |
 
 - **Timing.** A round declared on the 1st takes animals due up to a week ahead, so a
   first dose can be given up to 7 days before its age and a booster up to 7 days early
@@ -909,7 +1000,7 @@ build what changes them.
 - **Recording.** Each programme is recorded on its own, per pen, as for the ET + HS round:
   pick the component in the round panel, review the pen, record. The vaccines of one
   round can be given on separate visits if the vet wants them spaced; the round closes
-  when every target has every programme or an attributed exclusion.
+  when every target has every programme, a deferral or an attributed exclusion.
 - **Purchased stock.** A dose the seller gave before the purchase (from the seller's
   card) is recorded on the animal with the health form's "Given before this animal was
   bought" (`given_before_purchase`): one bought animal's unlinked vaccine or deworming

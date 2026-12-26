@@ -1062,7 +1062,10 @@ describe("HealthPage", () => {
       purchase_batch_id: null,
       expected_animal_ids: [3, 4],
     });
-    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING" }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } }]);
   });
 
   it("clears a linked animal duty before previewing a bucket scope", async () => {
@@ -1083,7 +1086,10 @@ describe("HealthPage", () => {
     );
 
     await waitFor(() => expect(previewBodies).toHaveLength(1));
-    expect(previewBodies[0]).toEqual({ scope: "bucket", bucket: "BREEDING" });
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies[0]).toEqual({ scope: "bucket", bucket: "BREEDING", vaccine: { date: farmToday() } });
   });
 
   it("posts a batch-scoped event with the batch id", async () => {
@@ -1104,7 +1110,10 @@ describe("HealthPage", () => {
       bucket: null,
       expected_animal_ids: [3, 4],
     });
-    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2 }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 2, vaccine: { date: farmToday() } }]);
   });
 
   it("auto-opens a bare purchase-batch deep link on the batch scope", async () => {
@@ -1656,7 +1665,10 @@ describe("HealthPage", () => {
       type: "VACCINE",
       task_id: null,
     });
-    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 3 }]);
+    // herd-round-deferrals-and-spacing: an unlinked vaccine review says what the
+    // record gives (here an unnamed vaccine on the date box), so it leaves out the
+    // goats the one deferral rule defers.
+    expect(previewBodies).toEqual([{ scope: "batch", purchase_batch_id: 3, vaccine: { date: farmToday() } }]);
   });
 
   it("forgets duty-prefill metadata when a dialog is closed and reopened", async () => {
