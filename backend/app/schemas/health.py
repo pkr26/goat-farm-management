@@ -453,8 +453,8 @@ class HealthRoundOut(BaseModel):
     # hfu-04: what the kids' rounds do NOT give the kids counted above. A
     # whole-herd round gated by a course programme's first-dose age leaves
     # out the kids below it; the young-stock course doses them for its own
-    # programmes only. The round's other components (HS in the ET + HS
-    # round) wait for next year's round unless the vet adds the kid. Empty
+    # programmes only. The round's other components (HS in an HS round the
+    # farm declares) wait for next year's round unless the vet adds the kid. Empty
     # when the round has no age gate, every component is a course programme
     # (FMD, PPR, Goat Pox), or the round is a young-stock or catch-up round.
     young_stock_gap_components: list[str] = Field(default_factory=list)

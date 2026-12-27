@@ -17,13 +17,16 @@
 --     -f backend/scripts/diagnose_suppressed_herd_rounds.sql
 --
 -- The rules mirror backend/app/services/cadence.py after health-01:
--- * the series are cadence's calendar (_CALENDAR_ROUNDS), which has no
---   January round since cadence-jan27 (tests/test_cadence_jan27.py keeps the
---   two lists equal); since health-08-worm-checks its worm checks
+-- * the series are cadence's calendar (_CALENDAR_ROUNDS, each on its series
+--   day: cadence.calendar_round_day), which has no January round since
+--   cadence-jan27 (tests/test_cadence_jan27.py keeps the two lists equal);
+--   since herd-vaccines-01-cadence the PPR and Goat Pox rounds come on
+--   15 December (no November Goat Pox round, no anniversary PPR round) and
+--   the May round asks ET only; since health-08-worm-checks its worm checks
 --   (deworming_round on 1 June, 1 August and 1 October, prekidding_worm_check
 --   on 1 February) are issued in their own month only, never late;
 -- * only farms with at least one ACTIVE animal are swept;
--- * each series' latest occurrence (this year's month once it has arrived,
+-- * each series' latest occurrence (this year's once its day has arrived,
 --   else last year's) is considered when it is the current month or its
 --   month ended on or after the backfill floor: the latest of one year ago,
 --   the farm's creation date and its first animal or purchase batch, all
@@ -50,19 +53,23 @@
 -- * The kids' first-dose and booster rounds the first sweep also issues
 --   (health-03) are not herd rounds of this calendar: list them with
 --   backend/scripts/report_vaccination_gaps.py after the upgrade.
+-- * A farm's first PPR and Goat Pox rounds (herd-vaccines-01-cadence: at
+--   its 1st and 15th sessions until its first 15 December round) are not
+--   predicted here either: the gap report names them.
 WITH params AS (
     SELECT now() AS as_of
 ),
-series (round_month, category, title_key) AS (
+series (round_month, round_day, category, title_key) AS (
     VALUES
-        (3, 'VACCINE', 'fmd_vaccination_round'),
-        (9, 'VACCINE', 'fmd_vaccination_round'),
-        (5, 'VACCINE', 'et_hs_premonsoon_round'),
-        (11, 'VACCINE', 'goat_pox_round'),
-        (2, 'DEWORMING', 'prekidding_worm_check'),
-        (6, 'DEWORMING', 'deworming_round'),
-        (8, 'DEWORMING', 'deworming_round'),
-        (10, 'DEWORMING', 'deworming_round')
+        (3, 1, 'VACCINE', 'fmd_vaccination_round'),
+        (9, 1, 'VACCINE', 'fmd_vaccination_round'),
+        (5, 1, 'VACCINE', 'et_hs_premonsoon_round'),
+        (12, 15, 'VACCINE', 'ppr_vaccination_round'),
+        (12, 15, 'VACCINE', 'goat_pox_round'),
+        (2, 1, 'DEWORMING', 'prekidding_worm_check'),
+        (6, 1, 'DEWORMING', 'deworming_round'),
+        (8, 1, 'DEWORMING', 'deworming_round'),
+        (10, 1, 'DEWORMING', 'deworming_round')
 ),
 farm_calendar AS (
     SELECT
@@ -105,7 +112,10 @@ occurrences AS (
         s.title_key,
         make_date(
             CASE
-                WHEN extract(MONTH FROM fc.local_today)::int >= s.round_month
+                WHEN (
+                    extract(MONTH FROM fc.local_today)::int,
+                    extract(DAY FROM fc.local_today)::int
+                ) >= (s.round_month, s.round_day)
                     THEN extract(YEAR FROM fc.local_today)::int
                 ELSE extract(YEAR FROM fc.local_today)::int - 1
             END,

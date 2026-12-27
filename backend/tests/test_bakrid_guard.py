@@ -524,8 +524,10 @@ def test_the_signoff_page_states_the_module_and_marks_it_built() -> None:
         "and the kids' second dose for a male ready for market only while he is held for "
         "Bakrid, built by dated-repeats-and-young-stock-guards."
     ) in answer, answer
-    for cluster in ("herd-vaccines-01-cadence",):
-        assert f"built by {cluster}" not in answer, cluster
+    # herd-vaccines-01-cadence re-baseline: that cluster has now built its
+    # part (the May, 15 December and first rounds' lot males held by the one
+    # rule and asked on Bakrid + 7), and says so.
+    assert "built by herd-vaccines-01-cadence" in answer
     stated = {row[0]: (row[1], row[2]) for row in checked_rows("constants")}
     for name, value in (
         ("BAKRID_NO_VACCINE_DAYS", BAKRID_NO_VACCINE_DAYS),

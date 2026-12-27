@@ -911,7 +911,9 @@ def test_r6_r10_and_r7_wording_on_the_intro_carried_over_and_domain_model() -> N
     assert "repair_round_quarantine_targets.py --apply" in carried
     assert "A later answer does not reopen a round the repair settled." in carried
     domain = _page(DOCS / "domain.md")
-    assert "the May ET + HS round lists kids from 4 months" in _squash(domain)
+    # herd-vaccines-01-cadence re-baseline: no round asks for HS (the May
+    # round asks ET only); the HS clause says so after its first-dose age.
+    assert "HS (first dose 4 months) only on a farm that enables it" in _squash(domain)
     goat_pox = [
         line for line in domain.splitlines() if "the Goat Pox template's booster interval" in line
     ]

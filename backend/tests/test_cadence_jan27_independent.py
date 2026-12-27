@@ -18,8 +18,10 @@ kept as history. These tests aim at what the implementer's own file
   dose coverage, exclusions), and purging an unregistered series of the same
   age;
 * the read-only suppressed-round diagnostic on the local new year;
-* Q7's other half as the sign-off page now words it: the May ET + HS round
-  still leaves a batch bought while it was open an HS catch-up, never CCPP;
+* Q7's other half as the sign-off page now words it: an HS round still
+  leaves a batch bought while it was open an HS catch-up, never CCPP (since
+  herd-vaccines-01-cadence the HS round is one the farm declares: the May
+  round asks ET only);
 * the pages the cluster changed (docs/domain.md, docs/field-workflows.md).
 
 The assertions are this cluster's invariants (nothing January-shaped, no
@@ -616,7 +618,13 @@ async def test_q7_a_batch_bought_while_the_may_round_was_open_gets_an_hs_catch_u
     release puts an HS catch-up round on the board on 19 June.' Through the
     real sweep: exactly one catch-up round, due 19 June, asking HS only (the
     protocol gives ET), listing the batch; no round on the farm ever asks for
-    CCPP, and later sweeps add no second catch-up."""
+    CCPP, and later sweeps add no second catch-up.
+
+    herd-vaccines-01-cadence re-baseline: the 1 May round asks ET only, so
+    the pages' example is now 'the farm's HS round is declared on 1 May
+    2027': the sweep's ET round and an HS round the farm declares the same
+    day both list the herd, close on 10 May, and only the HS round leaves the
+    batch a catch-up (the protocol gives ET)."""
     farm_day.day = date(2027, 4, 1)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -630,20 +638,27 @@ async def test_q7_a_batch_bought_while_the_may_round_was_open_gets_an_hs_catch_u
     farm_day.day = date(2027, 5, 1)
     with snapshots_at(ist(date(2027, 5, 1), 6)):
         await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    assert await round_target_ids(et_hs.id) == sorted(herd)
+    (et_round,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert et_round.title_args["components"] == [ET]
+    assert await round_target_ids(et_round.id) == sorted(herd)
+    hs_round = await declare_round(
+        farm_id, title_key=None, title="HS round ({year})", snapshot_day=date(2027, 5, 1)
+    )
+    assert await required_components(hs_round) == [HS]
+    assert await round_target_ids(hs_round) == sorted(herd)
 
     farm_day.day = date(2027, 5, 5)
     batch_id = await purchase_batch(client, headers, date(2027, 5, 5), count=2)
     arrivals = await batch_animals(batch_id)
 
     farm_day.day = date(2027, 5, 10)
-    await dose_round(client, headers, et_hs.id, ET, date(2027, 5, 10))
     with rounds_close_at(ist(date(2027, 5, 10), 10)):
-        await dose_round(client, headers, et_hs.id, HS, date(2027, 5, 10))
+        await dose_round(client, headers, et_round.id, ET, date(2027, 5, 10))
+        await dose_round(client, headers, hs_round, HS, date(2027, 5, 10))
     async with get_sessionmaker()() as db:
-        closed = await db.get(Task, et_hs.id)
-        assert closed is not None and closed.status == TaskStatus.DONE.value
+        for task_id in (et_round.id, hs_round):
+            closed = await db.get(Task, task_id)
+            assert closed is not None and closed.status == TaskStatus.DONE.value
 
     farm_day.day = date(2027, 6, 1)
     with snapshots_at(ist(date(2027, 6, 1), 6)):

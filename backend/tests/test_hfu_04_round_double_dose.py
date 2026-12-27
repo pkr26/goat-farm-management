@@ -26,6 +26,14 @@ herd round due in the future cannot be started early.
 
 Business dates are frozen in 2025 so doses can be recorded through the API
 without postdating the farm's real date.
+
+herd-vaccines-01-cadence re-baseline: the PPR herd round is the 15 December
+one (a farm's first PPR round, before it, leaves a kid another open round
+asks to that round), so the overlap scenario is the 15 December 2025 one:
+the kid in the last month of its catch-up is on the PPR and Goat Pox herd
+rounds and December's 4-month kids' round (the Goat Pox round stands in for
+the September FMD round of the old scenario). The ET + HS panel is an ET +
+HS round's the farm declares: the cadence's 1 May round asks ET only.
 """
 
 from __future__ import annotations
@@ -55,10 +63,13 @@ from .test_health_03_withdrawn_course_asks import course_round, herd_round
 from .test_health_extended import make_animal as make_herd_animal
 from .test_health_extended import make_batch
 from .test_health_safety import _seed_herd_round_task
+from .test_hfu_02_independent import declare_round
 from .test_young_stock_course import FIRST_DOSE, make_kid, record_round_component
 from .type_helpers import Headers, json_int
 
 SEPTEMBER_1 = date(2025, 9, 1)
+# herd-vaccines-01-cadence: the day of the 15 December rounds.
+DECEMBER_15 = date(2025, 12, 15)
 
 
 def freeze_panel_date(monkeypatch: pytest.MonkeyPatch, frozen: date) -> None:
@@ -95,37 +106,38 @@ async def pen_review(
     )
 
 
-async def september_overlap(
+async def december_overlap(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Headers, int, int, int, Task, Task, Task]:
-    """The health-03 round-3 farm on 1 Sep 2025: KID-MAY (4 months on 15 Jan,
-    in the last month of its catch-up) is on the PPR and FMD herd rounds and
-    on the 4-month kids' round; KID-AUG (4 months on 20 Aug) only on the
-    kids' round. (hfu-08 re-baseline, register Q2: the catch-up is 240 days,
-    so KID-MAY, the tag kept, is born 15 Sep 2024, not 15 Jan 2025.)"""
+    """The health-03 round-3 farm on 15 Dec 2025 (herd-vaccines-01-cadence
+    re-baseline; it was 1 Sep 2025 with the anniversary PPR and the September
+    FMD herd rounds): KID-APR (4 months on 15 Apr, in the last month of its
+    catch-up) is on the PPR and Goat Pox herd rounds and on December's
+    4-month kids' round; KID-NOV (4 months on 20 Nov) only on the kids'
+    round."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     older = json_int(
-        (await make_kid(client, headers, "KID-MAY", sex="M", born=date(2024, 9, 15)))["id"]
+        (await make_kid(client, headers, "KID-APR", sex="M", born=date(2024, 12, 15)))["id"]
     )
     younger = json_int(
-        (await make_kid(client, headers, "KID-AUG", sex="M", born=date(2025, 4, 20)))["id"]
+        (await make_kid(client, headers, "KID-NOV", sex="M", born=date(2025, 7, 20)))["id"]
     )
-    freeze_panel_date(monkeypatch, SEPTEMBER_1)
+    freeze_panel_date(monkeypatch, DECEMBER_15)
     await run_ensure(farm_id)
-    kids = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "September")
-    ppr = await herd_round(farm_id, "ppr_vaccination_round")
-    fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
+    kids = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "December")
+    ppr = await herd_round(farm_id, "ppr_vaccination_round", "December")
+    pox = await herd_round(farm_id, "goat_pox_round", "December")
     assert await round_target_ids(kids.id) == sorted([older, younger])
     assert await round_target_ids(ppr.id) == sorted([adult, older])
-    assert await round_target_ids(fmd.id) == sorted([adult, older])
-    return headers, adult, older, younger, kids, ppr, fmd
+    assert await round_target_ids(pox.id) == sorted([adult, older])
+    return headers, adult, older, younger, kids, ppr, pox
 
 
 async def test_two_open_rounds_listing_one_kid_name_each_other_on_the_panel_and_the_pen_review(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    headers, adult, older, younger, kids, ppr, fmd = await september_overlap(client, monkeypatch)
+    headers, adult, older, younger, kids, ppr, pox = await december_overlap(client, monkeypatch)
 
     herd_rows = await round_rows(client, headers, ppr.id)
     assert asked(herd_rows[older]) == [(kids.id, "PPR")]
@@ -146,7 +158,7 @@ async def test_two_open_rounds_listing_one_kid_name_each_other_on_the_panel_and_
     assert herd_rows[adult]["also_asked_by"] == []
 
     kids_rows = await round_rows(client, headers, kids.id)
-    assert asked(kids_rows[older]) == sorted([(ppr.id, "PPR"), (fmd.id, "FMD")])
+    assert asked(kids_rows[older]) == sorted([(ppr.id, "PPR"), (pox.id, "Goat Pox")])
     assert kids_rows[younger]["also_asked_by"] == []
 
     review = await pen_review(client, headers, ppr.id, "PPR", "MALE_KIDS")
@@ -174,7 +186,7 @@ async def test_two_open_rounds_listing_one_kid_name_each_other_on_the_panel_and_
             "scope": "bucket",
             "bucket": "MALE_KIDS",
             "task_id": kids.id,
-            "round_component": "FMD",
+            "round_component": "Goat Pox",
         },
         headers=headers,
     )
@@ -186,22 +198,22 @@ async def test_two_open_rounds_listing_one_kid_name_each_other_on_the_panel_and_
             strict=True,
         )
     )
-    assert [item["task_id"] for item in whole_by_animal[older]] == [fmd.id]
+    assert [item["task_id"] for item in whole_by_animal[older]] == [pox.id]
 
 
 async def test_the_marker_and_the_pen_review_row_go_once_either_round_records_the_dose(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    headers, adult, older, younger, kids, ppr, fmd = await september_overlap(client, monkeypatch)
+    headers, adult, older, younger, kids, ppr, pox = await december_overlap(client, monkeypatch)
 
     recorded = await record_round_component(
-        client, headers, ppr.id, bucket="MALE_KIDS", component="PPR", on=SEPTEMBER_1
+        client, headers, ppr.id, bucket="MALE_KIDS", component="PPR", on=DECEMBER_15
     )
     assert recorded.status_code == 201, recorded.text
 
     kids_rows = await round_rows(client, headers, kids.id)
-    # PPR is done in both rounds; FMD is still asked by both.
-    assert asked(kids_rows[older]) == [(fmd.id, "FMD")]
+    # PPR is done in both rounds; Goat Pox is still asked by both.
+    assert asked(kids_rows[older]) == [(pox.id, "Goat Pox")]
     herd_rows = await round_rows(client, headers, ppr.id)
     assert herd_rows[older]["also_asked_by"] == []
 
@@ -215,19 +227,19 @@ async def test_the_marker_and_the_pen_review_row_go_once_either_round_records_th
 async def test_a_skipped_or_excluded_overlap_is_no_longer_marked(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a round that still asks is named: excluding KID-MAY from the FMD
-    herd round, or skipping the kids' round, takes the marker away, and a
+    """Only a round that still asks is named: excluding KID-APR from the Goat
+    Pox herd round, or skipping the kids' round, takes the marker away, and a
     skipped round marks nothing of its own."""
-    headers, _adult, older, _younger, kids, ppr, fmd = await september_overlap(client, monkeypatch)
+    headers, _adult, older, _younger, kids, ppr, pox = await december_overlap(client, monkeypatch)
     excluded = await client.post(
-        f"/api/health/rounds/{fmd.id}/exclusions",
+        f"/api/health/rounds/{pox.id}/exclusions",
         json={"animal_ids": [older], "reason": "Scouring, vaccinate when recovered"},
         headers=headers,
     )
     assert excluded.status_code == 200, excluded.text
     assert asked((await round_rows(client, headers, kids.id))[older]) == [(ppr.id, "PPR")]
     # The excluded row names nobody either.
-    assert (await round_rows(client, headers, fmd.id))[older]["also_asked_by"] == []
+    assert (await round_rows(client, headers, pox.id))[older]["also_asked_by"] == []
 
     skipped = await client.post(
         f"/api/tasks/{kids.id}/skip",
@@ -461,15 +473,32 @@ async def test_the_et_hs_round_reports_hs_as_the_young_stock_gap(
     """The ET + HS round leaves out kids under 4 months (HS's first-dose
     age since health-07; ET's is 2): the kids' rounds give them ET, but
     nothing gives them HS before next May. The FMD round's kids get FMD from
-    the kids' rounds: no gap."""
+    the kids' rounds: no gap.
+
+    herd-vaccines-01-cadence re-baseline: the cadence's 1 May round asks ET
+    only, gated at ET's 2 months: the 1.7-month kid is left out with no gap
+    (the kids' rounds give ET). An ET + HS round the farm declares that day
+    reports HS as the gap, gated at 4 months, as before."""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     await make_kid(client, headers, "KID-MAR", sex="F", born=date(2025, 3, 10))
 
     freeze_panel_date(monkeypatch, date(2025, 5, 1))
     await run_ensure(farm_id)
-    et_hs = await herd_round(farm_id, "et_hs_premonsoon_round")
-    read = await client.get(f"/api/health/rounds/{et_hs.id}", headers=headers)
+    may = await herd_round(farm_id, "et_hs_premonsoon_round")
+    may_read = await client.get(f"/api/health/rounds/{may.id}", headers=headers)
+    assert may_read.status_code == 200, may_read.text
+    may_body = may_read.json()
+    assert may_body["young_stock_animals"] == 1
+    assert may_body["young_stock_gap_components"] == []
+    assert may_body["young_stock_min_age_months"] == 2
+    et_hs = await declare_round(
+        farm_id,
+        title_key=None,
+        title="ET + HS pre-monsoon round ({year})",
+        snapshot_day=date(2025, 5, 1),
+    )
+    read = await client.get(f"/api/health/rounds/{et_hs}", headers=headers)
     assert read.status_code == 200, read.text
     body = read.json()
     assert body["young_stock_animals"] == 1

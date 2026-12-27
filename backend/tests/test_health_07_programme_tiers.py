@@ -39,7 +39,7 @@ import pytest
 from sqlalchemy import select, text, update
 
 from app.db import get_sessionmaker
-from app.models import Animal, Task, TaskCategory, VaccineTemplate
+from app.models import TIMING_NOTE_MAX_LENGTH, Animal, Task, TaskCategory, VaccineTemplate
 from app.seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from app.services.cadence import _CALENDAR_ROUNDS
 from app.services.health import (
@@ -331,8 +331,8 @@ def test_the_seed_holds_the_registers_values_and_metadata() -> None:
     assert {
         name for name, meta in VACCINE_TEMPLATE_METADATA.items() if meta.precredit_rule == "reach"
     } == {"FMD", "PPR", ET, HS, "Goat Pox", "CCPP", "Anthrax"}
-    # Every note fits its column.
-    assert all(len(note) <= 255 for *_values, note in VACCINE_TEMPLATES)
+    # Every note fits its column (herd-vaccines-01-cadence: 500 characters).
+    assert all(len(note) <= TIMING_NOTE_MAX_LENGTH for *_values, note in VACCINE_TEMPLATES)
 
 
 async def test_the_database_holds_the_seeded_templates() -> None:
@@ -418,9 +418,12 @@ async def test_every_herd_round_is_gated_by_each_of_its_programmes_ages() -> Non
             gates[title_key] = (await round_cohort_for_task(db, task)).min_age_months
         ccpp = _round("ccpp_round", TaskCategory.VACCINE, "CCPP round (2027)")
         ccpp_gate = (await round_cohort_for_task(db, ccpp)).min_age_months
+    # herd-vaccines-01-cadence re-baseline: the May round asks ET only (gated
+    # at ET's 2 months), and the PPR round is a calendar round (15 December).
     assert gates == {
         "fmd_vaccination_round": 4,
-        "et_hs_premonsoon_round": 4,
+        "et_hs_premonsoon_round": 2,
+        "ppr_vaccination_round": 4,
         "goat_pox_round": 4,
         "deworming_round": 2,
         # health-08-worm-checks: the pre-kidding worm check, of its pens.
@@ -620,6 +623,20 @@ def _load_dated_repeats_migration() -> ModuleType:
     return migration
 
 
+NEEDLE_RULE_MIGRATION_FILE = "c9e1a3b5d7f0_vaccine_note_needle_rule.py"
+
+
+def _load_needle_rule_migration() -> ModuleType:
+    spec = spec_from_file_location(
+        "needle_rule_notes_migration",
+        BACKEND_DIR / "alembic" / "versions" / NEEDLE_RULE_MIGRATION_FILE,
+    )
+    assert spec is not None and spec.loader is not None
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
 def test_the_migrations_frozen_values_are_the_seeded_ones() -> None:
     migration = _load_migration()
     assert migration.revision == REVISION
@@ -633,11 +650,17 @@ def test_the_migrations_frozen_values_are_the_seeded_ones() -> None:
     # dose). health-07's new note is that migration's earlier note, and the
     # seed holds that migration's new note; every other note is still
     # health-07's.
+    # herd-vaccines-01-cadence re-baseline: c9e1a3b5d7f0 rewrites the notes
+    # again (the needle rule): a later revision's earlier note is health-07's
+    # new one, and the seed holds the latest (the whole chain:
+    # tests/test_herd_vaccines_01_migration.py).
     later = _load_dated_repeats_migration().NOTES
+    latest = _load_needle_rule_migration().NOTES
     for name, (_old, new) in migration.NOTES.items():
         if name in later:
             assert later[name][0] == new, name
-            assert notes[name] == later[name][1], name
+        elif name in latest:
+            assert latest[name][0] == new, name
         else:
             assert notes[name] == new, name
     for name, meta in migration.METADATA.items():

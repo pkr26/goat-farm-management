@@ -27,9 +27,11 @@ arrival, or open on its arrival and closed before the release, hfu-13) and
 closed DONE has given the herd a dose the batch never had: for what the
 protocol does not give (CCPP, HS as seeded) the release issues one
 herd-level catch-up round (QUARANTINE_CATCH_UP_ROUND_KEY) listing only that
-batch's animals. Without it a batch that sat out the 1 May ET + HS round
-(or a CCPP round the farm declared itself: the cadence has had none since
-cadence-jan27) waited a year for the dose. An open whole-herd round
+batch's animals. Without it a batch that sat out a round the farm declares
+for a vaccine its protocol does not give (an HS or CCPP round: since
+herd-vaccines-01-cadence no cadence round asks one, the May round asking ET
+only, and the cadence has had no CCPP round since cadence-jan27) waited a
+year for the dose. An open whole-herd round
 that also lists the batch (last year's, still PENDING for one straggler)
 does not replace it (health-fu-01): nothing ties that round to the source's
 cycle, and a skip of it would leave the batch unasked until the next one.
@@ -54,11 +56,12 @@ by programme, so that no animal loses a dose to another round:
 * Age gate. A whole-herd round leaves out an animal with a known or
   estimated birth date younger than the largest first-dose age among the
   round's programmes (health-07, register Q5 and Q8): a *course* programme's
-  (FMD, PPR and Goat Pox at 4 months; ET at 2), which the course doses at
-  that age, and a programme outside the course by its own template age (HS
-  at 4 months, so the ET + HS round is gated at 4; deworming at 2, so the
-  June deworming round, worked as a check, lists goats from 2 months; a CCPP
-  round the farm declares itself at its label's age). Before health-07 a
+  (FMD, PPR and Goat Pox at 4 months; ET at 2, so the May ET round is gated
+  at 2), which the course doses at that age, and a programme outside the
+  course by its own template age (HS at 4 months, so an HS round the farm
+  declares is gated at 4; deworming at 2, so the June deworming round,
+  worked as a check, lists goats from 2 months; a CCPP round the farm
+  declares itself at its label's age). Before health-07 a
   programme outside the course added no gate, and those rounds listed
   newborns.
 * Leaving an animal out. A round leaves out an animal only when *every*
@@ -200,6 +203,7 @@ from .health import (
     _booster_interval,
     dose_template_names,
     et_dam_protection,
+    herd_programme_round_programme,
     is_owed_session_round,
     is_protocol_authority,
     is_quarantine_catch_up_round,
@@ -220,7 +224,7 @@ from .health import (
     title_gives_tetanus,
     vet_next_due,
 )
-from .herd_series import next_whole_herd_round_date
+from .herd_series import FIRST_ROUND_KEYS, next_whole_herd_round_date
 from .vaccine_course import BOOSTER_COUNT_MIN_DAYS, next_vaccination_session, valid_dose_from
 from .vaccine_course import LIVE_VACCINE_PROGRAMMES as LIVE_VACCINE_PROGRAMMES
 from .vaccine_course import OWING_ROUND_HORIZON_MONTHS as OWING_ROUND_HORIZON_MONTHS
@@ -1005,25 +1009,23 @@ ROUND_DECISION_ENDED_DETAIL = (
 )
 
 
-def _decision_conditions(
+def _waiver_conditions(
     component: str,
-    asked: type[HealthRoundTarget],
     decision: type[HealthRoundExclusion],
     decided_round: type[HealthRound],
     decided_task: type[Task],
 ) -> list[ColumnElement[bool]]:
-    """``decision`` is a person's decision that ended ``asked``'s ask for
-    ``component`` (RI12 as revised in verification round 3): a NOT_ELIGIBLE
-    or NO_DOSE_OWED exclusion of the same goat on another VACCINE herd round
-    that declares the component and holds no coverage of it for her there
-    (the round-2 waiver's own test: a vaccine she had there is not what the
-    decision was about), recorded at or after ``asked`` took her in."""
+    """``decision`` is a person's decision about the goat's dose of
+    ``component`` (herd-vaccines-01-cadence verification round 1): a
+    NOT_ELIGIBLE or NO_DOSE_OWED exclusion of her on a VACCINE herd round (no
+    animal or purchase batch of its own) that declares the component and
+    holds no coverage of it for her there (a vaccine she had there is not what
+    the decision was about), in any status. The SQL of the owed rule's waiver
+    (_owed_sources' waived_until), read by RI12's decision branch
+    (_decision_conditions) and a farm's first rounds' hold
+    (standing_decision_clause)."""
     return [
-        decision.farm_id == asked.farm_id,
-        decision.animal_id == asked.animal_id,
-        decision.task_id != asked.task_id,
         decision.exclusion_kind.in_(sorted(WAIVER_EXCLUSION_KINDS)),
-        decision.recorded_at >= asked.added_at,
         decided_round.task_id == decision.task_id,
         decided_round.farm_id == decision.farm_id,
         decided_round.required_components.contains([component]),
@@ -1038,6 +1040,65 @@ def _decision_conditions(
             HealthRoundCoverage.component == component,
         ),
     ]
+
+
+def _decision_conditions(
+    component: str,
+    asked: type[HealthRoundTarget],
+    decision: type[HealthRoundExclusion],
+    decided_round: type[HealthRound],
+    decided_task: type[Task],
+) -> list[ColumnElement[bool]]:
+    """``decision`` is a person's decision that ended ``asked``'s ask for
+    ``component`` (RI12 as revised in verification round 3): a waiver of the
+    same goat on another list (_waiver_conditions: a NOT_ELIGIBLE or
+    NO_DOSE_OWED exclusion on a VACCINE herd round declaring the component,
+    with no coverage of it for her there), recorded at or after ``asked``
+    took her in."""
+    return [
+        decision.farm_id == asked.farm_id,
+        decision.animal_id == asked.animal_id,
+        decision.task_id != asked.task_id,
+        decision.recorded_at >= asked.added_at,
+        *_waiver_conditions(component, decision, decided_round, decided_task),
+    ]
+
+
+def standing_decision_clause(component: str) -> ColumnElement[bool]:
+    """A person's decision about the animal's dose of ``component`` still
+    stands (herd-vaccines-01-cadence verification round 1): a 'Not eligible'
+    or 'No dose owed' of hers on a vaccine list, for a vaccine she had no
+    coverage of there (_waiver_conditions, the owed rule's waiver), in any
+    status, after whose recording no VACCINE herd round declaring the
+    component took her in. RI12: a list that takes her in after the decision
+    asks again (the 15 December round, a round the farm declares, the owner's
+    add by hand, a kids' round). A farm's first PPR or Goat Pox round is never
+    that list: it leaves her to them (first_round_hold_clause). Correlated to
+    ``Animal``."""
+    decision = aliased(HealthRoundExclusion, name="standing_decision")
+    decided_round = aliased(HealthRound, name="standing_decision_round")
+    decided_task = aliased(Task, name="standing_decision_task")
+    later = aliased(HealthRoundTarget, name="after_decision_target")
+    later_round = aliased(HealthRound, name="after_decision_round")
+    later_task = aliased(Task, name="after_decision_task")
+    return exists().where(
+        decision.animal_id == Animal.id,
+        decision.farm_id == Animal.farm_id,
+        *_waiver_conditions(component, decision, decided_round, decided_task),
+        ~exists().where(
+            later.animal_id == decision.animal_id,
+            later.farm_id == decision.farm_id,
+            later.added_at > decision.recorded_at,
+            later_round.task_id == later.task_id,
+            later_round.farm_id == later.farm_id,
+            later_round.required_components.contains([component]),
+            later_task.id == later.task_id,
+            later_task.farm_id == later.farm_id,
+            later_task.category == TaskCategory.VACCINE.value,
+            later_task.animal_id.is_(None),
+            later_task.purchase_batch_id.is_(None),
+        ),
+    )
 
 
 def ended_by_decision_clause(
@@ -1619,7 +1680,7 @@ def pregnancy_note_kinds(
     NO_BENZIMIDAZOLE (no albendazole) on any deworming list (the
     quarantine's day-4 duty and every herd deworming round); PRE_KIDDING_ET
     on any list giving ET: the batch's day-20 ET + Tetanus, and a herd
-    round's ET (the May ET + HS round, an ET booster round), which can come
+    round's ET (the May ET round, an ET booster and repeat round), which can come
     days before a doe's pre-kidding ET + TT. herd-round-deferrals-and-spacing
     (R13): LIVE_VACCINE is no longer emitted; the one deferral rule leaves a
     doe that may be in kid off the live vaccines' lists instead (the wire
@@ -1834,6 +1895,18 @@ def void_catch_up_of(title_args: object) -> VoidCatchUp | None:
 
 
 @dataclass(frozen=True)
+class FirstRound:
+    """herd-vaccines-01-cadence (register Q17, CAL-GOAT-POX): a farm's first
+    PPR or Goat Pox round, issued at a vaccination session until the farm's
+    first 15 December round of the programme (services/cadence
+    _ensure_first_rounds): its programme and its title key
+    (herd_series.FIRST_ROUND_KEYS)."""
+
+    programme: str
+    key: str
+
+
+@dataclass(frozen=True)
 class OwedSession:
     """An owed-dose round's server-owned identity: its session day (a 1st or
     15th, or a Bakrid catch-up day), its vaccines, the animals it lists, its
@@ -1880,6 +1953,88 @@ def owed_session_of(title_args: object) -> OwedSession | None:
     )
 
 
+def _first_round_listing(
+    first_round: FirstRound, *, exclude_task_id: int | None
+) -> ColumnElement[bool]:
+    """Her latest listing on a farm's first round of the programme (by
+    added_at, then task id; the round ``exclude_task_id``'s own never counts)
+    is on a round nobody skipped (herd-vaccines-01-cadence verification
+    round 1): that round holds her, and asks, owes or ended her dose there. A
+    later listing (the next session's after a skip, or the owner's add by
+    hand) is the newer word: an earlier round never holds her past it."""
+    earlier = aliased(HealthRoundTarget, name="earlier_first_target")
+    earlier_task = aliased(Task, name="earlier_first_round")
+    later = aliased(HealthRoundTarget, name="later_first_target")
+    later_task = aliased(Task, name="later_first_round")
+    conditions: list[ColumnElement[bool]] = [
+        earlier.animal_id == Animal.id,
+        earlier.farm_id == Animal.farm_id,
+        earlier_task.id == earlier.task_id,
+        earlier_task.farm_id == earlier.farm_id,
+        earlier_task.title_key == first_round.key,
+        earlier_task.category == TaskCategory.VACCINE.value,
+        earlier_task.animal_id.is_(None),
+        earlier_task.purchase_batch_id.is_(None),
+        earlier_task.status != TaskStatus.SKIPPED.value,
+    ]
+    later_conditions: list[ColumnElement[bool]] = [
+        later.animal_id == earlier.animal_id,
+        later.farm_id == earlier.farm_id,
+        later.task_id != earlier.task_id,
+        or_(
+            later.added_at > earlier.added_at,
+            and_(later.added_at == earlier.added_at, later.task_id > earlier.task_id),
+        ),
+        later_task.id == later.task_id,
+        later_task.farm_id == later.farm_id,
+        later_task.title_key == first_round.key,
+        later_task.category == TaskCategory.VACCINE.value,
+        later_task.animal_id.is_(None),
+        later_task.purchase_batch_id.is_(None),
+    ]
+    if exclude_task_id is not None:
+        conditions.append(earlier.task_id != exclude_task_id)
+        later_conditions.append(later.task_id != exclude_task_id)
+    conditions.append(~exists().where(*later_conditions))
+    return exists().where(*conditions)
+
+
+def first_round_hold_clause(
+    first_round: FirstRound, *, exclude_task_id: int | None
+) -> ColumnElement[bool]:
+    """The first rounds hold the animal: no later first round of the
+    programme lists her (herd-vaccines-01-cadence verification round 1).
+    Either her latest first-round listing is on a round nobody skipped
+    (_first_round_listing), or a person's 'Not eligible' or 'No dose owed'
+    about her dose of it still stands (standing_decision_clause), on whichever
+    list it was recorded. A first round a person skipped puts off only what it
+    still asked her, never such a decision. The one rule the cohort
+    (first_round_clause) and the gap report (_on_first_round) read."""
+    return or_(
+        _first_round_listing(first_round, exclude_task_id=exclude_task_id),
+        standing_decision_clause(first_round.programme),
+    )
+
+
+def first_round_clause(first_round: FirstRound, *, task_id: int | None) -> ColumnElement[bool]:
+    """herd-vaccines-01-cadence: who a farm's first PPR or Goat Pox round
+    leaves out of its programme's whole-herd cohort (register Q17,
+    CAL-GOAT-POX): a goat the first rounds hold (first_round_hold_clause:
+    her latest first-round listing is on a round nobody skipped, or a
+    person's decision about her dose still stands), and a goat another open
+    round still asks for the vaccine (owed_by_another_round_clause: a kids'
+    or booster round of this month, an owed-dose list). The one deferral rule
+    then judges every member at the snapshot, as on every herd list.
+    ``task_id``: the round itself (its own targets never count), or None
+    before it exists."""
+    return and_(
+        ~first_round_hold_clause(first_round, exclude_task_id=task_id),
+        ~owed_by_another_round_clause(
+            first_round.programme, exclude_task_id=task_id, young_stock_only=False, since=None
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class RoundCohort:
     """Who a herd-level round declares as its targets, and how it credits them.
@@ -1904,7 +2059,7 @@ class RoundCohort:
     # A void catch-up round (hfu-09): it asks only the animals it lists.
     void_catch_up: VoidCatchUp | None = None
     # hfu-04: a whole-herd round's components outside the course while the
-    # round is gated by age (HS in the ET + HS round; health-07: deworming in
+    # round is gated by age (HS in a declared ET + HS round; health-07: deworming in
     # the deworming round, gated by its own age). The kids it leaves out for
     # their age get the course programmes from the kids' rounds, and these
     # not before the round's next cycle (or, for a round with no course
@@ -1917,6 +2072,11 @@ class RoundCohort:
     # herd-round-deferrals-and-spacing: an owed-dose round asks only the
     # animals its session listed, while they are round-eligible.
     owed_session: OwedSession | None = None
+    # herd-vaccines-01-cadence: a farm's first PPR or Goat Pox round asks the
+    # whole-herd cohort of its programme less the goats the first rounds hold
+    # (first_round_hold_clause) and the goats another open round still asks
+    # for the vaccine (first_round_clause).
+    first_round: FirstRound | None = None
 
     def in_pens_clause(self) -> ColumnElement[bool] | None:
         """The animal stands in one of the round's pens, or None for a round
@@ -1924,6 +2084,14 @@ class RoundCohort:
         return Animal.current_bucket.in_(list(self.buckets)) if self.buckets else None
 
     def member_clause(self, snapshot_day: date, *, task_id: int | None) -> ColumnElement[bool]:
+        base = self._base_member_clause(snapshot_day, task_id=task_id)
+        if self.first_round is None:
+            return base
+        return and_(base, first_round_clause(self.first_round, task_id=task_id))
+
+    def _base_member_clause(
+        self, snapshot_day: date, *, task_id: int | None
+    ) -> ColumnElement[bool]:
         if self.owed_session is not None:
             # The listed animals, while round-eligible (never one in
             # purchase-batch quarantine: R27).
@@ -2076,7 +2244,10 @@ class RoundCohort:
         in_pens = self.in_pens_clause()
         if in_pens is not None:
             conditions.append(in_pens)
-        conditions.append(~self.member_clause(snapshot_day, task_id=task_id))
+        # A first round's own restrictions (first_round_clause: goats the
+        # first rounds hold, or another open round asks) leave nobody to the
+        # course: only the whole-herd rule's do.
+        conditions.append(~self._base_member_clause(snapshot_day, task_id=task_id))
         return and_(*conditions)
 
 
@@ -2194,6 +2365,19 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
         if task.category == TaskCategory.DEWORMING.value
         else ()
     )
+    # herd-vaccines-01-cadence: a farm's first PPR or Goat Pox round is its
+    # programme's whole-herd cohort (the gate and the course leave as for the
+    # 15 December round) less RoundCohort.first_round_clause. Its component
+    # is its key's own (programme_components_for_task fails closed on any
+    # other).
+    programme = herd_programme_round_programme(task)
+    first_round = (
+        FirstRound(programme, task.title_key)
+        if programme is not None
+        and task.title_key is not None
+        and FIRST_ROUND_KEYS.get(programme) == task.title_key
+        else None
+    )
     return RoundCohort(
         task.farm_id,
         components,
@@ -2202,6 +2386,7 @@ async def round_cohort_for_task(db: AsyncSession, task: Task) -> RoundCohort:
         course_programmes,
         young_stock_gap=gap,
         buckets=buckets,
+        first_round=first_round,
     )
 
 
@@ -2214,6 +2399,49 @@ async def round_cohort_has_members(
     probe = (
         await db.execute(
             select(Animal.id).where(cohort.member_clause(snapshot_day, task_id=None)).limit(1)
+        )
+    ).scalar_one_or_none()
+    return probe is not None
+
+
+async def round_cohort_has_uncredited_member(
+    db: AsyncSession, cohort: RoundCohort, snapshot_day: date
+) -> bool:
+    """Bounded existence probe (herd-vaccines-01-cadence): would this round
+    snapshot a member whose dose of some component the snapshot's own credit
+    does not cover (precredit_recent_coverage: the reach rule,
+    _recent_dose_conditions, live records only)? Such a member may then be
+    dosed or deferred. A farm's first PPR or Goat Pox round is issued only
+    then, so a herd whose goats are all covered gets no round closed at once
+    at every session.
+
+    One LIMIT-1 statement over the cohort. A round of FMD or ET (whose credit
+    reads the dated-repeats seam, _herd_seam) or of a programme no round
+    credits is answered by round_cohort_has_members: the snapshot itself
+    then decides, closing a round every member of which is covered."""
+    if not cohort.components:
+        return False
+    if cohort.young_stock is not None or set(cohort.components) & _ASKED_ON_DATE_PROGRAMMES:
+        return await round_cohort_has_members(db, cohort, snapshot_day)
+    programmes = await herd_credit_programmes(db, cohort.components)
+    if len(programmes) != len(set(cohort.components)):
+        return await round_cohort_has_members(db, cohort, snapshot_day)
+    uncovered: list[ColumnElement[bool]] = []
+    for programme in programmes:
+        conditions = _recent_dose_conditions(
+            programme, TaskCategory.VACCINE.value, cohort.farm_id, snapshot_day
+        )
+        if conditions is None:
+            # No rule credits this programme: every member is asked it.
+            return await round_cohort_has_members(db, cohort, snapshot_day)
+        uncovered.append(
+            ~exists().where(HealthEvent.animal_id == Animal.id, live_health_event(), *conditions)
+        )
+    probe = (
+        await db.execute(
+            select(Animal.id)
+            .where(cohort.member_clause(snapshot_day, task_id=None), or_(*uncovered))
+            .limit(1)
         )
     ).scalar_one_or_none()
     return probe is not None
@@ -3370,7 +3598,7 @@ async def credit_open_rounds(
     """Credit newly recorded doses to the other open rounds that ask for them.
 
     However a dose is recorded — through another round (an ET booster round
-    and the ET + HS round both listing a kid), per animal at a department
+    and the May ET round both listing a kid), per animal at a department
     camp, or as a batch's protocol dose — each open herd-level round in
     ``tasks`` that lists the animal re-applies its own pre-credit rule
     (precredit_round_coverage) to ``animal_ids``: the course's rule for a
@@ -3853,7 +4081,7 @@ async def add_released_animals_to_open_rounds(
       gives (CCPP, HS) of the batch's animals outside quarantine that such a
       round did not list, gated like its source round. An open whole-herd
       round that also lists them (just listed above, or listed before: last
-      year's ET + HS round still PENDING) leaves the component owed all the
+      year's declared HS round still PENDING) leaves the component owed all the
       same (health-fu-01): that round may be skipped as an overdue duty, and
       a skip asks nothing again. Both duties then ask, each names the other
       on the animal's row (other_rounds_asking), and a dose recorded in
@@ -4106,7 +4334,7 @@ async def _issue_quarantine_catch_up_round(
     # One round per release, with one age gate. Since health-07 every
     # programme gates by its own first-dose age (register Q5): sources gated
     # differently (a quarantine long enough to span a CCPP round, gated at 3
-    # months, and the ET + HS round, at HS's 4) take the oldest gate, as one
+    # months, and an HS round, at HS's 4, both declared by the farm) take the oldest gate, as one
     # whole-herd round of those programmes would, so no animal is asked a
     # dose it is too young for (before health-07, the most inclusive gate).
     known_gates = [gate for gate in gates if gate is not None]

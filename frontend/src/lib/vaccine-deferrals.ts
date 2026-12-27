@@ -101,6 +101,13 @@ export const EXCLUSION_KIND_LABEL: Readonly<Record<string, MessageKey>> = {
  *  OWED_DOSE_SESSION_ROUND_KEY). */
 export const OWED_DOSE_SESSION_ROUND_KEY = "owed_vaccine_dose_session";
 
+/** herd-vaccines-01-cadence: a farm's first PPR and Goat Pox rounds' title
+ *  keys (backend services/herd_series.py FIRST_ROUND_KEYS). */
+export const FIRST_ROUND_KEYS: ReadonlySet<string> = new Set([
+  "ppr_first_round",
+  "goat_pox_first_round",
+]);
+
 /** verification round 2 (P2 step 4): what skipping a herd-level vaccine list
  *  does to the goats it left out, said in the skip dialog before the owner
  *  confirms. A person's skip of an owed-doses list keeps its goats owed (they
@@ -118,9 +125,10 @@ export function vaccineSkipHintKey(task: {
   if (task.category !== "VACCINE" || task.animal_id !== null || task.purchase_batch_id !== null) {
     return null;
   }
-  return task.title_key === OWED_DOSE_SESSION_ROUND_KEY
-    ? "tasks.skip.owedRoundHint"
-    : "tasks.skip.vaccineRoundHint";
+  if (task.title_key === OWED_DOSE_SESSION_ROUND_KEY) return "tasks.skip.owedRoundHint";
+  // herd-vaccines-01-cadence: a skipped first round is put off, never ended.
+  if (task.title_key && FIRST_ROUND_KEYS.has(task.title_key)) return "tasks.skip.firstRoundHint";
+  return "tasks.skip.vaccineRoundHint";
 }
 
 function detailString(detail: VaccineDeferralOut["detail"], name: string): string | undefined {

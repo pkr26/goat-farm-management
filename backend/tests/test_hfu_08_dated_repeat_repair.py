@@ -849,12 +849,11 @@ def test_the_pages_state_the_dated_repeat_floor_with_the_codes_dates() -> None:
 # T27: every series date the credit looks to is a round the cadence issues
 # ---------------------------------------------------------------------------
 # The cadence rounds that do not follow WHOLE_HERD_SERIES yet, and the series
-# dates no cadence round issues yet: herd-vaccines-01-cadence moves Goat Pox
-# from 1 November to 15 December with PPR and replaces the anniversary PPR
-# round, which empties both (register Q1, CAL-GOAT-POX). Until then a round
-# of either credits against the coming 15 December.
-INTERIM_CADENCE_ROUNDS = {("Goat Pox", (11, 1))}
-INTERIM_SERIES_DATES = {("PPR", (12, 15)), ("Goat Pox", (12, 15))}
+# dates no cadence round issues yet. herd-vaccines-01-cadence re-baseline:
+# it moved Goat Pox from 1 November to 15 December with PPR and replaced the
+# anniversary PPR round (register Q1, CAL-GOAT-POX), which empties both.
+INTERIM_CADENCE_ROUNDS: set[tuple[str, tuple[int, int]]] = set()
+INTERIM_SERIES_DATES: set[tuple[str, tuple[int, int]]] = set()
 
 
 def test_the_series_dates_are_the_cadences_whole_herd_vaccine_rounds() -> None:
@@ -863,14 +862,16 @@ def test_the_series_dates_are_the_cadences_whole_herd_vaccine_rounds() -> None:
     series date of a programme a farm runs (not a conditional one, which no
     farm enables yet) must be a whole-herd round the cadence issues, and each
     calendar vaccine round a series date, apart from the interim set above.
-    The anniversary PPR round has no fixed date."""
+    herd-vaccines-01-cadence re-baseline: a round's day is its series day
+    (calendar_round_day: the 15th for the December rounds), and there is no
+    anniversary PPR round any more."""
     from app.models import TaskCategory
-    from app.services.cadence import _CALENDAR_ROUNDS
+    from app.services.cadence import _CALENDAR_ROUNDS, calendar_round_day
     from app.services.health import template_names_for_task
     from app.services.herd_series import WHOLE_HERD_SERIES
 
     issued = {
-        (name, (month, 1))
+        (name, (month, calendar_round_day(_key, month)))
         for month, category, _key, title in _CALENDAR_ROUNDS
         if category == TaskCategory.VACCINE
         for name in template_names_for_task(title, category.value)

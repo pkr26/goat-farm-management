@@ -70,7 +70,14 @@ def test_the_field_guide_holds_before_you_vaccinate_word_for_word() -> None:
     expected += [
         f"   - {en(f'health.vaxGuide.step4{part}')}" for part in ("Drench", "Fever", "Other")
     ]
-    expected += [f"{number}. {en(f'health.vaxGuide.step{number}')}" for number in (5, 6)]
+    # herd-vaccines-01-cadence re-baseline (pa-23 part 1): eight steps in the
+    # order of work, step 5 with its seven handling bullets.
+    expected += [f"5. {en('health.vaxGuide.step5')}"]
+    expected += [
+        f"   - {en(f'health.vaxGuide.step5{part}')}"
+        for part in ("Cold", "Live", "Needle", "Site", "Dose", "Sharps", "NeedleStick")
+    ]
+    expected += [f"{number}. {en(f'health.vaxGuide.step{number}')}" for number in (6, 7, 8)]
     assert items == expected
     # One bullet per crew-facing reason group: each persisted reason has one
     # (the frontend's REASON_BULLET maps them, vaccine-deferrals.test.ts).
@@ -275,10 +282,9 @@ def test_the_crew_procedures_p2_p3_and_p4_are_written_as_approved() -> None:
             "In February, June, August and October, owed PPR, goat pox, FMD, HS and CCPP "
             "doses come on the 15th, after the worm check's drench",
         ),
-        (
-            "2. Work it with [Before you vaccinate](#before-you-vaccinate), steps 2 to 5.",
-            "gets both in one handling, on opposite sides of the neck.",
-        ),
+        # herd-vaccines-01-cadence re-baseline (pa-23 part 1): P1 has eight
+        # steps, and its step 5 holds the one wording of the injection sites.
+        ("2. Work it with [Before you vaccinate](#before-you-vaccinate), steps 2 to 7.",),
         (
             '3. To stop asking for one goat\'s owed dose, leave her out with "Not eligible" '
             '(the vet\'s decision, or too young) or, for the owner only, "No dose owed", on '

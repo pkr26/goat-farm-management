@@ -2049,26 +2049,6 @@ FUNCTION_ORACLES = {
             "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
         ),
     ),
-    ("app/services/cadence.py", "_ensure_ppr_round"): (
-        (
-            "tests/test_mutation38_cadence_creation_reports.py::test_annu"
-            "al_ppr_suppression_resolves_the_newest_of_two_actual_prior_r"
-            "ounds"
-        ),
-        (
-            "tests/test_mutation38_cadence_creation_reports.py::test_new_"
-            "cadence_work_survives_the_native_callers_conditional_commit"
-        ),
-        (
-            "tests/test_mutation38_cadence_creation_reports.py::test_ppr_"
-            "operator_schedule_at_day_thirty_suppresses_a_new_current_rou"
-            "nd"
-        ),
-        (
-            "tests/test_mutation38_workflow_cadence_transaction.py::test_"
-            "noop_cadence_does_not_commit_a_callers_staged_farm_edit"
-        ),
-    ),
     ("app/services/cadence.py", "_farm_earliest_introduction"): (
         (
             "tests/test_mutation38_cadence_native_page_contracts.py::test"
@@ -2089,6 +2069,12 @@ FUNCTION_ORACLES = {
             "test_latest_calendar_occurrence_is_the_actual_series_month_s"
             "tart"
         ),
+        # herd-vaccines-01-cadence: the 15 December rounds' day.
+        (
+            "tests/test_mutation38_cadence_calendar_native_contracts.py::"
+            "test_latest_calendar_occurrence_counts_from_the_series_day"
+        ),
+        "tests/test_herd_vaccines_01_cadence.py::test_the_latest_occurrence_counts_from_the_series_day",
     ),
     ("app/services/cadence.py", "_month_bounds"): (
         (
@@ -9303,6 +9289,88 @@ FUNCTION_ORACLES[("app/api/_shared.py", "task_treatment_record_url")] = (
 )
 FUNCTION_ORACLES[("app/services/health_void.py", "_close_moot_prescription_reviews")] = (
     _MF_VOI + "test_t40_voiding_the_last_missing_row_closes_the_review",
+)
+
+
+# herd-vaccines-01-cadence: the calendar read from the series table, a farm's
+# first PPR and Goat Pox rounds, and the components a calendar round declares.
+_HV01_CAL = "tests/test_herd_vaccines_01_cadence.py::"
+_HV01_FIRST = "tests/test_herd_vaccines_01_first_rounds.py::"
+for _name in ("series_calendar_rounds", "calendar_round_day", "calendar_round_args"):
+    FUNCTION_ORACLES[("app/services/cadence.py", _name)] = (
+        _HV01_CAL + "test_the_calendar_is_derived_from_the_series_table_with_no_november_round",
+        _HV01_CAL + "test_the_issued_rounds_are_the_series_and_conditional_series_issue_none",
+        _HV01_CAL
+        + "test_a_series_row_declares_its_programme_and_any_other_declaration_fails_closed",
+        _HV01_CAL + "test_the_ppr_and_goat_pox_rounds_come_on_15_december_never_before",
+    )
+FUNCTION_ORACLES[("app/services/cadence.py", "_ensure_first_rounds")] = (
+    _HV01_FIRST + "test_the_first_rounds_come_at_the_first_session_and_credit_by_reach",
+    _HV01_FIRST + "test_a_herd_recorded_in_parts_is_listed_as_it_is_recorded_never_twice",
+    _HV01_FIRST
+    + "test_a_farm_holding_a_series_row_of_one_programme_gets_only_the_others_first_round",
+    "tests/test_mutation38_cadence_creation_reports.py::"
+    "test_new_first_rounds_survive_the_native_callers_conditional_commit",
+    "tests/test_mutation38_cadence_creation_reports.py::"
+    "test_a_first_round_session_issues_once_and_a_series_row_stops_first_rounds",
+)
+for _name in ("first_round_session", "next_first_round_day"):
+    FUNCTION_ORACLES[("app/services/cadence.py", _name)] = (
+        _HV01_FIRST + "test_the_session_rule_is_the_owed_doses_rule",
+        _HV01_FIRST + "test_in_a_worm_check_month_the_first_rounds_wait_for_the_15th",
+        _HV01_FIRST + "test_from_17_november_the_15_december_round_takes_the_goats",
+    )
+FUNCTION_ORACLES[("app/services/health_rounds.py", "round_cohort_has_uncredited_member")] = (
+    _HV01_FIRST + "test_no_first_round_while_every_goat_is_a_young_kid_or_covered",
+    _HV01_FIRST + "test_the_first_rounds_come_at_the_first_session_and_credit_by_reach",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "first_round_clause")] = (
+    _HV01_FIRST + "test_a_herd_recorded_in_parts_is_listed_as_it_is_recorded_never_twice",
+    _HV01_FIRST + "test_a_skipped_first_round_is_put_off_to_the_next_session",
+)
+FUNCTION_ORACLES[("app/services/health.py", "herd_programme_round_programme")] = (
+    _HV01_CAL + "test_a_series_row_declares_its_programme_and_any_other_declaration_fails_closed",
+    _HV01_CAL + "test_a_round_declaring_another_programme_snapshots_nobody_and_refuses",
+)
+for _name in ("WHOLE_HERD_SERIES", "FIRST_ROUND_KEYS"):
+    ASSIGNMENT_ORACLES[("app/services/herd_series.py", _name)] = (
+        _HV01_CAL + "test_the_issued_rounds_are_the_series_and_conditional_series_issue_none",
+        _HV01_CAL + "test_the_calendar_is_derived_from_the_series_table_with_no_november_round",
+        _HV01_FIRST + "test_the_first_rounds_come_at_the_first_session_and_credit_by_reach",
+    )
+
+# herd-vaccines-01-cadence verification round 1: who a farm's first rounds
+# hold (her latest first-round listing, a standing decision) and the one SQL
+# waiver test the hold shares with RI12's decision branch.
+_HV01_SKIP = "tests/test_herd_vaccines_01_skip_decisions.py::"
+_HV01_IND = "tests/test_herd_vaccines_01_cadence_independent.py::"
+FUNCTION_ORACLES[("app/services/health_rounds.py", "_waiver_conditions")] = (
+    _HV01_SKIP + "test_the_standing_decision_is_the_owed_waiver",
+    "tests/test_herd_round_deferrals_decisions.py::"
+    "test_one_decision_ends_every_open_lists_ask_for_its_vaccines_only",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "standing_decision_clause")] = (
+    _HV01_SKIP + "test_a_decision_on_another_list_holds_her_after_the_skip",
+    _HV01_SKIP + "test_a_decision_on_a_farm_declared_round_holds_her_off_the_first_rounds",
+    _HV01_SKIP + "test_a_list_that_takes_her_in_after_the_skip_asks_her_again",
+    _HV01_SKIP + "test_the_standing_decision_is_the_owed_waiver",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "_first_round_listing")] = (
+    _HV01_SKIP + "test_a_goat_added_by_hand_is_put_off_with_the_round_she_was_added_to",
+    _HV01_SKIP + "test_a_goat_added_to_a_later_round_after_a_closed_one_is_put_off_with_it",
+    _HV01_SKIP + "test_a_goat_added_to_an_open_later_round_is_not_listed_again",
+    _HV01_FIRST + "test_a_skipped_first_round_is_put_off_to_the_next_session",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "first_round_hold_clause")] = (
+    _HV01_IND
+    + "test_a_decision_that_ended_a_dose_on_a_skipped_first_round_is_not_undone_by_the_next",
+    _HV01_SKIP + "test_the_gap_report_agrees_with_the_sweep_after_a_skip",
+    _HV01_SKIP + "test_no_first_round_comes_when_only_held_goats_are_uncovered",
+)
+FUNCTION_ORACLES[("app/services/health_rounds.py", "first_round_clause")] = (
+    *FUNCTION_ORACLES[("app/services/health_rounds.py", "first_round_clause")],
+    _HV01_IND
+    + "test_a_decision_that_ended_a_dose_on_a_skipped_first_round_is_not_undone_by_the_next",
 )
 
 

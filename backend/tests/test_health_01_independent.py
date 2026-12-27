@@ -43,9 +43,11 @@ from app.models import (
 from app.services import retention
 from app.services.cadence import (
     CADENCE_HERD_ROUND_KEYS,
+    calendar_round_day,
     ensure_cadence_farm_batch,
     ensure_cadence_tasks,
 )
+from app.services.herd_series import FIRST_ROUND_KEYS
 from app.services.retention import run_retention_sweep
 from app.services.screening.s3 import ScreeningStorage
 
@@ -66,16 +68,23 @@ DEWORM_TITLE = (
     "kid pens by the 3rd, all by the 5th"
 )
 PPR_TITLE = "PPR annual vaccination round ({year}) — all animals"
+# herd-vaccines-01-cadence: the 15 December PPR round's title (the cadence's).
+PPR_SERIES_TITLE = (
+    "PPR round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)"
+)
 
-# (round month, category, title key) — the five calendar occurrences the
-# cadence issues every year (cadence-jan27 removed the January CCPP and
-# deworming rounds).
+# (round month, category, title key) — the calendar occurrences the cadence
+# issues every year (cadence-jan27 removed the January CCPP and deworming
+# rounds). herd-vaccines-01-cadence re-baseline: the Goat Pox round moved
+# from November to 15 December, with the PPR round (no anniversary round);
+# each comes on its series day (calendar_round_day).
 CALENDAR_SERIES: tuple[tuple[int, str, str], ...] = (
     (3, "VACCINE", "fmd_vaccination_round"),
     (5, "VACCINE", "et_hs_premonsoon_round"),
     (6, "DEWORMING", "deworming_round"),
     (9, "VACCINE", "fmd_vaccination_round"),
-    (11, "VACCINE", "goat_pox_round"),
+    (12, "VACCINE", "goat_pox_round"),
+    (12, "VACCINE", "ppr_vaccination_round"),
 )
 
 # The herd series an adult-only herd receives every year (the registry may
@@ -487,7 +496,10 @@ async def test_no_foreign_year_bearing_duty_masks_any_calendar_round(
     """Every calendar series, current-month path: per-animal (keyed and
     legacy key-less), per-batch, the herd's PPR round, and another keyed
     herd programme of the same category, all due in the round month and all
-    carrying the year, must not stand in for the herd round."""
+    carrying the year, must not stand in for the herd round.
+    herd-vaccines-01-cadence re-baseline: the sweep runs on the series day
+    (the 15th for the December rounds); the month-less legacy PPR row (an
+    anniversary round's) stands in for neither December round."""
     _headers, farm_id, animal_ids = await established_farm(
         client, f"h01-mask-{round_month}-{title_key}@farm.in"
     )
@@ -530,7 +542,8 @@ async def test_no_foreign_year_bearing_duty_masks_any_calendar_round(
             title_args={"year": year, "due_date": date(year, round_month, 1).isoformat()},
         )
 
-    freeze_cadence_date(monkeypatch, date(year, round_month, 1))
+    series_day = date(year, round_month, calendar_round_day(title_key, round_month))
+    freeze_cadence_date(monkeypatch, series_day)
     await run_sweep(farm_id)
     await run_sweep(farm_id)
 
@@ -541,7 +554,7 @@ async def test_no_foreign_year_bearing_duty_masks_any_calendar_round(
         if occurrence_of(task) == (month_name, year)
     ]
     assert [(task.due_date, task.category, task.status) for task in rounds] == [
-        (date(year, round_month, 1), category, "PENDING")
+        (series_day, category, "PENDING")
     ]
     async with get_sessionmaker()() as db:
         assert await db.get(HealthRound, rounds[0].id) is not None
@@ -559,17 +572,24 @@ async def test_no_foreign_year_bearing_duty_masks_any_calendar_round(
 async def test_identity_row_in_any_status_dedupes_its_occurrence(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, status: str
 ) -> None:
-    _headers, farm_id, _ = await established_farm(client, f"h01-status-{status}@farm.in")
+    # herd-vaccines-01-cadence re-baseline: the Goat Pox round is the
+    # 15 December one, so the identity row is December 2026's (the farm is
+    # stocked from 16 December 2025, after the 2025 round), swept on its day,
+    # at the month's end and in January, when its occurrence is still the
+    # latest and a missing row would be issued late.
+    _headers, farm_id, _ = await established_farm(
+        client, f"h01-status-{status}@farm.in", since=datetime(2025, 12, 16)
+    )
     existing = await seed_task(
         farm_id,
         category="VACCINE",
         title="Goat Pox round (2026)",
-        due_date=date(2026, 11, 3),
+        due_date=date(2026, 12, 16),
         status=status,
         title_key="goat_pox_round",
-        title_args={"month": "November", "year": 2026, "due_date": "2026-11-03"},
+        title_args={"month": "December", "year": 2026, "due_date": "2026-12-16"},
     )
-    for day in (date(2026, 11, 10), date(2026, 11, 30), date(2026, 12, 15)):
+    for day in (date(2026, 12, 15), date(2026, 12, 31), date(2027, 1, 15)):
         freeze_cadence_date(monkeypatch, day)
         await run_sweep(farm_id)
     assert [task.id for task in await herd_series(farm_id, "goat_pox_round")] == [existing]
@@ -722,12 +742,17 @@ async def test_legacy_keyless_herd_rows_keep_the_old_rule_only_within_category_a
     created = {
         (task.title_key, occurrence_of(task)): task.due_date
         for task in await all_farm_tasks(farm_id)
-        if task.title_key in CADENCE_HERD_ROUND_KEYS and task.title_key != "ppr_vaccination_round"
+        if task.title_key in CADENCE_HERD_ROUND_KEYS
     }
+    # herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox rounds are
+    # the 15 December series rounds (December 2025 is their latest
+    # occurrence on 14 September 2026, issued late), not a November Goat Pox
+    # round and an anniversary PPR round.
     assert created == {
         ("fmd_vaccination_round", ("September", 2026)): date(2026, 9, 14),
         ("fmd_vaccination_round", ("March", 2026)): date(2026, 3, 31),
-        ("goat_pox_round", ("November", 2025)): date(2025, 11, 30),
+        ("goat_pox_round", ("December", 2025)): date(2025, 12, 31),
+        ("ppr_vaccination_round", ("December", 2025)): date(2025, 12, 31),
     }
 
 
@@ -1170,7 +1195,12 @@ async def test_two_years_of_sweeps_never_reissue_any_round(
     cadence ever creates is recorded, so a round that is purged and then
     re-issued is caught even though the purge removed the first copy: each
     herd round occurrence is issued exactly once and PPR exactly once a year
-    (the old 365-day purge re-issued March and September 2027)."""
+    (the old 365-day purge re-issued March and September 2027).
+    herd-vaccines-01-cadence re-baseline: PPR is the 15 December series
+    round (identity month and year; with sweeps on the 1st and the month's
+    end it comes on 31 December), and the farm's first PPR and Goat Pox
+    rounds (stocked 1 August 2026, before any 15 December round) come once,
+    on the 1 September 2026 session, by their session identity."""
     overrides: dict[str, int] = {}
     if terminal_days is not None and cadence_days is not None:
         overrides = {
@@ -1196,8 +1226,8 @@ async def test_two_years_of_sweeps_never_reissue_any_round(
             if task.title_key in CADENCE_HERD_ROUND_KEYS and task.animal_id is None:
                 identity = (
                     f"{task.title_args.get('month')} {task.title_args.get('year')}"
-                    if task.title_key != "ppr_vaccination_round"
-                    else str(task.title_args.get("year"))
+                    if task.title_key not in FIRST_ROUND_KEYS.values()
+                    else str(task.title_args.get("session"))
                 )
                 issued.setdefault(task.id, (str(task.title_key), identity, task.due_date))
             if task.title_key == "hoof_trimming_round":
@@ -1219,7 +1249,9 @@ async def test_two_years_of_sweeps_never_reissue_any_round(
         identity for identity in identities if identities.count(identity) > 1
     )
     for key, identity, due in issued.values():
-        if key != "ppr_vaccination_round":
+        if key in FIRST_ROUND_KEYS.values():
+            assert due == date.fromisoformat(identity), (key, identity)
+        else:
             month_name, year = identity.split(" ")
             assert (due.year, due.month) == (int(year), list(calendar.month_name).index(month_name))
     fmd = sorted(
@@ -1233,7 +1265,16 @@ async def test_two_years_of_sweeps_never_reissue_any_round(
         "September 2028",
     ]
     ppr = sorted(due for key, _identity, due in issued.values() if key == "ppr_vaccination_round")
-    assert ppr == [date(2026, 9, 1), date(2027, 9, 1), date(2028, 9, 1)]
+    assert ppr == [date(2026, 12, 31), date(2027, 12, 31)]
+    first_rounds = sorted(
+        (key, identity)
+        for key, identity, _due in issued.values()
+        if key in FIRST_ROUND_KEYS.values()
+    )
+    assert first_rounds == [
+        ("goat_pox_first_round", "2026-09-01"),
+        ("ppr_first_round", "2026-09-01"),
+    ]
     # x-time-money-units-8: the 6-monthly hoof round keeps its interval.
     hoof = sorted(hoof_dues.values())
     assert all(later - earlier >= timedelta(days=182) for earlier, later in pairwise(hoof))
@@ -1374,12 +1415,18 @@ async def test_diagnostic_matches_the_sweep_across_farms_and_on_a_local_month_st
     new year (19:00 UTC on 31 December). January has no round now (register
     CAL-CCPP and Q8), so the same checks run on the first local day of
     March, where the UTC date (28 February) would still put March's latest
-    occurrence in 2026, before farm A's first animal."""
+    occurrence in 2026, before farm A's first animal.
+
+    herd-vaccines-01-cadence re-baseline: the Goat Pox round is the
+    15 December one, so the masked occurrence is December 2026's, masked by
+    the herd's own 15 December PPR round (which stands for its own
+    occurrence by its identity); farm B is stocked from 1 January 2027, so
+    no December 2026 round of its own is due late on 1 March either."""
     _ha, farm_a, animals_a = await established_farm(
         client, "h01-diag-a@farm.in", since=datetime(2026, 4, 15)
     )
     _hb, farm_b, _ = await established_farm(
-        client, "h01-diag-b@farm.in", since=datetime(2026, 12, 1)
+        client, "h01-diag-b@farm.in", since=datetime(2027, 1, 1)
     )
     batch_a = await seed_batch(farm_a, date(2026, 4, 15))
     # Two masking rows for FMD March 2027 (one SKIPPED per-animal, one batch).
@@ -1402,15 +1449,20 @@ async def test_diagnostic_matches_the_sweep_across_farms_and_on_a_local_month_st
             purchase_batch_id=batch_a,
         ),
     ]
-    # November 2026 Goat Pox masked by the herd's own PPR round.
+    # December 2026 Goat Pox masked by the herd's own PPR round.
     await seed_task(
         farm_a,
         category="VACCINE",
-        title=PPR_TITLE.format(year=2026),
-        due_date=date(2026, 11, 2),
+        title=PPR_SERIES_TITLE.format(month="December", year=2026),
+        due_date=date(2026, 12, 15),
         status=TaskStatus.DONE.value,
         title_key="ppr_vaccination_round",
-        title_args={"year": 2026, "due_date": "2026-11-02"},
+        title_args={
+            "month": "December",
+            "year": 2026,
+            "due_date": "2026-12-15",
+            "components": ["PPR"],
+        },
     )
     # March 2026 is before farm A's first animal (15 April 2026): never listed.
     await seed_task(
@@ -1461,7 +1513,7 @@ async def test_diagnostic_matches_the_sweep_across_farms_and_on_a_local_month_st
         (row["series"], row["occurrence"], row["due_date_after_deploy"], row["appears_as"])
         for row in a_rows
     ] == [
-        ("goat_pox_round", "November 2026", date(2026, 11, 30), "overdue"),
+        ("goat_pox_round", "December 2026", date(2026, 12, 31), "overdue"),
         ("fmd_vaccination_round", "March 2027", date(2027, 3, 1), "due today"),
     ]
     assert list(a_rows[1]["masking_task_ids"]) == sorted(mask_ids)

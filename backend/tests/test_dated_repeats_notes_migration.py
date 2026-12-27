@@ -28,6 +28,7 @@ from app.seed import VACCINE_TEMPLATES
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MIGRATION_FILE = "b9d1f3a5c7e2_dated_repeats_template_notes_and_season.py"
+LATER_MIGRATION_FILE = "c9e1a3b5d7f0_vaccine_note_needle_rule.py"
 
 
 def _migration() -> ModuleType:
@@ -39,10 +40,26 @@ def _migration() -> ModuleType:
     return module
 
 
-def _apply(connection: Connection, direction: str) -> None:
-    module = _migration()
+def _later_migration() -> ModuleType:
+    path = BACKEND_DIR / "alembic" / "versions" / LATER_MIGRATION_FILE
+    spec = spec_from_file_location("needle_rule_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _apply(connection: Connection, direction: str, module: ModuleType | None = None) -> None:
+    module = module or _migration()
     with Operations.context(MigrationContext.configure(connection)):
         getattr(module, direction)()
+
+
+def _apply_later_down(connection: Connection) -> None:
+    """herd-vaccines-01-cadence: the database is at head, past this
+    revision; step c9e1a3b5d7f0 down first, so the notes stand as this
+    revision left them."""
+    _apply(connection, "downgrade", _later_migration())
 
 
 @asynccontextmanager
@@ -65,14 +82,18 @@ async def _note(connection: AsyncConnection, name: str) -> str | None:
 
 
 def test_the_frozen_literals_are_the_seed_and_the_enum_and_the_revision_is_registered() -> None:
-    """The new notes equal seed.py's (each at most 255 characters); the
-    widened reasons equal the enum; the revision chains on d4f6a8c0e2b5 and
-    is on the restore floor and the migrations page."""
+    """The new notes are the next revision's earlier notes (each at most 255
+    characters: herd-vaccines-01-cadence's c9e1a3b5d7f0 rewrote them again,
+    and the seed holds its notes; the whole chain is
+    tests/test_herd_vaccines_01_migration.py); the widened reasons equal the
+    enum; the revision chains on d4f6a8c0e2b5 and is on the restore floor and
+    the migrations page."""
     module = _migration()
-    seeded = {name: note for name, _a, _b, _c, note in VACCINE_TEMPLATES}
+    later = _later_migration().NOTES
     for name, (_earlier, new) in module.NOTES.items():
-        assert seeded[name] == new, name
+        assert later[name][0] == new, name
         assert len(new) <= 255, (name, len(new))
+    assert {name for name, *_values in VACCINE_TEMPLATES} >= set(module.NOTES)
     assert tuple(reason.value for reason in DeferralReason) == module.DEFERRAL_REASONS
     assert DeferralReason.JUVENILE_SECOND_DOSE_SEASON.value == module.SEASON_REASON
     assert module.down_revision == "d4f6a8c0e2b5"
@@ -89,6 +110,7 @@ async def test_the_notes_change_only_where_the_earlier_note_stands_both_ways() -
     and down again leaves it too."""
     module = _migration()
     async with _rolled_back() as connection:
+        await connection.run_sync(_apply_later_down)
         for name, (_earlier, new) in module.NOTES.items():
             assert await _note(connection, name) == new
         await connection.run_sync(_apply, "downgrade")

@@ -39,6 +39,7 @@ from app.services.cadence import (
     _CALENDAR_ROUNDS,
     CADENCE_HERD_ROUND_KEYS,
     RETIRED_HERD_ROUND_KEYS,
+    calendar_round_day,
 )
 from app.services.screening.s3 import ScreeningStorage
 
@@ -143,7 +144,11 @@ async def test_no_later_sweep_backfills_a_january_round(
     herd standing since 2025 gets no overdue January CCPP or drench round in
     September; every vaccination series is backfilled as before.
     health-08-worm-checks re-baseline: a worm check is issued in its own month
-    only, so the June check is not issued late either."""
+    only, so the June check is not issued late either.
+    herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox rounds are the
+    15 December series rounds, so their latest occurrence on 14 September
+    2026 is 15 December 2025, issued late (due 31 December 2025); there is
+    no November Goat Pox round and no anniversary PPR round."""
     calendar.day = date(2026, 9, 14)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -161,8 +166,8 @@ async def test_no_later_sweep_backfills_a_january_round(
         ("et_hs_premonsoon_round", "May", date(2026, 5, 31)),
         ("fmd_vaccination_round", "March", date(2026, 3, 31)),
         ("fmd_vaccination_round", "September", date(2026, 9, 14)),
-        ("goat_pox_round", "November", date(2025, 11, 30)),
-        ("ppr_vaccination_round", "None", date(2026, 9, 14)),
+        ("goat_pox_round", "December", date(2025, 12, 31)),
+        ("ppr_vaccination_round", "December", date(2025, 12, 31)),
     ]
 
 
@@ -285,20 +290,25 @@ def test_the_suppressed_round_diagnostic_lists_the_cadence_calendar() -> None:
     """backend/scripts/diagnose_suppressed_herd_rounds.sql says its rules
     mirror cadence.py: its series are the calendar's own (month, category,
     title key), so it never predicts a January CCPP or drench round the
-    sweep will not create."""
+    sweep will not create. herd-vaccines-01-cadence re-baseline: each series
+    also states its day (calendar_round_day: the 15th for the December
+    rounds)."""
     sql = DIAGNOSTIC.read_text(encoding="utf-8")
     block = re.search(
-        r"series \(round_month, category, title_key\) AS \(\s*VALUES(.*?)\n\)", sql, re.S
+        r"series \(round_month, round_day, category, title_key\) AS \(\s*VALUES(.*?)\n\)",
+        sql,
+        re.S,
     )
     assert block is not None, "the diagnostic's series list moved"
     stated = {
-        (int(month), category, title_key)
-        for month, category, title_key in re.findall(
-            r"\((\d+), '([A-Z_]+)', '([a-z_]+)'\)", block.group(1)
+        (int(month), int(day), category, title_key)
+        for month, day, category, title_key in re.findall(
+            r"\((\d+), (\d+), '([A-Z_]+)', '([a-z_]+)'\)", block.group(1)
         )
     }
     calendar = {
-        (month, category.value, title_key) for month, category, title_key, _t in _CALENDAR_ROUNDS
+        (month, calendar_round_day(title_key, month), category.value, title_key)
+        for month, category, title_key, _t in _CALENDAR_ROUNDS
     }
     assert stated == calendar
 
@@ -312,8 +322,11 @@ def test_the_retention_page_states_the_calendar_without_january() -> None:
     assert "Jan" not in row and "CCPP" not in row, row
     flat = " ".join(page.split())
     rounds = len(_CALENDAR_ROUNDS)
+    # herd-vaccines-01-cadence re-baseline: no anniversary PPR round, and a
+    # farm's first rounds come only before its first 15 December rounds.
     assert (
-        f"These rounds add {rounds + 1} duties per farm per year: {rounds} calendar rounds "
-        "and 1 PPR round." in flat
+        f"These rounds add {rounds} duties per farm per year: {rounds} calendar rounds. "
+        "A farm's first PPR and Goat Pox rounds come only before its first 15 December "
+        "rounds." in flat
     )
     assert "`ccpp_round` (the January CCPP round, which the cadence no longer issues" in flat

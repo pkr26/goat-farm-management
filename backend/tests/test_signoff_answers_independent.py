@@ -42,6 +42,7 @@ from app.services.cadence import (
     FAMACHA_WET_SEASON_MONTHS,
     RETIRED_HERD_ROUND_KEYS,
     _famacha_title,
+    calendar_round_day,
 )
 from app.services.dashboard import BAKRID_ADVICE_MAX_AGE_MONTHS, next_bakrid_date
 from app.services.health import (
@@ -751,16 +752,18 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     et_hs = current_behaviour("CAL-ET-HS")
     assert calendar_months["et_hs_premonsoon_round"] == {5}
     assert "comes on 1 May" in et_hs
-    # health-07: the round is gated by each programme's first-dose age, HS's
-    # 4 months above ET's 2.
+    # health-07: the round is gated by each programme's first-dose age.
+    # herd-vaccines-01-cadence re-baseline: it asks ET only, so ET's 2 months.
     et_first = templates["Enterotoxaemia (ET)"][0]
-    hs_first = templates["Haemorrhagic Septicaemia (HS)"][0]
-    assert et_first is not None and hs_first is not None
-    assert f"every animal from {max(et_first, hs_first):g} months" in et_hs
+    assert et_first is not None
+    assert "asks ET only" in et_hs
+    assert f"lists animals from ET's {et_first:g} months" in et_hs
 
     pox = current_behaviour("CAL-GOAT-POX")
-    assert calendar_months["goat_pox_round"] == {11}
-    assert "The Goat Pox round comes on 1 November" in pox
+    # herd-vaccines-01-cadence re-baseline: the 15 December round, with PPR.
+    assert calendar_months["goat_pox_round"] == {12}
+    assert calendar_round_day("goat_pox_round", 12) == 15
+    assert "the Goat Pox round comes on 15 December" in pox
     first, booster, repeat = templates["Goat Pox"]
     # health-07 (register Q3): live Goat Pox has no booster.
     assert first is not None and booster is None and repeat is not None
@@ -1705,8 +1708,12 @@ async def test_r2_the_goat_pox_round_and_the_cal_goat_pox_current_behaviour_agre
     behaviour says no round leaves out a doe that may be pregnant; the
     November round asks both a doe served 9 days before it and one due to
     kid 10 days after it, so the page is right today, and must change with
-    the round."""
-    round_day = latest_first_of((11,), today())
+    the round. herd-vaccines-01-cadence re-baseline: the Goat Pox round
+    comes on 15 December (no November round)."""
+    before = today()
+    round_day = max(
+        day for day in (date(before.year - 1, 12, 15), date(before.year, 12, 15)) if day < before
+    )
     headers, farm_id, animals = await herd_for_a_round_on(client, round_day)
     freeze_business_date(monkeypatch, round_day)
     await run_ensure(farm_id)

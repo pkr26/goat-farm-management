@@ -39,7 +39,6 @@ from app.db import get_sessionmaker
 from app.models import Animal, FarmMembership, Task, TaskCategory
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
-    _PPR_TITLE_TEMPLATE,
     _herd_round_occurrence_exists,
 )
 from app.services.health import programme_components_for_task, template_names_for_task
@@ -523,7 +522,15 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     "— all animals" and get the fixed cadence's titles; CCPP and Goat Pox
     already carry their current titles and are not reported.
     health-08-worm-checks re-baseline: the deworming round is the worm check
-    now, so HEAD's deworming title gets the worm check's too."""
+    now, so HEAD's deworming title gets the worm check's too.
+    herd-vaccines-01-cadence re-baseline: the cadence's May round asks ET
+    only, so its template would name fewer programmes than an ET + HS round
+    asks: the ET + HS round has its "— all animals" replaced instead (the
+    same words its old template gave, and still ET and HS); a month-less PPR
+    round, from the anniversary rule the cadence no longer has, gets the
+    repair's frozen ANNIVERSARY_PPR_TITLE; and the Goat Pox round's current
+    title is the 15 December template's (its month and year, and who it
+    lists), so HEAD's Goat Pox round gets it too."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -541,17 +548,21 @@ async def test_each_keyed_programme_gets_its_current_title_or_keeps_its_own(
     assert lines == [
         _line(farm_id, rounds["ET+HS"], suffix=TITLE),
         _line(farm_id, rounds["PPR"], suffix=TITLE),
+        _line(farm_id, rounds["Goat Pox"], suffix=TITLE),
         _line(farm_id, rounds["Deworming"], suffix=TITLE),
     ]
-    assert totals.titles_updated == 3
+    assert totals.titles_updated == 4
     month = _MONTHS[due.month - 1]
     et_hs = await _task(rounds["ET+HS"])
-    assert et_hs.title == _current_title("et_hs_premonsoon_round", month=month, year=due.year)
-    assert "kids too young for ET" in et_hs.title
+    assert et_hs.title == (
+        f"ET + HS pre-monsoon round ({due.year}) — listed animals only "
+        "(kids too young for ET get it in the kids' rounds)"
+    )
     ppr = await _task(rounds["PPR"])
-    assert ppr.title == _PPR_TITLE_TEMPLATE.format(year=due.year)
-    for programme in ("CCPP", "Goat Pox"):
-        assert (await _task(rounds[programme])).title == old[programme], programme
+    assert ppr.title == script["ANNIVERSARY_PPR_TITLE"].format(year=due.year)
+    assert (await _task(rounds["CCPP"])).title == old["CCPP"]
+    pox = await _task(rounds["Goat Pox"])
+    assert pox.title == _current_title("goat_pox_round", month=month, year=due.year)
     worm_check = await _task(rounds["Deworming"])
     assert worm_check.title == _current_title("deworming_round", month=month, year=due.year)
     for programme, task_id in rounds.items():

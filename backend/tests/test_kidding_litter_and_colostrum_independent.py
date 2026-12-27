@@ -1550,7 +1550,15 @@ async def test_r2t_one_mixed_pen_record_dates_each_kid_by_its_own_facts(
     protocol's date on it: 1 May 2027, the month T1 turns 2 months (raised
     to the first 1st at least 15 days after the dose), as a meat male
     ('Farm protocol: finisher ET'), and May's booster-and-repeat round asks
-    T1 for it (never the 2-month first-dose round)."""
+    T1 for it (never the 2-month first-dose round).
+
+    herd-vaccines-01-cadence re-baseline (plan HV-B05 K3, one ask per dose):
+    the 1 May round asks ET only and gates at ET's 2 months, so it lists T1,
+    T2 and N (their dose is due by 1 May and no open booster round asks them
+    when it is listed) and May's booster-and-repeat round, declared after
+    it, leaves them out; P is still left to May's 2-month round. Before, the
+    ET + HS round's 4-month gate (HS) left the 2-month-old kids to the kids'
+    rounds."""
     _headers, farm_id, ids, events = await mixed_recovery_pen(
         client, monkeypatch, "r2t-mix@farm.in"
     )
@@ -1591,11 +1599,13 @@ async def test_r2t_one_mixed_pen_record_dates_each_kid_by_its_own_facts(
     assert april == dict.fromkeys(kids, (False, False))
     may = await round_lists(monkeypatch, farm_id, date(2027, 5, 1), kids)
     assert may == {
-        "T1": (True, False),
-        "T2": (True, False),
+        "T1": (False, False),
+        "T2": (False, False),
         "P": (False, True),
-        "N": (True, False),
+        "N": (False, False),
     }
+    may_round = await month_round_targets(farm_id, "et_hs_premonsoon_round", [ET], date(2027, 5, 1))
+    assert {name for name, animal in kids.items() if animal in may_round} == {"T1", "T2", "N"}
 
 
 async def test_r2t_voiding_the_mixed_pen_entry_gives_the_7_day_et_back_to_the_kids_left_owing(

@@ -568,6 +568,11 @@ class MovementRestrictionAction(Base):
     health_event_id: Mapped[int | None] = mapped_column(ForeignKey("health_events.id"))
 
 
+# herd-vaccines-01-cadence (migration c9e1a3b5d7f0): the longest seeded or
+# hand-edited timing note a vaccine template holds.
+TIMING_NOTE_MAX_LENGTH = 500
+
+
 class VaccineTemplate(Base):
     """Seeded reference data: vaccination schedule templates."""
 
@@ -629,7 +634,9 @@ class VaccineTemplate(Base):
     )  # null = pregnancy-linked
     booster_weeks: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
     repeat_months: Mapped[float | None] = mapped_column(Numeric(8, 2, asdecimal=False))
-    timing_note: Mapped[str | None] = mapped_column(String(255))
+    # herd-vaccines-01-cadence: 500 characters (TIMING_NOTE_MAX_LENGTH), so a
+    # note keeps its clinical content with the needle rule (pa-23 part 1).
+    timing_note: Mapped[str | None] = mapped_column(String(TIMING_NOTE_MAX_LENGTH))
     # ProgrammeTier. Only a CORE row is due by age and interval (OVERDUE on
     # the schedule page) and only a CORE programme with a first-dose age is
     # in the kids' course (services/young_stock.load_course).

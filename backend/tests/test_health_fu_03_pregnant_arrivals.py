@@ -1295,9 +1295,12 @@ def test_the_field_guide_explains_the_marks() -> None:
         f"within {ET_REPEAT_WINDOW_DAYS} days of another",
         "The vet ordered another ET dose",
         "Had pre-kidding ET + TT on",
-        # R1: an exclusion is round-wide, so the guide orders the HS first.
+        # R1: an exclusion is round-wide, so the guide orders the other
+        # vaccines first. herd-vaccines-01-cadence re-baseline: the May round
+        # asks ET only, so the guide's example is a round of two vaccines.
         "leaving her out of a round leaves her out of every vaccine in it",
-        "record the HS for her pen first, then leave her out, then record the ET for the rest",
+        "record the round's other vaccines for her first, then leave her out, then record the "
+        "vaccine she is kept off for the rest of the pen",
     ):
         assert phrase in flat, phrase
     assert "Confirm waits: leave her out of a round with a reason" not in flat

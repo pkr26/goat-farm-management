@@ -121,11 +121,13 @@ from app.schemas.health import GIVEN_BEFORE_PURCHASE_DATE_DETAIL
 from app.seed import FEED_RECIPES, VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
+    _FIRST_ROUND_TITLES,
     _PPR_TITLE_KEY,
-    _PPR_TITLE_TEMPLATE,
     CADENCE_HERD_ROUND_KEYS,
     RETIRED_HERD_ROUND_KEYS,
     _kid_pen_worm_count_title,
+    calendar_round_args,
+    calendar_round_day,
 )
 from app.services.health import (
     OWED_DOSE_SESSION_ROUND_KEY,
@@ -147,7 +149,7 @@ from app.services.health_rounds import (
     reach_threshold,
     round_cohort_for_task,
 )
-from app.services.herd_series import WHOLE_HERD_SERIES
+from app.services.herd_series import FIRST_ROUND_KEYS, WHOLE_HERD_SERIES
 from app.services.vaccine_course import BOOSTER_COUNT_MIN_DAYS
 from app.services.vaccine_deferrals import DEFERRAL_RULES
 from app.services.young_stock import (
@@ -607,28 +609,36 @@ async def test_stated_template_values_equal_the_seeded_templates() -> None:
 
 
 def herd_round_tasks() -> dict[str, Task]:
-    """One unsaved whole-herd round per series, titled exactly as the cadence titles it."""
+    """One unsaved whole-herd round per series, titled and argued exactly as
+    the cadence issues it (herd-vaccines-01-cadence: calendar_round_args, and
+    a farm's first PPR and Goat Pox rounds with their session)."""
     tasks: dict[str, Task] = {}
     for month, category, title_key, template in _CALENDAR_ROUNDS:
+        occurrence = date(2027, month, calendar_round_day(title_key, month))
         tasks.setdefault(
             title_key,
             Task(
                 farm_id=1,
-                title=template.format(month="January", year=2027),
+                title=template.format(month=MONTH_NAMES[month - 1], year=2027),
                 category=category.value,
                 title_key=title_key,
-                title_args={"month": "January", "year": 2027},
-                due_date=date(2027, month, 1),
+                title_args=calendar_round_args(title_key, occurrence, occurrence),
+                due_date=occurrence,
             ),
         )
-    tasks[_PPR_TITLE_KEY] = Task(
-        farm_id=1,
-        title=_PPR_TITLE_TEMPLATE.format(year=2027),
-        category=TaskCategory.VACCINE.value,
-        title_key=_PPR_TITLE_KEY,
-        title_args={"year": 2027},
-        due_date=date(2027, 1, 1),
-    )
+    for programme, title_key in FIRST_ROUND_KEYS.items():
+        tasks[title_key] = Task(
+            farm_id=1,
+            title=_FIRST_ROUND_TITLES[title_key].format(session="2027-03-15"),
+            category=TaskCategory.VACCINE.value,
+            title_key=title_key,
+            title_args={
+                "session": "2027-03-15",
+                "due_date": "2027-03-15",
+                "components": [programme],
+            },
+            due_date=date(2027, 3, 15),
+        )
     # health-08-worm-checks: the kid-pen count, issued on the 15th by its
     # own rule (cadence._ensure_kid_pen_worm_count), not by the calendar.
     tasks[KID_PEN_WORM_COUNT_KEY] = Task(
@@ -1991,19 +2001,20 @@ def test_the_go_live_checklist_is_linked_from_q2_and_the_docs_index() -> None:
 
 def test_the_domain_models_core_vaccines_state_the_et_hs_rounds_age_gate() -> None:
     """hfu-18 R7. domain.md's 'HS (first dose 6 months)' read as if no kid
-    under 6 months got HS, while the May ET + HS round lists kids from ET's
-    4 months (the checked gates table). health-07: HS's first dose is the
-    register's 4 months (Q5), and the round is gated by it."""
+    under 6 months got HS. health-07: HS's first dose is the register's 4
+    months (Q5). herd-vaccines-01-cadence re-baseline: the May round asks ET
+    only, gated at ET's age (the checked gates table), and no round asks for
+    HS, as domain.md's core vaccines say."""
     gate = {row[1]: row[3] for row in checked_rows("gates")}["et_hs_premonsoon_round"]
-    hs_age = {name: age for name, age, _weeks, _repeat, _note in VACCINE_TEMPLATES}[
-        "Haemorrhagic Septicaemia (HS)"
-    ]
-    assert hs_age is not None and float(gate) == hs_age
+    ages = {name: age for name, age, _weeks, _repeat, _note in VACCINE_TEMPLATES}
+    hs_age = ages["Haemorrhagic Septicaemia (HS)"]
+    assert hs_age is not None and float(gate) == ages["Enterotoxaemia (ET)"]
     domain = squash((DOCS / "domain.md").read_text(encoding="utf-8"))
     assert (
-        f"HS (first dose {hs_age:g} months) (the May ET + HS round lists kids from {gate} months; "
-        "see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5)"
+        f"HS (first dose {hs_age:g} months) only on a farm that enables it: no round asks for "
+        "HS by default (see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5)"
     ) in domain
+    assert "ET (annual, the 1 May round, ET only from 2 months)" in domain
 
 
 def test_q14_states_the_pregnant_arrival_rules_the_code_applies() -> None:
@@ -2142,7 +2153,10 @@ def test_q7_says_an_open_round_and_the_catch_up_both_ask_and_what_closed_means()
 Q17_FIRST_ROUND = date(2026, 12, 15)
 # The research reviewed for this app gives adult PPR every 3 years.
 Q17_THREE_YEARS = 36
-# The months _ensure_ppr_round holds itself between two PPR rounds.
+# The months the recorded Q17 question (its summary cells and options, as
+# signoff-fu-01 wrote them) gave the anniversary round. herd-vaccines-01-cadence
+# deleted that round: the PPR round is the 15 December series round, a year
+# apart because the series is yearly.
 Q17_ROUND_MONTHS = 12
 
 
@@ -2151,14 +2165,14 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
 ) -> None:
     """signoff-fu-01 D1. domain.md sends the vet to this page for the open
     clinical decisions and calls the annual PPR round an app default to
-    confirm before deployment, but no decision asked about it. The sweep
-    puts each PPR round 12 months after the last one's due date, a figure
-    _ensure_ppr_round holds itself: the template's repeat_months sets the
-    schedule page's next date and Q1's credit window, not the round.
-    health-07 set the template to the register's 36 months (Q17), and the
-    round is still annual: measured here on the sweep, no second round the
-    day before the anniversary, one on it (herd-vaccines-01-cadence replaces
-    the anniversary round with the 15 December round)."""
+    confirm before deployment, but no decision asked about it. The
+    template's repeat_months sets the schedule page's next date and Q1's
+    credit window, not the round. health-07 set the template to the
+    register's 36 months (Q17). herd-vaccines-01-cadence re-baseline: the
+    PPR round is the 15 December series round (no anniversary round):
+    measured here on the sweep, one on 15 December 2026, none on
+    14 December 2027 nor at a mid-year session, one on 15 December 2027.
+    The question's summary cells, options and deadline stay as recorded."""
     seeded = {name: (weeks, repeat) for name, _age, weeks, repeat, _note in VACCINE_TEMPLATES}
     weeks, repeat = seeded["PPR"]
     assert weeks is None and repeat is not None
@@ -2177,12 +2191,15 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND]
     anniversary = add_months(Q17_FIRST_ROUND, months)
-    freeze_business_date(monkeypatch, anniversary - timedelta(days=1))
-    await run_ensure(farm_id)
-    assert await ppr_due_dates() == [Q17_FIRST_ROUND]
+    for quiet in (date(2027, 6, 15), anniversary - timedelta(days=1)):
+        freeze_business_date(monkeypatch, quiet)
+        await run_ensure(farm_id)
+        assert await ppr_due_dates() == [Q17_FIRST_ROUND], quiet
+        assert await herd_rounds(farm_id, FIRST_ROUND_KEYS["PPR"]) == [], quiet
     freeze_business_date(monkeypatch, anniversary)
     await run_ensure(farm_id)
     assert await ppr_due_dates() == [Q17_FIRST_ROUND, anniversary]
+    assert anniversary == date(2027, 12, 15)
 
     retention = Settings.model_fields["retention_cadence_round_days"].default
     assert retention >= (add_months(anniversary, Q17_THREE_YEARS) - anniversary).days
@@ -2211,9 +2228,11 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         f"its {template_months}-month repeat date reaches the coming 15 December less "
         f"{PRECREDIT_REACH_TOLERANCE_DAYS} days, about the last two years and "
         f"{PRECREDIT_REACH_TOLERANCE_DAYS} days",
-        "The annual PPR round does not read the template: `_ensure_ppr_round` in "
-        f"`backend/app/services/cadence.py` puts each round on the board {months} months after "
-        f"the due date of the farm's last PPR round, a {months} written in the code",
+        # herd-vaccines-01-cadence re-baseline: the 15 December round.
+        "The PPR round comes once a year on 15 December, with the Goat Pox round "
+        "(`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, from `WHOLE_HERD_SERIES` "
+        "in `backend/app/services/herd_series.py`; herd-vaccines-01-cadence deleted the "
+        "anniversary round)",
         "the day-10 dose of the quarantine protocol",
         "PPR is a live vaccine with no booster",
     ):
@@ -2492,9 +2511,10 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
     earliest = release_day - dose_day
     latest = earliest + longest_wait
     assert (earliest, round(latest, -1)) == (40, 70)
-    # Goat Pox: the November round on day 5 is the whole course; the day-30
-    # duty leaves the animal out.
-    assert 11 in calendar["goat_pox_round"]
+    # Goat Pox: the round on day 5 is the whole course; the day-30 duty
+    # leaves the animal out. herd-vaccines-01-cadence re-baseline: the Goat
+    # Pox round is the 15 December one.
+    assert 12 in calendar["goat_pox_round"]
 
     current = decision_fields("Q18")["Current behaviour"]
     for phrase in (
@@ -2514,7 +2534,7 @@ def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() ->
         f"So a round dose on day {dose_day} is boosted about {earliest} to {round(latest, -1)} "
         f"days later, where the day-{fmd_day} duty would have given the second dose "
         f"{fmd_day - dose_day} days after it",
-        f"Goat Pox has no booster since health-07 (Q3): a November Goat Pox round dose on day "
+        f"Goat Pox has no booster since health-07 (Q3): a 15 December Goat Pox round dose on day "
         f"{dose_day} is the animal's whole course, and the day-{pox_day} duty, which would have "
         f"given it {pox_day - dose_day} days after that dose, leaves it out",
     ):

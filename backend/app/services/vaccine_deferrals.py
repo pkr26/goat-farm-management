@@ -136,8 +136,10 @@ NEVER_DEFERRED_PROGRAMMES: frozenset[str] = frozenset({"Deworming", "Anti-coccid
 class ListKind(StrEnum):
     """The kind of vaccine list a goat is judged on.
 
-    HERD: the whole-herd calendar rounds, the PPR round, owner-declared herd
-    rounds and the quarantine and void catch-ups. KIDS: the young-stock
+    HERD: the whole-herd calendar rounds (the 15 December PPR and Goat Pox
+    rounds among them), a farm's first PPR and Goat Pox rounds
+    (herd-vaccines-01-cadence), owner-declared herd rounds and the
+    quarantine and void catch-ups. KIDS: the young-stock
     first-dose rounds. BOOSTER: the booster rounds. OWED: the owed-dose
     rounds. BATCH: a purchase batch's protocol vaccine duties. DUTY: a goat's
     own vaccine duties (the pre-kidding ET + TT, a kid's early ET). RECORD: an

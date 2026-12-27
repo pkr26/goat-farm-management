@@ -1437,7 +1437,16 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     her own 'ET + TT after kidding' duty asks her ET, so no owed-dose round
     lists it (one ask per dose; the owed round of that day lists the PPR
     August's round left her out of, late in pregnancy); October's booster
-    round lists her, as before."""
+    round lists her, as before.
+
+    herd-vaccines-01-cadence re-baseline: no anniversary PPR round. This
+    farm has had no 15 December round yet, so its first PPR and Goat Pox
+    rounds come at the first session that may carry them (1 September:
+    August is a worm month, whose 1st carries none). She kidded three days
+    before, so the one deferral rule leaves her out of both for her quiet
+    period, and the owed-dose round of 15 September lists her PPR and her
+    Goat Pox (before, only the PPR an August anniversary round left her out
+    of)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
@@ -1493,14 +1502,33 @@ async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_st
     (september,) = await et_booster_rounds_listing_her()
     row = (await deferral_rows(september))[(doe, ET)]
     assert (row.reason, row.give_from) == ("QUIET_PERIOD", kidding + timedelta(days=14))
+    # The farm's first PPR and Goat Pox rounds, the same day, leave her out
+    # for the same quiet period.
+    async with get_sessionmaker()() as db:
+        first_rounds = {
+            str(task.title_key): int(task.id)
+            for task in (
+                await db.execute(
+                    select(Task).where(
+                        Task.farm_id == farm_id,
+                        Task.animal_id.is_(None),
+                        Task.title_key.in_(("ppr_first_round", "goat_pox_first_round")),
+                    )
+                )
+            ).scalars()
+        }
+    assert set(first_rounds) == {"ppr_first_round", "goat_pox_first_round"}
+    for key, programme in (("ppr_first_round", "PPR"), ("goat_pox_first_round", "Goat Pox")):
+        row = (await deferral_rows(first_rounds[key]))[(doe, programme)]
+        assert (row.reason, row.give_from) == ("QUIET_PERIOD", kidding + timedelta(days=14))
     # 15 September: her own 'ET + TT after kidding' duty, due that day, asks
-    # her ET, so the owed-dose round lists only the PPR August's round left
-    # her out of (late pregnancy). (Her kidding skipped the pre-kidding
+    # her ET, so the owed-dose round lists only the PPR and the Goat Pox the
+    # first rounds left her out of. (Her kidding skipped the pre-kidding
     # duties she never closed.)
     freeze_business_date(monkeypatch, date(2026, 9, 15))
     await run_ensure(farm_id)
     owed = owed_listing(await owed_rounds(farm_id), date(2026, 9, 15))
-    assert owed == {("PPR",): [doe]}
+    assert owed == {("Goat Pox",): [doe], ("PPR",): [doe]}
     for duty in (first, booster):
         assert (await _task(duty)).status == "SKIPPED"
     # October's round, 33 days after kidding, lists her too.

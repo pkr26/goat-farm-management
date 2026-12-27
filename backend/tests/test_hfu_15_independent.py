@@ -32,6 +32,13 @@ line are read on 2026-11-02 (NOV_2ND), when one born 2025-11-03 is past that
 catch-up and 11 months old. A grower's lone FMD dose whose booster is past
 the booster rounds is an adult's too, so section 4's listed lines are ET
 doses or an animal with no birth date.
+
+herd-vaccines-01-cadence re-baseline: there is no November Goat Pox round
+and no anniversary PPR round. The open herd round of a live vaccine these
+cases work is the farm's first Goat Pox or PPR round (it has had no
+15 December round yet), issued at a session: 1 November (NOV_1ST) for the
+cases read on 2 November, 15 November (NOV_15TH) for those read on
+25 November.
 """
 
 import asyncio
@@ -78,6 +85,9 @@ PAST_GROWER_BORN = date(2025, 10, 10)
 # hfu-08: past both catch-ups and 11 months old on NOV_2ND.
 NOV_2ND = date(2026, 11, 2)
 HELD_GROWER_BORN = date(2025, 11, 3)
+# herd-vaccines-01-cadence: the sessions that issue the farm's first rounds.
+NOV_1ST = date(2026, 11, 1)
+NOV_15TH = date(2026, 11, 15)
 FOUR_MONTH = ["FMD", "PPR", "Goat Pox"]
 SECTION_ONE = "1. Missed by the kids' course"
 SECTION_THREE = "3. Booster rounds this month or next"
@@ -214,7 +224,9 @@ async def _fingerprint() -> str:
 # D1: following any line's add_to= never asks a vaccine the animal was
 # excluded from on purpose.
 # ---------------------------------------------------------------------------
-_LIVE_HERD_ROUNDS = [("Goat Pox", "goat_pox_round"), ("PPR", "ppr_vaccination_round")]
+# herd-vaccines-01-cadence re-baseline: the farm's first rounds (the open
+# herd rounds of a live vaccine in November).
+_LIVE_HERD_ROUNDS = [("Goat Pox", "goat_pox_first_round"), ("PPR", "ppr_first_round")]
 
 
 async def _follow_four_month_add_to(
@@ -272,8 +284,9 @@ async def test_no_add_to_asks_a_vaccine_the_grower_was_excluded_from(
     )
     await make_animal(client, headers, "DOE-STILL", date_of_birth="2023-01-15")
     await make_kid(client, headers, "KID-JUL", sex="F", born=date(2026, 7, 1))
-    freeze_business_date(monkeypatch, NOV_2ND)
+    freeze_business_date(monkeypatch, NOV_1ST)
     await run_ensure(farm_id)
+    freeze_business_date(monkeypatch, NOV_2ND)
     herd_round = await _herd_round(farm_id, title_key)
     four_month = await _young_stock_round(farm_id, FIRST_DOSE, FOUR_MONTH)
     await _exclude(client, headers, herd_round, grower, "Lame on the day, vet to see")
@@ -319,8 +332,9 @@ async def test_an_exclusion_that_closes_the_herd_round_still_holds_the_grower_ba
         (await make_kid(client, headers, "GROW-LAME", sex="M", born=HELD_GROWER_BORN))["id"]
     )
     await make_kid(client, headers, "KID-JUL", sex="F", born=date(2026, 7, 1))
-    freeze_business_date(monkeypatch, NOV_2ND)
+    freeze_business_date(monkeypatch, NOV_1ST)
     await run_ensure(farm_id)
+    freeze_business_date(monkeypatch, NOV_2ND)
     herd_round = await _herd_round(farm_id, title_key)
     four_month = await _young_stock_round(farm_id, FIRST_DOSE, FOUR_MONTH)
     await _exclude(client, headers, herd_round, grower, "Lame on the day, vet to see")
@@ -361,10 +375,11 @@ async def test_the_spec_doe_has_no_line_that_offers_a_round(
     await make_animal(client, headers, "DOE-EST", estimated_dob="2024-06-01")
     await make_kid(client, headers, "ZZ-GROW", sex="M", born=GROWER_BORN)
     await make_kid(client, headers, "KID-JUL", sex="F", born=date(2026, 7, 1))
-    freeze_business_date(monkeypatch, FARM_DAY)
+    freeze_business_date(monkeypatch, NOV_15TH)
     await run_ensure(farm_id)
+    freeze_business_date(monkeypatch, FARM_DAY)
     await _young_stock_round(farm_id, FIRST_DOSE, FOUR_MONTH)
-    pox_round = await _herd_round(farm_id, "goat_pox_round")
+    pox_round = await _herd_round(farm_id, "goat_pox_first_round")
     await _exclude(client, headers, pox_round, doe, "late pregnancy")
 
     gaps, printed = await _report(script, farm_id)
@@ -379,7 +394,7 @@ async def test_the_spec_doe_has_no_line_that_offers_a_round(
         assert row.endswith(" adult"), row
     (pox,) = [row for row in late if 'programme="Goat Pox"' in row]
     assert (
-        'excluded_from="November 2026" excluded_series=goat_pox_round '
+        'excluded_from="November 2026" excluded_series=goat_pox_first_round '
         'excluded_reason="late pregnancy"'
     ) in pox
     assert not [row for row in late if "excluded_from=" in row and row is not pox]
@@ -414,9 +429,10 @@ async def test_an_exclusion_names_only_the_programmes_of_its_round(
         (await make_kid(client, headers, "GROW-PPR", sex="M", born=PAST_GROWER_BORN))["id"]
     )
     await make_animal(client, headers, "DOE-STILL", date_of_birth="2023-01-15")
-    freeze_business_date(monkeypatch, FARM_DAY)
+    freeze_business_date(monkeypatch, NOV_15TH)
     await run_ensure(farm_id)
-    ppr_round = await _herd_round(farm_id, "ppr_vaccination_round")
+    freeze_business_date(monkeypatch, FARM_DAY)
+    ppr_round = await _herd_round(farm_id, "ppr_first_round")
     await _exclude(client, headers, ppr_round, grower, "Sick on the day")
 
     gaps, _printed = await _report(script, farm_id)
@@ -1076,9 +1092,10 @@ async def test_r2_a_skipped_rounds_exclusion_holds_back_the_kids_round_that_woul
     )
     await make_animal(client, headers, "DOE-STILL", date_of_birth="2023-01-15")
     await make_kid(client, headers, "KID-JUL", sex="F", born=date(2026, 7, 1))
-    freeze_business_date(monkeypatch, NOV_2ND)
+    freeze_business_date(monkeypatch, NOV_1ST)
     await run_ensure(farm_id)
-    ppr_round = await _herd_round(farm_id, "ppr_vaccination_round")
+    freeze_business_date(monkeypatch, NOV_2ND)
+    ppr_round = await _herd_round(farm_id, "ppr_first_round")
     four_month = await _young_stock_round(farm_id, FIRST_DOSE, FOUR_MONTH)
     et_round = await _young_stock_round(farm_id, FIRST_DOSE, [ET])
     reason = 'దగ్గు ఉంది, "డాక్టర్" చూడాలి'
@@ -1111,14 +1128,14 @@ async def test_r2_a_skipped_rounds_exclusion_holds_back_the_kids_round_that_woul
     quoted = '"దగ్గు ఉంది, \\"డాక్టర్\\" చూడాలి"'
     (ppr_row,) = [row for row in rows if 'programme="PPR"' in row]
     assert (
-        'excluded_from="November 2026" excluded_series=ppr_vaccination_round '
+        'excluded_from="November 2026" excluded_series=ppr_first_round '
         f"excluded_reason={quoted}" in ppr_row
     ), ppr_row
     assert "add_to=" not in ppr_row and "excluded_vaccine=" not in ppr_row
     (fmd_row,) = [row for row in rows if 'programme="FMD"' in row]
     assert "add_to=" not in fmd_row, fmd_row
     assert fmd_row.endswith(
-        f'excluded_from="November 2026" excluded_series=ppr_vaccination_round '
+        f'excluded_from="November 2026" excluded_series=ppr_first_round '
         f'excluded_reason={quoted} excluded_vaccine="PPR"'
     ), fmd_row
     (et_row,) = [row for row in rows if f'programme="{ET}"' in row]
@@ -1219,7 +1236,13 @@ async def test_r2_next_sweep_true_means_the_sweep_issues_the_herd_round_today(
     GROW-PX is born 2025-10-01, so the dose was given at 7 months; born
     2026-01-01 before, it would be a dose under 6 months, which a herd round
     credits only until 7 months of age, register Q1, and the round would ask
-    him again.)"""
+    him again.)
+
+    herd-vaccines-01-cadence re-baseline: no anniversary PPR round. The
+    farm has had no 15 December round, so the round today's sweep issues is
+    its first PPR round, at a session: the case is read on 15 November
+    (NOV_15TH), and the sweep issues the first PPR and Goat Pox rounds due
+    that day."""
     script = _load()
     headers, farm_id = await _farm(client)
     grower = json_int(
@@ -1229,28 +1252,28 @@ async def test_r2_next_sweep_true_means_the_sweep_issues_the_herd_round_today(
         (await make_animal(client, headers, "DOE-PPR", date_of_birth="2023-02-01"))["id"]
     )
     await seed_dose(farm_id, grower, "Goat Pox", date(2026, 5, 5))
-    freeze_business_date(monkeypatch, FARM_DAY)
+    freeze_business_date(monkeypatch, NOV_15TH)
 
-    before, printed = await _report(script, farm_id)
+    before, printed = await _report(script, farm_id, as_of=NOV_15TH)
 
     assert grower not in {item.animal_id for item in before.past_boosters}
     assert _lines_for(_section(printed, SECTION_FOUR), "GROW-PX") == []
     doe_ppr = _offered(before, doe)["PPR"]
     assert doe_ppr.next_round == script["NextHerdRound"](
-        FARM_DAY, "ppr_vaccination_round", next_sweep=True
+        NOV_15TH, "ppr_first_round", next_sweep=True
     )
 
     await run_ensure(farm_id)
-    pox_round = await _herd_round(farm_id, "goat_pox_round")
-    ppr_round = await _herd_round(farm_id, "ppr_vaccination_round")
-    rounds = {task.id: task for task in await herd_rounds(farm_id, "goat_pox_round")}
-    rounds.update({task.id: task for task in await herd_rounds(farm_id, "ppr_vaccination_round")})
-    assert {task.due_date for task in rounds.values()} == {FARM_DAY}
+    pox_round = await _herd_round(farm_id, "goat_pox_first_round")
+    ppr_round = await _herd_round(farm_id, "ppr_first_round")
+    rounds = {task.id: task for task in await herd_rounds(farm_id, "goat_pox_first_round")}
+    rounds.update({task.id: task for task in await herd_rounds(farm_id, "ppr_first_round")})
+    assert {task.due_date for task in rounds.values()} == {NOV_15TH}
     assert await _rounds_asking(grower, "Goat Pox") == []
     assert pox_round in rounds
     assert await _rounds_asking(doe, "PPR") == [ppr_round]
 
-    after, _printed = await _report(script, farm_id)
+    after, _printed = await _report(script, farm_id, as_of=NOV_15TH)
     assert grower not in {item.animal_id for item in after.past_boosters}
     assert "PPR" not in _offered(after, doe)
 

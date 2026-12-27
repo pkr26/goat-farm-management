@@ -37,6 +37,11 @@ The report's farm date is pinned to 2026-11-25 (November's catch-up window
 starts 2026-03-06; 2026-07-04 before hfu-08's 240-day catch-up, register Q2,
 and the kids and rounds on its edge moved back with it); the repair's to
 2026-11-28 or 2026-12-10.
+
+herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox herd rounds come
+on 15 December (no November Goat Pox round, no anniversary PPR round), so
+the cases of a kid those rounds list (KID-LAST, _kid_last) run on
+2026-12-15 with the kid born a month later, in December's window only.
 """
 
 import asyncio
@@ -91,6 +96,9 @@ REPAIR_SCRIPT = REPO_ROOT / "backend" / "scripts" / "repair_round_quarantine_tar
 
 FARM_DAY = date(2026, 11, 25)
 NOV = date(2026, 11, 1)
+# herd-vaccines-01-cadence: the day of the 15 December rounds, and its month.
+KID_LAST_DAY = date(2026, 12, 15)
+DEC = date(2026, 12, 1)
 ET = "Enterotoxaemia (ET)"
 HS = "Haemorrhagic Septicaemia (HS)"
 WEAK = "Weak, vet to see"
@@ -100,12 +108,12 @@ def _load_gaps() -> dict[str, Any]:
     return runpy.run_path(str(GAP_SCRIPT), run_name="health_fu_05_independent_gaps")
 
 
-async def _report(script: dict[str, Any], farm_id: int) -> tuple[Any, list[str]]:
+async def _report(
+    script: dict[str, Any], farm_id: int, *, as_of: date = FARM_DAY
+) -> tuple[Any, list[str]]:
     printed: list[str] = []
     emit: Callable[[str], None] = printed.append
-    (gaps,) = await script["report"](
-        get_sessionmaker(), farm_ids=[farm_id], as_of=FARM_DAY, emit=emit
-    )
+    (gaps,) = await script["report"](get_sessionmaker(), farm_ids=[farm_id], as_of=as_of, emit=emit)
     return gaps, printed
 
 
@@ -173,15 +181,17 @@ async def _set_task_status(task_id: int, status: str) -> None:
 async def _kid_last(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tag: str = "KID-LAST"
 ) -> tuple[Headers, int, int]:
-    """A kid in the last month of its 4-month catch-up (born 2025-11-06, its
-    4-month date 2026-03-06 is in November's window only), so the November
-    kids' round and the PPR and Goat Pox herd rounds all list it. Its ET
-    (2-month date 2026-01-06, health-07) is past every kids' round.
-    (hfu-08: born 2026-03-05 before the 240-day catch-up.)"""
+    """A kid in the last month of its 4-month catch-up (born 2025-12-06, its
+    4-month date 2026-04-06 is in December's window only), so on 15 December
+    2026 the December kids' round and the PPR and Goat Pox herd rounds all
+    list it. Its ET (2-month date 2026-02-06, health-07) is past every
+    kids' round. (hfu-08: born 2026-03-05 before the 240-day catch-up;
+    herd-vaccines-01-cadence: born 2025-11-06 and swept on 2026-11-25, the
+    November Goat Pox round's month, before the 15 December rounds.)"""
     headers, farm_id = await _farm(client)
-    kid = json_int((await make_kid(client, headers, tag, sex="F", born=date(2025, 11, 6)))["id"])
+    kid = json_int((await make_kid(client, headers, tag, sex="F", born=date(2025, 12, 6)))["id"])
     await make_animal(client, headers, "DOE-ADULT", date_of_birth="2023-01-15")
-    freeze_business_date(monkeypatch, FARM_DAY)
+    freeze_business_date(monkeypatch, KID_LAST_DAY)
     await run_ensure(farm_id)
     return headers, farm_id, kid
 
@@ -204,7 +214,7 @@ async def test_a_hold_on_the_ppr_herd_round_marks_only_the_ppr_line_of_the_kids_
     reason = "Sick on the day, vet to see"
     await _exclude(client, headers, ppr_round.id, kid, reason)
 
-    gaps, printed = await _report(script, farm_id)
+    gaps, printed = await _report(script, farm_id, as_of=KID_LAST_DAY)
 
     due = {item.programme: item for item in gaps.first_doses if item.animal_id == kid}
     assert (due["PPR"].asked_by, due["PPR"].series) == (four_month, None)
@@ -216,7 +226,7 @@ async def test_a_hold_on_the_ppr_herd_round_marks_only_the_ppr_line_of_the_kids_
     rows = _rows_of(_section(printed, script["SECTION_FIRST_DOSES"]), "KID-LAST")
     month = script["_month_label"](_anchor(ppr_round.due_date))
     assert rows["PPR"].endswith(
-        f'round="November 2026" excluded_from="{month}" '
+        f'round="December 2026" excluded_from="{month}" '
         f'excluded_series=ppr_vaccination_round excluded_reason="{reason}"'
     ), rows["PPR"]
     assert "excluded_from=" not in rows["FMD"]
@@ -231,13 +241,13 @@ async def test_following_the_advice_takes_the_lines_out_of_section_two(
     them with the same reason. No open round asks any more: its 4-month
     vaccines (in their last catch-up month) move to section 1 with the hold
     and no round to add it to. Its ET line was section 1's from the start
-    (2-month date 2026-01-06, health-07): the next ET + HS round, no hold."""
+    (2-month date 2026-02-06, health-07): the next May ET round, no hold."""
     script = _load_gaps()
     headers, farm_id, kid = await _kid_last(client, monkeypatch)
     four_month = await _four_month_round(farm_id)
     await _exclude(client, headers, four_month, kid, WEAK)
 
-    gaps, _printed = await _report(script, farm_id)
+    gaps, _printed = await _report(script, farm_id, as_of=KID_LAST_DAY)
     asking = {item.asked_by for item in gaps.first_doses if item.animal_id == kid}
     asking.discard(None)
     assert asking, "a herd round should still ask the kid"
@@ -245,7 +255,7 @@ async def test_following_the_advice_takes_the_lines_out_of_section_two(
     for task_id in sorted(asking):
         await _exclude(client, headers, task_id, kid, WEAK)
 
-    gaps, printed = await _report(script, farm_id)
+    gaps, printed = await _report(script, farm_id, as_of=KID_LAST_DAY)
 
     assert [item for item in gaps.first_doses if item.animal_id == kid] == []
     missed = {item.programme: item for item in gaps.missed if item.animal_id == kid}
@@ -363,8 +373,8 @@ async def test_step_one_end_to_end_keeps_the_other_vaccines_and_flags_the_claime
     headers, farm_id, kid = await _kid_last(client, monkeypatch, tag="G-SELLER")
     four_month = await _four_month_round(farm_id)
     (ppr_round,) = await herd_rounds(farm_id, "ppr_vaccination_round")
-    fmd_event = await _cover_through_round(farm_id, four_month, kid, "FMD", date(2026, 11, 20))
-    pox_event = await _cover_through_round(farm_id, four_month, kid, "Goat Pox", date(2026, 11, 20))
+    fmd_event = await _cover_through_round(farm_id, four_month, kid, "FMD", KID_LAST_DAY)
+    pox_event = await _cover_through_round(farm_id, four_month, kid, "Goat Pox", KID_LAST_DAY)
     reason = "PPR given by the seller on 2026-06-01, no card"
     await _exclude(client, headers, four_month, kid, reason)
 
@@ -378,22 +388,22 @@ async def test_step_one_end_to_end_keeps_the_other_vaccines_and_flags_the_claime
     assert row["covered_components"] == ["FMD", "Goat Pox"]
     assert row["exclusion_reason"] == reason
 
-    gaps, printed = await _report(script, farm_id)
+    gaps, printed = await _report(script, farm_id, as_of=KID_LAST_DAY)
 
     due = {item.programme: item for item in gaps.first_doses if item.animal_id == kid}
-    # FMD and Goat Pox are recorded; ET's 2-month date (2026-01-06,
+    # FMD and Goat Pox are recorded; ET's 2-month date (2026-02-06,
     # health-07) is past every kids' round, so ET is section 1's.
     assert set(due) == {"PPR"}
     assert (due["PPR"].asked_by, due["PPR"].series) == (ppr_round.id, "ppr_vaccination_round")
-    assert due["PPR"].excluded == script["ExcludedFrom"](four_month, NOV, FIRST_DOSE, reason, "PPR")
+    assert due["PPR"].excluded == script["ExcludedFrom"](four_month, DEC, FIRST_DOSE, reason, "PPR")
     line = _rows_of(_section(printed, script["SECTION_FIRST_DOSES"]), "G-SELLER")["PPR"]
     assert line.endswith(
-        'series=ppr_vaccination_round excluded_from="November 2026" '
+        'series=ppr_vaccination_round excluded_from="December 2026" '
         f'excluded_series={FIRST_DOSE} excluded_reason="{reason}"'
     ), line
 
     await _exclude(client, headers, ppr_round.id, kid, reason)
-    gaps, _printed = await _report(script, farm_id)
+    gaps, _printed = await _report(script, farm_id, as_of=KID_LAST_DAY)
 
     assert [item.programme for item in gaps.first_doses if item.animal_id == kid] == []
     missed = {item.programme: item for item in gaps.missed if item.animal_id == kid}

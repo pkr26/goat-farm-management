@@ -30,9 +30,12 @@ ALLOWED: dict[tuple[str, str], str] = {
     # Verification round 3 (RI12): the settled clause's decision branch. A
     # person's 'Not eligible' or 'No dose owed' on one list ends another
     # list's ask only for the vaccines she had no coverage of on its own list.
-    ("services/health_rounds.py", "_decision_conditions"): (
-        "the decision branch of the settled clause: a decision is about the vaccines she had "
-        "no coverage of on the list it was recorded on"
+    # herd-vaccines-01-cadence verification round 1: the waiver test itself,
+    # shared by the settled clause's decision branch (_decision_conditions)
+    # and a farm's first rounds' hold (standing_decision_clause).
+    ("services/health_rounds.py", "_waiver_conditions"): (
+        "a person's decision is about the vaccines she had no coverage of on the list it was "
+        "recorded on (the owed waiver's test)"
     ),
     ("services/health_rounds.py", "_settled_units"): "round_counts' coverage-or-deferral units",
     ("services/health_rounds.py", "settled_components"): "coverage-or-deferral per target",

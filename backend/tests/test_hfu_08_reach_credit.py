@@ -447,8 +447,11 @@ def test_the_cadence_issues_fmd_and_et_rounds_on_their_series_months() -> None:
     agree for FMD (March and September) and ET (May). Goat Pox (November) and
     PPR (an anniversary round) wait for herd-vaccines-01-cadence, which moves
     them to 15 December and makes _CALENDAR_ROUNDS read WHOLE_HERD_SERIES;
-    until then their rounds credit against the coming 15 December."""
-    from app.services.cadence import _CALENDAR_ROUNDS, _PPR_TITLE_KEY
+    until then their rounds credit against the coming 15 December.
+
+    herd-vaccines-01-cadence re-baseline: it did; both now come in December
+    on the 15th, the series day (calendar_round_day)."""
+    from app.services.cadence import _CALENDAR_ROUNDS, _PPR_TITLE_KEY, calendar_round_day
     from app.services.health import template_names_for_task
 
     months: dict[str, set[int]] = {}
@@ -458,7 +461,8 @@ def test_the_cadence_issues_fmd_and_et_rounds_on_their_series_months() -> None:
     assert months["FMD"] == {month for month, _day in WHOLE_HERD_SERIES["FMD"].dates}
     assert months[ET] == {month for month, _day in WHOLE_HERD_SERIES[ET].dates}
     assert all(day == 1 for name in ("FMD", ET) for _month, day in WHOLE_HERD_SERIES[name].dates)
-    # The two the next cluster moves.
-    assert months["Goat Pox"] == {11}
-    assert WHOLE_HERD_SERIES["Goat Pox"].dates == ((12, 15),)
-    assert "PPR" not in months and _PPR_TITLE_KEY == "ppr_vaccination_round"
+    # The two this cluster moved.
+    assert months["Goat Pox"] == months["PPR"] == {12}
+    assert WHOLE_HERD_SERIES["Goat Pox"].dates == WHOLE_HERD_SERIES["PPR"].dates == ((12, 15),)
+    assert calendar_round_day("goat_pox_round", 12) == calendar_round_day(_PPR_TITLE_KEY, 12) == 15
+    assert _PPR_TITLE_KEY == "ppr_vaccination_round"

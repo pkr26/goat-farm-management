@@ -1,8 +1,11 @@
 /**
  * herd-round-deferrals-and-spacing (F1, R16): 'Before you vaccinate', the
- * crew's one procedure, renders its six steps in order with their test hooks,
+ * crew's one procedure, renders its steps in order with their test hooks,
  * every reason's step-1 bullet (one per REASON_BULLETS entry, each standing
  * for a DeferralReason), step 4's same-day actions, and the Telugu values.
+ * herd-vaccines-01-cadence re-baseline (pa-23 part 1): eight steps in the
+ * order of work; the camp sentence moved from step 6 to step 8
+ * (vaccination-guide.herd-vaccines-01.test.tsx pins the new steps).
  */
 
 import { screen, within } from "@testing-library/react";
@@ -37,15 +40,16 @@ afterEach(() => {
 
 describe("Before you vaccinate (P1)", () => {
   // herd-round-deferrals-and-spacing matrix: HRDS-F1
-  it("shows the six steps in order, every reason's bullet and step 4's same-day actions", () => {
+  it("shows the steps in order, every reason's bullet and step 4's same-day actions", () => {
     renderGuide();
     const guide = screen.getByTestId("vaccination-guide");
     expect(within(guide).getByText(en["health.vaxGuide.title"])).toBeInTheDocument();
-    const steps = [1, 2, 3, 4, 5, 6].map((number) => screen.getByTestId(`vaccination-guide-step-${number}`));
+    const steps = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => screen.getByTestId(`vaccination-guide-step-${number}`));
     expect(steps[0]).toHaveTextContent(en["health.vaxGuide.step1"]);
     for (const [index, key] of (
       ["health.vaxGuide.step2", "health.vaxGuide.step3", "health.vaxGuide.step4",
-        "health.vaxGuide.step5", "health.vaxGuide.step6"] as const
+        "health.vaxGuide.step5", "health.vaxGuide.step6", "health.vaxGuide.step7",
+        "health.vaxGuide.step8"] as const
     ).entries()) {
       expect(steps[index + 1]).toHaveTextContent(en[key]);
     }
@@ -70,9 +74,9 @@ describe("Before you vaccinate (P1)", () => {
       .toHaveTextContent("keep her apart, tell the owner at once");
     expect(within(steps[3]!).getByTestId("vaccination-guide-step4Other"))
       .toHaveTextContent(en["health.vaxGuide.step4Other"]);
-    // Step 2 the heat line, step 6 the camp sentence.
+    // Step 2 the heat line, step 8 the camp sentence.
     expect(steps[1]).toHaveTextContent("before 9-10 am in the hot months");
-    expect(steps[5]).toHaveTextContent("At a government camp, open the review for that vaccine");
+    expect(steps[7]).toHaveTextContent("At a government camp, open the review for that vaccine");
   });
 
   it("speaks Telugu", () => {

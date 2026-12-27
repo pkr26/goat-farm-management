@@ -95,8 +95,25 @@ const DATED_REPEATS_KEYS: ReadonlySet<string> = new Set([
   "health.deferral.spacingFmdFirstDose",
   "health.deferral.spacingFmdFirstDue",
 ]);
+// herd-vaccines-01-cadence re-baseline: the guide keys it added carry its own
+// flags (review-packet.herd-vaccines-01.test.ts), not this cluster's.
+const HERD_VACCINES_01_KEYS: ReadonlySet<string> = new Set([
+  "health.vaxGuide.step5Cold",
+  "health.vaxGuide.step5Live",
+  "health.vaxGuide.step5Needle",
+  "health.vaxGuide.step5Site",
+  "health.vaxGuide.step5Dose",
+  "health.vaxGuide.step5Sharps",
+  "health.vaxGuide.step5NeedleStick",
+  "health.vaxGuide.step7",
+  "health.vaxGuide.step8",
+  "health.vaxGuide.reminder",
+]);
 const PREFIXED = KEYS.filter(
-  (key) => NEW_PREFIXES.some((prefix) => key.startsWith(prefix)) && !DATED_REPEATS_KEYS.has(key),
+  (key) =>
+    NEW_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+    !DATED_REPEATS_KEYS.has(key) &&
+    !HERD_VACCINES_01_KEYS.has(key),
 );
 const EXTRA_ROWS = [...PREFIXED, ...NEW_FORM_KEYS, ...NEW_SKIP_KEYS];
 const NEW_KEYS = [...EXTRA_ROWS, ...NEW_ROUND_KEYS, ...NEW_DUTY_KEYS, ...NEW_REFUSAL_KEYS];
@@ -165,7 +182,9 @@ describe("the herd-round-deferrals-and-spacing rows of the packet", () => {
       expect(TE[key], key).toContain(notFit);
     }
     const anyway = TE["health.form.vaccinatedAnyway"]!.split(" (")[0]!;
-    for (const key of ["health.vaxGuide.step6", "serverErrors.vaccineDeferred", "serverErrors.vaccineDeferredMany"] as const) {
+    // herd-vaccines-01-cadence re-baseline: the tick moved with the camp
+    // sentence from step 6 to step 8.
+    for (const key of ["health.vaxGuide.step8", "serverErrors.vaccineDeferred", "serverErrors.vaccineDeferredMany"] as const) {
       expect(TE[key], key).toContain(anyway);
     }
   });

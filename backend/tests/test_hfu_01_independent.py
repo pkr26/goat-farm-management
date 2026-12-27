@@ -111,6 +111,7 @@ from .test_cadence import (
     work_quarantine_protocol,
 )
 from .test_feeding_extended import _orm_animal, get_plan
+from .test_hfu_02_independent import declare_round
 from .test_kidding_husbandry import (
     breed,
     breeding_tasks,
@@ -261,6 +262,13 @@ async def _round(farm_id: int, title_key: str, **args: object) -> Task:
     ]
     assert len(rounds) == 1, [(task.title, task.title_args) for task in rounds]
     return rounds[0]
+
+
+async def _task(task_id: int) -> Task:
+    async with get_sessionmaker()() as db:
+        task = await db.get(Task, task_id)
+        assert task is not None
+        return task
 
 
 async def _young_stock_round(
@@ -469,7 +477,11 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
     for HS). A 5-month kid is listed for HS (health-07: HS's first-dose age
     is the register's 4 months, which now gates the round). A kid an open
     April kids' ET round still asks is listed as well: the round never
-    leaves anyone out for the course's sake."""
+    leaves anyone out for the course's sake.
+
+    herd-vaccines-01-cadence re-baseline: the cadence's 1 May round asks ET
+    only (no cadence round asks HS), so the ET + HS round is one the farm
+    declares on 1 May; its HS gate is the same 4 months."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     adult = await _adult(client, headers, "Q5-ADULT")
     exactly_four = json_int(
@@ -497,7 +509,16 @@ async def test_q5_et_hs_round_gates_at_exactly_four_months_and_asks_hs_of_kids_b
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    et_hs = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
+    may = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
+    assert HS not in components_of(may)
+    et_hs = await _task(
+        await declare_round(
+            farm_id,
+            title_key=None,
+            title="ET + HS pre-monsoon round ({year})",
+            snapshot_day=date(2026, 5, 1),
+        )
+    )
     targets = await round_target_ids(et_hs.id)
     assert targets == sorted([adult, exactly_four, five_month, april_et])
     assert under_four not in targets
@@ -914,14 +935,21 @@ async def test_q7_a_batch_bought_on_20_december_joins_the_open_ccpp_round_on_rel
     cadence-jan27 re-baseline: the cadence issues no CCPP round any more
     (register CAL-CCPP), so the page's example is the 1 May ET + HS round
     and a batch bought on 20 April: the release lists the batch in the open
-    round, which asks it for HS, and no round ever asks it for CCPP."""
+    round, which asks it for HS, and no round ever asks it for CCPP.
+
+    herd-vaccines-01-cadence re-baseline: the 1 May round asks ET only, so
+    the page's example is an HS round the farm declares on 1 May."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     adult = await _adult(client, headers, "Q7-ADULT")
     batch_id = await purchase_batch(client, headers, date(2026, 4, 20), count=2)
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    et_hs = await _round(farm_id, "et_hs_premonsoon_round", year=2026)
+    et_hs = await _task(
+        await declare_round(
+            farm_id, title_key=None, title="HS round ({year})", snapshot_day=date(2026, 5, 1)
+        )
+    )
     assert await round_target_ids(et_hs.id) == [adult]
 
     await work_quarantine_protocol(client, headers, farm_id, batch_id)
@@ -948,7 +976,7 @@ async def test_q7_a_batch_bought_on_20_december_joins_the_open_ccpp_round_on_rel
         assert await _rounds_listing(farm_id, animal_id, "CCPP") == []
     assert await herd_rounds(farm_id, "ccpp_round") == []
     q7 = _squash(_decision_sections(_page())["Q7"])
-    assert "a batch bought on 20 April sits out the 1 May ET + HS round" in q7
+    assert "the farm declares an HS round on 1 May; a batch bought on 20 April sits it out" in q7
 
 
 # ---------------------------------------------------------------------------
@@ -1562,7 +1590,11 @@ async def test_q5_kids_under_four_months_on_1_may_get_their_first_hs_next_may(
     born 30 Apr are left out of the ET + HS round. Each is listed by a
     kids' ET round (May's and September's catch-ups: health-07 gives ET at 2
     months). No round asks either for HS until the 1 May 2027 ET + HS round,
-    which lists both, at 16 and 12 months."""
+    which lists both, at 16 and 12 months.
+
+    herd-vaccines-01-cadence re-baseline (register Q5: HS conditional, off by
+    default): the 1 May rounds ask ET only, so no round ever asks either kid
+    for HS; the 1 May 2027 round lists both for ET."""
     headers, farm_id = await _farm(client, created=date(2026, 4, 1))
     adult = await _adult(client, headers, "Q5-HS-ADULT")
     older = json_int(
@@ -1593,9 +1625,10 @@ async def test_q5_kids_under_four_months_on_1_may_get_their_first_hs_next_may(
     freeze_business_date(monkeypatch, date(2027, 5, 1))
     await run_ensure(farm_id)
     may_2027 = await _round(farm_id, "et_hs_premonsoon_round", year=2027)
+    assert HS not in components_of(may_2027)
     for kid in (older, newborn):
-        assert [task.id for task in await _rounds_listing(farm_id, kid, HS)] == [may_2027.id]
-        assert kid not in await _covered(may_2027.id, HS)
+        assert await _rounds_listing(farm_id, kid, HS) == []
+        assert may_2027.id in [task.id for task in await _rounds_listing(farm_id, kid, ET)]
 
 
 async def _record_round_drench(

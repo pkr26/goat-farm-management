@@ -38,6 +38,7 @@ from ..models import (
 from ..models.medicine_reference import RESERVE_CODES
 from ..seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from ..utils import add_months, allocate_money, money, today, utcnow
+from .herd_series import series_round_programme
 from .vaccine_course import (
     counted_course_doses,
     dam_et_protected,
@@ -99,12 +100,21 @@ POST_KIDDING_TT_KEY = "post_kidding_tt"
 # gives its own date (services/kidding.kid_early_et_first_doses): the booster
 # 4 weeks later is the farm's protocol for a kid without colostral protection.
 KID_EARLY_ET_NEXT_DUE_AUTHORITY = "Farm protocol: dam not protected"
+# herd-vaccines-01-cadence (register CAL-ET-HS, Q5): the fixed phrase the
+# cadence's 1 May round title starts with (services/cadence
+# _SERIES_ROUND_TITLES). The round asks ET only: its server-owned components
+# are ['Enterotoxaemia (ET)'], and the title rule reads this phrase as ET too
+# (template_names_for_task), so the two agree on every cadence title. The
+# phrase names neither tetanus nor HS: the year and the display text after
+# it are never scanned.
+PREMONSOON_ET_ROUND_TITLE = "ET pre-monsoon round"
 _FIXED_PHRASE_TITLES = (
     PRE_KIDDING_VACCINE_TITLE,
     KID_EARLY_ET_BOOSTER_TITLE,
     KID_EARLY_ET_TITLE,
     POST_KIDDING_ET_TT_TITLE,
     POST_KIDDING_TT_TITLE,
+    PREMONSOON_ET_ROUND_TITLE,
 )
 
 # Herd-level VACCINE rounds whose programme items are server-owned data, not
@@ -234,10 +244,12 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     The task is the authoritative link; free text remains useful as a product
     note but cannot silently complete a different programme item — which is
     also why only the protocol phrase of the title is scanned. Most duties map
-    to exactly one item; the cadence engine's combined "ET + HS pre-monsoon"
-    round requires both component vaccines for every included animal. Either
-    component can be recorded as partial evidence; the coverage ledger decides
-    when the round is complete.
+    to exactly one item. A round a farm or a test declares with a title
+    naming ET and HS ("ET + HS pre-monsoon round") requires both component
+    vaccines for every included animal; either component can be recorded as
+    partial evidence, and the coverage ledger decides when the round is
+    complete. The cadence's own May round asks ET only
+    (herd-vaccines-01-cadence: its fixed phrase PREMONSOON_ET_ROUND_TITLE).
     """
     words = _words(protocol_phrase_of(title))
     if category == HealthEventType.DEWORMING.value:
@@ -271,6 +283,9 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     # pre-kidding dose gave ET only (register H06-PARTIAL) a tetanus dose.
     phrase = protocol_phrase_of(title)
     if phrase in (KID_EARLY_ET_TITLE, KID_EARLY_ET_BOOSTER_TITLE):
+        return (ET_TEMPLATE,)
+    # herd-vaccines-01-cadence: the cadence's 1 May round, ET only.
+    if phrase == PREMONSOON_ET_ROUND_TITLE:
         return (ET_TEMPLATE,)
     if phrase == POST_KIDDING_TT_TITLE:
         return (TETANUS_TEMPLATE,)
@@ -323,7 +338,7 @@ def title_gives_tetanus(title: str) -> bool:
 
 # health-fu-03: the seeded programmes whose dose gives enterotoxaemia (ET)
 # toxoid: the herd's ET (the quarantine's day-20 ET + Tetanus duty, the May
-# ET + HS round, the kids' 4-month course) and the pre-kidding ET + TT.
+# ET round, the kids' 4-month course) and the pre-kidding ET + TT.
 ET_TEMPLATE = "Enterotoxaemia (ET)"
 TETANUS_TEMPLATE = "Tetanus (TT)"
 PRE_KIDDING_ET_TEMPLATE = "ET + TT pre-kidding"
@@ -551,13 +566,37 @@ def is_owed_session_round(task: Task) -> bool:
     )
 
 
+def herd_programme_round_programme(task: Task) -> str | None:
+    """herd-vaccines-01-cadence: the programme a herd-level VACCINE round
+    of the whole-herd calendar (a WHOLE_HERD_SERIES round key: FMD, the May
+    ET round, PPR, Goat Pox) or a farm's first PPR or Goat Pox round
+    (FIRST_ROUND_KEYS) gives, by its title key (herd_series
+    series_round_programme); None for every other duty."""
+    if (
+        task.category != HealthEventType.VACCINE.value
+        or task.animal_id is not None
+        or task.purchase_batch_id is not None
+    ):
+        return None
+    return series_round_programme(task.title_key)
+
+
+def _declares_components(task: Task) -> bool:
+    return isinstance(task.title_args, dict) and "components" in task.title_args
+
+
 def has_server_owned_components(task: Task) -> bool:
-    """A herd round whose programmes are its ``title_args["components"]``."""
+    """A herd round whose programmes are its ``title_args["components"]``:
+    the young-stock, catch-up and owed-dose rounds, and
+    (herd-vaccines-01-cadence) a calendar or first round whose args declare
+    its components (every round the cadence issues; a keyed row without
+    them, declared by hand, keeps the title rule)."""
     return (
         is_young_stock_round(task)
         or is_quarantine_catch_up_round(task)
         or is_void_catch_up_round(task)
         or is_owed_session_round(task)
+        or (herd_programme_round_programme(task) is not None and _declares_components(task))
     )
 
 
@@ -583,9 +622,19 @@ def programme_components_for_task(task: Task) -> tuple[str, ...]:
     catch-up round (hfu-02) names its components the same way. Malformed
     args yield no programme instead of a guess from the display title. Every
     other duty keeps the protocol-phrase title rule.
+
+    herd-vaccines-01-cadence: a calendar round or a farm's first round
+    declares its one component, and it must be its title key's programme
+    (herd_programme_round_programme): anything else (another programme, an
+    empty or malformed list) gives no programme, so the round fails closed
+    (no snapshot, no start, no linked record).
     """
     if has_server_owned_components(task):
-        return server_owned_components(task.title_args)
+        components = server_owned_components(task.title_args)
+        keyed = herd_programme_round_programme(task)
+        if keyed is not None and components != (keyed,):
+            return ()
+        return components
     return template_names_for_task(task.title, task.category)
 
 
@@ -593,7 +642,7 @@ def target_matches_programme(target: str, task: Task) -> bool:
     """Validate an explicitly supplied disease target against the whole duty.
 
     A multi-component young-stock or quarantine catch-up round is recorded
-    one component per event, like the combined ET + HS round: a target
+    one component per event, like a declared ET + HS round: a target
     naming any one of its components is a faithful record of part of it, and
     the coverage ledger decides when the round is complete. Combined products
     keep their rule through target_matches_task (an ET + TT duty needs both
@@ -612,9 +661,10 @@ def target_matches_programme(target: str, task: Task) -> bool:
 def preferred_template_for_target(target: str, template_names: tuple[str, ...]) -> str:
     """Component template an explicitly recorded target names, when it names one.
 
-    For a combined round (ET + HS) the closing event usually records a single
-    component: bind the template whose programme the target actually names
-    instead of defaulting to the pair's first element. A blank or unmatched
+    For a combined round (a declared ET + HS round) the closing event usually
+    records a single component: bind the template whose programme the target
+    actually names instead of defaulting to the pair's first element. A blank
+    or unmatched
     target falls back to the primary (health-06: blank by target_is_blank,
     so a target the server cannot read names nothing).
     """
@@ -667,8 +717,9 @@ def canonical_target_for_task(title: str, category: str) -> str | None:
     """Disease/programme target represented by an auto-generated duty.
 
     Quarantine's ET + Tetanus duty is stored against the seeded ET schedule
-    template, but its factual target still has two required components. The
-    combined ET + HS pre-monsoon round names both of its components too.
+    template, but its factual target still has two required components. A
+    declared round naming ET and HS names both of its components too (the
+    cadence's own May round asks ET only: herd-vaccines-01-cadence).
     """
     template_name = template_name_for_task(title, category)
     if template_name is None:
@@ -711,8 +762,8 @@ def target_matches_task(target: str, title: str, category: str) -> bool:
         target_has_tt = _has_alias(target_words, "tt", "tetanus", "tetanus toxoid")
         return target_has_et and target_has_tt
     if task_has_et and task_has_hs:
-        # Either component of the combined pre-monsoon round is a faithful
-        # record of (half of) the sweep; a target naming neither is wrong.
+        # Either component of a declared ET + HS round is a faithful record
+        # of (half of) the sweep; a target naming neither is wrong.
         target_has_et = _has_alias(target_words, "et", "enterotoxaemia", "enterotoxemia")
         target_has_hs = _has_alias(
             target_words, "hs", "haemorrhagic septicaemia", "hemorrhagic septicemia"

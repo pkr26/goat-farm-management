@@ -73,6 +73,7 @@ import {
 } from "@/components/health-target-pickers";
 import { enumLabel } from "@/lib/enum-labels";
 import { translate, useLanguage, useT, type TFn } from "@/lib/i18n";
+import { programmeNote } from "@/lib/programme-notes";
 import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 import { nextDueAuthorityLabel } from "@/lib/next-due-authority";
 import { PageHeader } from "@/components/page-header";
@@ -1151,6 +1152,18 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     scheduleTemplates.data?.status === 200
       ? scheduleTemplates.data.data.templates.filter((item) => item.event_type === wType)
       : [];
+  /** herd-vaccines-01-cadence (pa-23 part 1): on a vaccine round's record,
+   *  the picked vaccine's timing note (its dose, site and vial: the May ET
+   *  round's 2 ml from the ET + TT vial) in the worker's language, under the
+   *  round panel. */
+  const roundProgrammeNote = (() => {
+    if (!roundPanelShown || wType !== "VACCINE") return null;
+    const name = (wTemplateName ?? "").trim();
+    if (!name) return null;
+    const template = templateOptions.find((item) => item.name === name);
+    const note = programmeNote(name, template?.timing_note, language);
+    return note === null ? null : { name, note };
+  })();
   /** hfu-16: the programme list, for the picked programme's next-due
    *  confirmation threshold. */
   const allTemplates: readonly ScheduleTemplateOut[] =
@@ -3376,6 +3389,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 setBulkPreview(null);
               }} />
           ) : null}
+          {roundProgrammeNote ? (
+            <p data-testid="health-round-programme-note" className="text-xs text-muted-foreground">
+              {t("health.round.programmeNote", {
+                programme: programmeLabel(roundProgrammeNote.name, language),
+                note: roundProgrammeNote.note,
+              })}
+            </p>
+          ) : null}
           {roundPanelShown ? (
             // health-08-worm-checks: a worm check's rules beside its round.
             <WormCheckGuide roundKey={linkedFormTask?.title_key} />
@@ -4546,13 +4567,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                             <SelectValue placeholder={t("health.form.templatePlaceholder")} />
                           </SelectTrigger>
                           <SelectContent>
-                            {templateOptions.map((template) => (
-                              <SelectItem key={template.id} value={template.name}>
-                                {template.timing_note
-                                  ? `${template.name} — ${template.timing_note}`
-                                  : template.name}
-                              </SelectItem>
-                            ))}
+                            {templateOptions.map((template) => {
+                              // herd-vaccines-01-cadence: the note in the
+                              // worker's language (lib/programme-notes.ts).
+                              const note = programmeNote(
+                                template.name,
+                                template.timing_note,
+                                language,
+                              );
+                              return (
+                                <SelectItem key={template.id} value={template.name}>
+                                  {note ? `${template.name} — ${note}` : template.name}
+                                </SelectItem>
+                              );
+                            })}
                           </SelectContent>
                         </Select>
                       )}

@@ -124,9 +124,15 @@ describe("resolveTaskTitle", () => {
     ];
     expect(keys).toHaveLength(45);
     for (const key of keys) {
+      // herd-vaccines-01-cadence re-baseline (R20): a title whose catalog
+      // placeholder the payload leaves unfilled renders the payload's own
+      // title, so each key's placeholders are filled here.
+      const template = (en as Readonly<Record<string, string>>)[`taskGen.${key}`] ?? "";
+      const args: Record<string, unknown> = { tag: "G-1" };
+      for (const match of template.matchAll(/\{([a-z_]+)\}/g)) args[match[1]!] ??= "X";
       for (const language of ["en", "te"] as const) {
         const rendered = resolveTaskTitle(
-          { title: `FALLBACK ${key}`, title_key: key, title_args: { tag: "G-1" } },
+          { title: `FALLBACK ${key}`, title_key: key, title_args: args },
           language,
         );
         expect(rendered, `${key} (${language})`).not.toBe(`FALLBACK ${key}`);

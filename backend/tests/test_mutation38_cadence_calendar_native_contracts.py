@@ -55,6 +55,22 @@ def test_latest_calendar_occurrence_is_the_actual_series_month_start(
     assert actual == expected
 
 
+@pytest.mark.parametrize(
+    ("reference", "expected"),
+    [
+        (date(2027, 12, 14), date(2026, 12, 15)),
+        (date(2027, 12, 15), date(2027, 12, 15)),
+        (date(2028, 1, 1), date(2027, 12, 15)),
+    ],
+)
+def test_latest_calendar_occurrence_counts_from_the_series_day(
+    reference: date, expected: date
+) -> None:
+    """herd-vaccines-01-cadence: a December round on its series day (the
+    15th): until the 15th its latest occurrence is last year's."""
+    assert _latest_occurrence(12, reference, 15) == expected
+
+
 async def _initial_restored_calendar_farm(
     client: httpx.AsyncClient, label: str, introduction: date = date(2026, 1, 1)
 ) -> tuple[int, int]:

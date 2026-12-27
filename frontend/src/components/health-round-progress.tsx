@@ -719,6 +719,13 @@ export function HealthRoundProgress({
                 </select>
                 <p data-testid="round-exclusion-sick-hint" className="text-muted-foreground">
                   {t("health.round.exclusionKindSickHint")}</p>
+                {exclusionKind === "NOT_ELIGIBLE" ? (
+                  // herd-vaccines-01-cadence verification round 1: what the
+                  // decision holds, and the records a possible pregnancy or a
+                  // wrong age needs instead (the one deferral rule reads them).
+                  <p data-testid="round-exclusion-not-eligible-hint" className="text-muted-foreground">
+                    {t("health.round.exclusionKindNotEligibleHint")}</p>
+                ) : null}
                 {owedRound ? (
                   <p data-testid="round-owed-exclude-hint" className="text-muted-foreground">
                     {t("health.round.owedExcludeHint")}</p>

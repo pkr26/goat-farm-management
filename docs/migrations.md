@@ -344,6 +344,22 @@ rows of the new reason (the append-only trigger is set aside for that one DELETE
 reason from every record's given-anyway reasons (the doses stay), restores the narrower CHECKs
 and the earlier notes (only where the new note stands).
 
+## Vaccine template notes: the needle rule and a wider note column (`c9e1a3b5d7f0`)
+
+herd-vaccines-01-cadence (pa-23 part 1; the owner's research register of 18 December 2026:
+Q5, Q17, CAL-ET-HS, CAL-GOAT-POX). `vaccine_templates.timing_note` widens from varchar(255) to
+varchar(500) (`TIMING_NOTE_MAX_LENGTH`), so each note keeps its clinical content with the needle
+rule; widening a varchar is a catalog-only change in PostgreSQL and no API schema carries the
+length. The timing notes of Enterotoxaemia (ET), PPR, Goat Pox, Haemorrhagic Septicaemia (HS),
+Anthrax, Tetanus (TT) and ET + TT pre-kidding change only where a row still holds its earlier
+seeded note (a note the owner edited stays): each names 'a new needle for every goat', PPR and
+Goat Pox the chilled diluent, ET the neck and the ET + TT vial, and HS the register's triggers.
+The number of rows rewritten is logged. Rolling back restores the earlier notes (only where the
+new note stands), then refuses, changing nothing, if a note is still longer than 255 characters
+(one edited by hand since the upgrade: shorten it first; no note is truncated), and otherwise
+narrows the column back to varchar(255). Offline (`--sql`) emits the same statements without
+counts or the refusal check.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

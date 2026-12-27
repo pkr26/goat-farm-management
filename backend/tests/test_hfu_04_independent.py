@@ -55,7 +55,14 @@ from .test_health_05_independent import _record, _round, _seed, _target
 from .test_health_extended import make_animal as make_herd_animal
 from .test_health_extended import make_batch
 from .test_health_safety import _seed_herd_round_task
-from .test_hfu_04_round_double_dose import asked, pen_review, round_rows, september_overlap
+from .test_hfu_02_independent import declare_round
+from .test_hfu_04_round_double_dose import (
+    DECEMBER_15,
+    asked,
+    december_overlap,
+    pen_review,
+    round_rows,
+)
 from .test_young_stock_course import (
     BOOSTER,
     ET,
@@ -628,7 +635,12 @@ async def test_the_et_hs_gap_counts_only_kids_below_the_rounds_gate_age(
     1.7-month kid: the note's "{count} kids under {age} months" is exact.
     The rounds whose every programme is in the kids' course carry no gap;
     the deworming round, gated at deworming's 2 months since health-07,
-    names deworming (no kids' round gives it)."""
+    names deworming (no kids' round gives it).
+
+    herd-vaccines-01-cadence re-baseline: the cadence's 1 May round asks ET
+    only (no gap; both kids, with no ET dose, are left to the kids' 2-month
+    round), so the ET + HS round is one the farm declares on 1 May; and the
+    Goat Pox round is the 15 December one."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     young = json_int(
@@ -639,8 +651,18 @@ async def test_the_et_hs_gap_counts_only_kids_below_the_rounds_gate_age(
     )
     freeze_all(monkeypatch, date(2025, 5, 1))
     await run_ensure(farm_id)
-    et_hs = await herd_round(farm_id, "et_hs_premonsoon_round")
-    body = await panel(client, headers, et_hs.id)
+    may = await herd_round(farm_id, "et_hs_premonsoon_round")
+    may_body = await panel(client, headers, may.id)
+    assert {row["animal_id"] for row in may_body["targets"]} == {adult}
+    assert may_body["young_stock_gap_components"] == []
+    assert may_body["young_stock_min_age_months"] == 2
+    et_hs_id = await declare_round(
+        farm_id,
+        title_key=None,
+        title="ET + HS pre-monsoon round ({year})",
+        snapshot_day=date(2025, 5, 1),
+    )
+    body = await panel(client, headers, et_hs_id)
     listed = {row["animal_id"] for row in body["targets"]}
     assert adult in listed and older in listed and young not in listed
     assert body["young_stock_animals"] == 1
@@ -660,7 +682,7 @@ async def test_the_et_hs_gap_counts_only_kids_below_the_rounds_gate_age(
     assert deworming_body["young_stock_gap_components"] == ["Deworming"]
     assert deworming_body["young_stock_min_age_months"] == 2
 
-    freeze_all(monkeypatch, date(2025, 11, 1))
+    freeze_all(monkeypatch, date(2025, 12, 15))
     await run_ensure(farm_id)
     goat_pox = await herd_round(farm_id, "goat_pox_round")
     goat_pox_body = await panel(client, headers, goat_pox.id)
@@ -685,18 +707,20 @@ async def test_doses_given_from_the_kids_rounds_list_settle_both_herd_rounds(
     round while the 4-month kids' round asks it all three. PPR and FMD given
     from the kids' round's pen review are the herd rounds' doses too: their
     rows stop naming the kids' round, their pen reviews no longer list the
-    kid, and the kids' round names nobody for the vaccines already given."""
-    headers, adult, older, younger, kids, ppr, fmd = await september_overlap(client, monkeypatch)
+    kid, and the kids' round names nobody for the vaccines already given.
+    (herd-vaccines-01-cadence re-baseline: the 15 December overlap, with the
+    Goat Pox herd round in the FMD one's place: KID-APR.)"""
+    headers, adult, older, younger, kids, ppr, pox = await december_overlap(client, monkeypatch)
     assert asked((await round_rows(client, headers, ppr.id))[older]) == [(kids.id, "PPR")]
-    assert asked((await round_rows(client, headers, fmd.id))[older]) == [(kids.id, "FMD")]
+    assert asked((await round_rows(client, headers, pox.id))[older]) == [(kids.id, "Goat Pox")]
 
-    for component in ("PPR", "FMD"):
+    for component in ("PPR", "Goat Pox"):
         recorded = await record_round_component(
-            client, headers, kids.id, bucket="MALE_KIDS", component=component, on=SEPTEMBER_1
+            client, headers, kids.id, bucket="MALE_KIDS", component=component, on=DECEMBER_15
         )
         assert recorded.status_code == 201, recorded.text
 
-    for task, component in ((ppr, "PPR"), (fmd, "FMD")):
+    for task, component in ((ppr, "PPR"), (pox, "Goat Pox")):
         rows = await round_rows(client, headers, task.id)
         assert component in rows[older]["covered_components"], (task.title, rows[older])
         assert rows[older]["also_asked_by"] == []
@@ -722,13 +746,18 @@ async def test_the_et_hs_round_and_an_open_et_booster_round_name_each_other_for_
     """April's ET booster round, left open, still asks the 8-month kid for ET
     when the May ET + HS round lists it for ET and HS. Each round names the
     other for ET; HS, which only the ET + HS round gives, is never marked. The
-    booster given from the April list settles ET in May and leaves HS."""
-    headers, _farm_id, adult, kid, april, et_hs = await kid_with_open_april_et_booster(
+    booster given from the April list settles ET in May and leaves HS.
+    (herd-vaccines-01-cadence re-baseline: the ET + HS round is the farm's
+    own, declared on 1 May beside the cadence's ET-only round, which lists
+    the adult and leaves the kid to the April round; the two rounds name
+    each other for the adult's ET.)"""
+    headers, farm_id, adult, kid, april, et_hs = await kid_with_open_april_et_booster(
         client, monkeypatch
     )
     kid_id = json_int(kid["id"])
     adult_id = json_int(adult["id"])
     assert april.title_key == BOOSTER
+    may = await herd_round(farm_id, "et_hs_premonsoon_round")
 
     et_hs_rows = await round_rows(client, headers, et_hs.id)
     assert asked(et_hs_rows[kid_id]) == [(april.id, ET)]
@@ -736,7 +765,7 @@ async def test_the_et_hs_round_and_an_open_et_booster_round_name_each_other_for_
     assert marker["title_key"] == BOOSTER
     assert marker["title_args"] == april.title_args
     assert marker["title"] == april.title
-    assert et_hs_rows[adult_id]["also_asked_by"] == []
+    assert asked(et_hs_rows[adult_id]) == [(may.id, ET)]
     april_rows = await round_rows(client, headers, april.id)
     assert asked(april_rows[kid_id]) == [(et_hs.id, ET)]
 
@@ -802,11 +831,9 @@ async def test_the_kids_round_fences_a_batch_kid_and_its_markers_follow_the_addi
     while a whole-herd round's read says the release does. A batch kid the
     vet ordered into both rounds is then asked PPR twice, and each row says
     so."""
-    headers, _adult, _older, _younger, kids, ppr, _fmd = await september_overlap(
-        client, monkeypatch
-    )
+    headers, _adult, _older, _younger, kids, ppr, _pox = await december_overlap(client, monkeypatch)
     farm_id = int(headers["X-Farm-Id"])
-    arrival = await quarantined_batch_kid(farm_id, SEPTEMBER_1 - timedelta(days=2))
+    arrival = await quarantined_batch_kid(farm_id, DECEMBER_15 - timedelta(days=2))
 
     kids_body = await panel(client, headers, kids.id)
     assert kids_body["quarantine_joins_on_release"] is False

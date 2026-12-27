@@ -61,14 +61,18 @@ describe("the one timing sentence (REQ-21)", () => {
 });
 
 describe("the vaccination guide's live-vaccine handling", () => {
+  // herd-vaccines-01-cadence re-baseline (pa-23 part 1): the vial and needle
+  // rules moved from step 3 to step 5's bullets, one wording each.
   it("names the 1-hour vial rule and a new needle for every goat in both languages", () => {
-    expect(en["health.vaxGuide.step3"]).toContain("within 1 hour (never after 2 hours)");
-    expect(en["health.vaxGuide.step3"]).toContain("a new needle for every goat");
-    const telugu = te["health.vaxGuide.step3"] ?? "";
-    expect(telugu).toContain("1 గంట లోపు");
-    expect(telugu).toContain("2 గంటల తర్వాత");
-    expect(telugu).toContain("కొత్త సూది");
-    expect(telugu).not.toMatch(/within|needle/);
+    expect(en["health.vaxGuide.step5Live"]).toContain("within 1 hour (never after 2 hours)");
+    expect(en["health.vaxGuide.step5Needle"]).toContain("a new needle for every goat");
+    const live = te["health.vaxGuide.step5Live"] ?? "";
+    expect(live).toContain("1 గంట లోపు");
+    expect(live).toContain("2 గంటల తర్వాత");
+    expect(te["health.vaxGuide.step5Needle"] ?? "").toContain("కొత్త సూది");
+    for (const telugu of [live, te["health.vaxGuide.step5Needle"] ?? ""]) {
+      expect(telugu).not.toMatch(/within|needle/);
+    }
   });
 });
 

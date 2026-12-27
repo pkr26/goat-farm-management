@@ -1466,6 +1466,36 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.liveDoseNearOne",
   "health.form.liveDoseNearPen",
   "health.form.liveDoseNearPenOne",
+  // herd-vaccines-01-cadence (pa-23 part 1): 'Before you vaccinate' in the
+  // order of work (step 5's seven handling bullets, the hour's watch while
+  // recording, the owed lists and camps, the reminder under the title) and
+  // every seeded programme's timing note. Before te-fu-03's block, whose
+  // place its own test pins. Its titles are in the duty titles and its round
+  // line (health.round.programmeNote) in the herd rounds.
+  "health.vaxGuide.step5Cold",
+  "health.vaxGuide.step5Live",
+  "health.vaxGuide.step5Needle",
+  "health.vaxGuide.step5Site",
+  "health.vaxGuide.step5Dose",
+  "health.vaxGuide.step5Sharps",
+  "health.vaxGuide.step5NeedleStick",
+  "health.vaxGuide.step7",
+  "health.vaxGuide.step8",
+  "health.vaxGuide.reminder",
+  "tasks.skip.firstRoundHint",
+  "health.programmeNote.fmd",
+  "health.programmeNote.ppr",
+  "health.programmeNote.enterotoxaemia_et",
+  "health.programmeNote.haemorrhagic_septicaemia_hs",
+  "health.programmeNote.goat_pox",
+  "health.programmeNote.black_quarter",
+  "health.programmeNote.johne_s_disease",
+  "health.programmeNote.anthrax",
+  "health.programmeNote.ccpp",
+  "health.programmeNote.tetanus_tt",
+  "health.programmeNote.et_tt_pre_kidding",
+  "health.programmeNote.deworming",
+  "health.programmeNote.anti_coccidial_drench",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1521,6 +1551,21 @@ const DATED_REPEATS_REPAIR_WORDS =
   "Check 'బక్రీద్ అమ్మకం మేక' (the Bakrid sale male) matches the Bakrid deferral lines, " +
   "'జబ్బవాపు' (Black Quarter) the programme's name, and that 'ఒకేసారి పట్టుకుని' reads as " +
   "'in one handling' (both vaccines while the goat is held once).";
+
+export const NEW_HV01 =
+  "New in herd-vaccines-01-cadence (the 15 December PPR and goat pox rounds, the 1 May ET " +
+  "round, a farm's first PPR and goat pox rounds, 'Before you vaccinate' in the order of work " +
+  "and each vaccine's timing note); no native speaker has read it.";
+export const CHANGED_HV01 = "Changed in herd-vaccines-01-cadence; no native speaker has read it.";
+const HV01_WORDS =
+  "Check 'సూది' (needle), 'సూదుల డబ్బా' (the sharps box), 'ద్రావణం' (the diluent), " +
+  "'గడ్డకట్టు' (freeze), 'ఐస్ ప్యాకులు', 'అత్యవసర మందుల పెట్టె' (the vet's reaction kit), " +
+  "'మనుషుల డాక్టరు' (a doctor for people), 'చూడి పోవు / ఈసుకుపోవు' (abort) and 'డెటాల్ లాంటి " +
+  "శుభ్రం చేసే మందు' (a disinfectant) are the words the crew uses.";
+const HV01_NOTE_WORDS =
+  "A seeded programme's timing note, shown on the schedule page, in the health form's " +
+  "programme list and under a vaccine round's panel; the English is the server's word for " +
+  "word. Programme names follow taskGen.programme.*; check the doses, ages and months.";
 
 const NEW_MEDICINE_REGISTER =
   "New in medicine-register (the farm's medicine list, server-filled sale holds, refused drugs, " +
@@ -6201,15 +6246,15 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "health.vaxGuide.step5",
-    watch: "కారణంతో వదిలేయండి",
+    watch: "జబ్బుగా ఉన్న మేకకు ఎప్పుడూ టీకా వేయవద్దు",
     note:
-      `${NEW_HRDS} Step 5: before recording, leave out with the reason a listed goat that was not vaccinated; never vaccinate a sick goat; while a disease hold is open her pen gets no vaccine, and other pens only if the government (AHD) vet agrees. ${HRDS_HOLD_WORD}`,
+      `${NEW_HRDS} Step 5: never vaccinate a sick goat; while a disease hold is open her pen gets no vaccine, and other pens only if the government (AHD) vet agrees. ${HRDS_HOLD_WORD}`,
   },
   {
     key: "health.vaxGuide.step6",
-    watch: "'బాకీ టీకాలు' లిస్టులో",
+    watch: "కారణంతో వదిలేయండి",
     note:
-      `${NEW_HRDS} Step 6: the owed list, the government camp, and the 'Vaccinated anyway' tick, whose words must match health.form.vaccinatedAnyway's 'అయినా టీకా వేశారు'. ${HRDS_SESSION}`,
+      `${NEW_HRDS} Step 6: before recording, leave out with the reason a listed goat that was not vaccinated; the app asks for her at the next 1st or 15th. ${HRDS_SESSION}`,
   },
   {
     key: "health.deferral.diseaseHold",
@@ -6784,9 +6829,9 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "health.vaxGuide.step3",
-    watch: "1 గంట లోపు వాడండి",
+    watch: "లైవ్ టీకాలు",
     note:
-      `${CHANGED_DATED_REPEATS} Step 3 of 'Before you vaccinate' adds the register's live-vaccine handling (Q17): mix a PPR or goat pox vial where the goats are vaccinated, use it within 1 hour (never after 2 hours) and throw away the rest; a new needle for every goat. Check 'కలిపి' (mixed, reconstituted) is the word the crew uses for making up a vial.`,
+      `${CHANGED_DATED_REPEATS} Step 3 of 'Before you vaccinate' added the register's live-vaccine handling (Q17); since herd-vaccines-01-cadence that handling (the 1-hour vial, a new needle for every goat) is in step 5's bullets (health.vaxGuide.step5Live, step5Needle), and step 3 keeps the live and killed vaccines' signs.`,
   },
   // dated-repeats-and-young-stock-guards repair 1.
   {
@@ -6843,6 +6888,183 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     key: "health.round.youngStockNoteOne",
     watch: "బూస్టర్, మళ్లీ వేసే టీకాల రౌండ",
     note: `${CHANGED_DATED_REPEATS_REPAIR} The same, for one animal.`,
+  },  // herd-vaccines-01-cadence: every key it added, and every one whose text it
+  // changed (the guide's steps 2, 3, 5 and 6, the May, PPR and goat pox
+  // titles).
+  {
+    key: "health.vaxGuide.step2",
+    watch: "చల్లని పెట్టెలో",
+    note: `${CHANGED_HV01} Step 2 now keeps the vaccines in the cold box (step 5's cold-chain rule) instead of 'vials on ice'.`,
+  },
+  {
+    key: "health.vaxGuide.step3",
+    watch: "లైవ్ టీకాలు",
+    note: `${CHANGED_HV01} Step 3 keeps only the live and killed vaccines' signs: the vial and needle rules moved to step 5's bullets, so each rule has one wording.`,
+  },
+  {
+    key: "health.vaxGuide.step5",
+    watch: "లిస్టులోని మిగతా మేకలకు టీకా వేయండి",
+    note: `${CHANGED_HV01} Step 5 is now the vaccinate step (new meaning): never a sick goat or a pen under a disease hold, then vaccinate the other listed goats by the seven bullets under it. The leave-outs moved to step 6.`,
+  },
+  {
+    key: "health.vaxGuide.step6",
+    watch: "టీకా పడకముందే పారిపోయింది",
+    note: `${CHANGED_HV01} Step 6 is now the leave-outs after vaccinating (new meaning): every listed goat not vaccinated (not found, tag unreadable, ran off before her dose) is left out with the reason before recording. The owed lists and camps moved to step 8.`,
+  },
+  {
+    key: "health.vaxGuide.step5Cold",
+    watch: "గడ్డకట్టనివ్వవద్దు",
+    note: `${NEW_HV01} Step 5's cold-chain bullet: expiry, kept cold, a dried vial must pull its diluent in, FMD and ET + TT never frozen. ${HV01_WORDS}`,
+  },
+  {
+    key: "health.vaxGuide.step5Live",
+    watch: "1 గంట లోపు వాడండి",
+    note: `${NEW_HV01} Step 5's live-vial bullet: chill the diluent first, mix only once the goats are in the pen, on ice in the shade, within 1 hour (never after 2 hours), no spirit or disinfectant. 'కలపండి' (mix, reconstitute) must be the word the crew uses for making up a vial.`,
+  },
+  {
+    key: "health.vaxGuide.step5Needle",
+    watch: "ప్రతి మేకకు కొత్త సూది",
+    note: `${NEW_HV01} Step 5's needle bullet: one person holds; a new needle for every goat; a new or boiled syringe per vaccine; never two vaccines in one syringe; never back into a bottle or recapped by hand.`,
+  },
+  {
+    key: "health.vaxGuide.step5Site",
+    watch: "మెడకు చెరో వైపు",
+    note: `${NEW_HV01} Step 5's site bullet: neck only; FMD deep in the neck muscle a hand's width from any other injection; PPR and goat pox in one handling on opposite sides of the neck only for a goat on both lists. ${DATED_REPEATS_REPAIR_WORDS}`,
+  },
+  {
+    key: "health.vaxGuide.step5Dose",
+    watch: "రెండో ఇంజక్షన్ ఎప్పుడూ వద్దు",
+    note: `${NEW_HV01} Step 5's dose bullet: the label's dose once; a spilled FMD or ET + TT dose given again in full; a live vaccine given again only if none went in, never a second injection once any went under the skin. It must read as a firm rule.`,
+  },
+  {
+    key: "health.vaxGuide.step5Sharps",
+    watch: "సూదుల డబ్బాలో",
+    note: `${NEW_HV01} Step 5's sharps bullet: the sharps box, a closed bag for vials and leftovers, both to the vet hospital.`,
+  },
+  {
+    key: "health.vaxGuide.step5NeedleStick",
+    watch: "మనుషుల డాక్టరు",
+    note: `${NEW_HV01} Step 5's needle-prick bullet: wash at once; after an oil vaccine stop work and see a doctor at once with the label; go back after 12 hours of pain. It must read as urgent.`,
+  },
+  {
+    key: "health.vaxGuide.step7",
+    watch: "అత్యవసర మందుల పెట్టెను",
+    note: `${NEW_HV01} Step 7: record while watching the goats for 1 hour after the last injection; the vet's reaction kit at once for a goat that collapses, gasps or swells, then phone the vet; what to tell the owner in the days after. ${HV01_WORDS}`,
+  },
+  {
+    key: "health.vaxGuide.step8",
+    watch: "'బాకీ టీకాలు' లిస్టులో",
+    note: `${CHANGED_HV01} Step 8 is the earlier step 6 (moved): the owed lists, the government camp (now: hand the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too) and the 'Vaccinated anyway' tick, whose words must match health.form.vaccinatedAnyway's 'అయినా టీకా వేశారు'. ${HRDS_SESSION}`,
+  },
+  {
+    key: "health.vaxGuide.reminder",
+    watch: "చివరి ఇంజక్షన్ తర్వాత 1 గంట",
+    note: `${NEW_HV01} The reminder under the guide's title, shown open or closed.`,
+  },
+  {
+    key: "tasks.skip.firstRoundHint",
+    watch: "వాయిదా పడుతుంది",
+    note: `${NEW_HV01} The skip dialog's line on a farm's first PPR or goat pox round: a skip puts it off, and the next 1st or 15th lists its goats again, a goat added by hand too (never 'not asked again', as for other rounds), except a goat left out as 'Not eligible' or 'No dose owed', whom the first rounds leave to the 15 December round or a list she is added to (verification round 1 repair). To dose her sooner the line names only what the app has: an open first round she is added to by hand, or the vet's dose on her own record (verification round 2 repair; never a 'later list', which may not come). The two quoted words must match health.round.exclusionKind.NOT_ELIGIBLE ('అర్హత లేదు') and NO_DOSE_OWED ('టీకా బాకీ లేదు'); 'చేతితో చేర్చిన' and 'మీరే చేర్చండి' follow health.round.addAnimal's 'చేర్చాల్సిన'; 'తెరిచి ఉన్న' follows health.round.quarantineNote's 'ఇంకా తెరిచి ఉంటే', and 'ఆమె సొంత నమోదులో' follows health.vaxGuide.step4Drench.`,
+  },
+  {
+    key: "health.round.exclusionKindNotEligibleHint",
+    watch: "పుట్టిన తేదీని సరిచేయండి",
+    note: `${NEW_HV01} Shown under the 'Why left out' choice when 'Not eligible' is chosen (verification round 1 repair): the decision holds until a later list asks her (on a farm's first PPR or goat pox round, the 15 December round), a doe that may be in kid gets her pregnancy recorded instead, and a goat too young gets her birth date corrected. 'చూడి అయ్యుండొచ్చు' follows health.deferral.livePossible; 'అంచనా సంభోగం తేదీ' follows breeding.pregnancy.description.`,
+  },
+  {
+    key: "health.programmeNote.fmd",
+    watch: "మెడ కండరంలో లోతుగా",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.ppr",
+    watch: "చల్లబరిచిన దాని సొంత ద్రావణంతో",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.enterotoxaemia_et",
+    watch: "ET + TT సీసా నుంచి",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.haemorrhagic_septicaemia_hs",
+    watch: "ఆన్ చేస్తేనే",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.goat_pox",
+    watch: "చూడి అయ్యుండొచ్చనే",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.black_quarter",
+    watch: "ఈ ఫారంలో వేయరు",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.johne_s_disease",
+    watch: "టీకా వేయరు",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.anthrax",
+    watch: "తోక చర్మం కింద",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.ccpp",
+    watch: "లైసెన్సు ఉన్న CCPP టీకా లేదు",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.tetanus_tt",
+    watch: "అవసరమైనప్పుడే",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.et_tt_pre_kidding",
+    watch: "ప్రతి చూడికీ",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.deworming",
+    watch: "పరీక్ష ప్రకారమే",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.programmeNote.anti_coccidial_drench",
+    watch: "తేదీ ప్రకారం ఇచ్చే మందు కాదు",
+    note: `${NEW_HV01} ${HV01_NOTE_WORDS}`,
+  },
+  {
+    key: "health.round.programmeNote",
+    watch: "ఎలా వేయాలి",
+    note: `${NEW_HV01} Under a vaccine round's panel, once a vaccine is picked: its timing note ({note}, a health.programmeNote.* value) after its name.`,
+  },
+  {
+    key: "taskGen.et_hs_premonsoon_round",
+    watch: "మే 31 లోపు",
+    note: `${CHANGED_HV01} The 1 May round now asks ET only (no HS), from 2 months; young kids get it in the kids' rounds; finish by 31 May. 'చిటుకు రోగం (ET)' follows taskGen.programme.et.`,
+  },
+  {
+    key: "taskGen.ppr_vaccination_round",
+    watch: "PPR టీకా రౌండ్",
+    note: `${CHANGED_HV01} The PPR round now comes once a year on 15 December ({month} is December), with the goat pox round; there is no anniversary round.`,
+  },
+  {
+    key: "taskGen.goat_pox_round",
+    watch: "టీకా రౌండ్",
+    note: `${CHANGED_HV01} The goat pox round moved from 1 November to 15 December ({month} is December), with the PPR round, and lists animals only.`,
+  },
+  {
+    key: "taskGen.ppr_first_round",
+    watch: "మొదటి PPR",
+    note: `${NEW_HV01} A farm's first PPR round, at a 1st or 15th until its first 15 December round ({session} is the day's date). Check 'తర్వాత: డిసెంబర్ 15 రౌండ్' reads as 'the next round is 15 December'.`,
+  },
+  {
+    key: "taskGen.goat_pox_first_round",
+    watch: "మొదటి మేకల మశూచి",
+    note: `${NEW_HV01} A farm's first goat pox round, the same as the first PPR round.`,
   },
 ];
 

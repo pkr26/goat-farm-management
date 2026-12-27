@@ -64,13 +64,15 @@ FMD = "FMD"
 @pytest.fixture(autouse=True)
 def _no_other_herd_rounds(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests owe doses from rounds they declare by hand: the sweep's
-    calendar, PPR and young-stock rounds (which would ask the same goats, so
-    the owed round leaves them to those, I4) are switched off."""
+    calendar, young-stock and first PPR and Goat Pox rounds (which would ask
+    the same goats, so the owed round leaves them to those, I4) are switched
+    off (herd-vaccines-01-cadence: the first rounds replace the anniversary
+    PPR round in the sweep)."""
 
     async def none(*_args: object, **_kwargs: object) -> bool:
         return False
 
-    for name in ("_ensure_calendar_rounds", "_ensure_ppr_round", "_ensure_young_stock_rounds"):
+    for name in ("_ensure_calendar_rounds", "_ensure_first_rounds", "_ensure_young_stock_rounds"):
         monkeypatch.setattr(f"app.services.cadence.{name}", none)
 
 

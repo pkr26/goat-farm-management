@@ -1,11 +1,13 @@
 """Recurring husbandry cadence materialized onto the task board.
 
 The vaccination/deworming schedule computed from ``VaccineTemplates`` is an
-animal-level read model; the recurring husbandry calendar (annual PPR, FMD rounds,
-pre-monsoon ET+HS, worm checks and kid-pen worm counts, FAMACHA scoring,
-external-parasite checks, hoof trimming, shed disinfection, weighing,
-feed-room routine, water checks and buck rotation) is farm-level operational
-work. This module turns that calendar into actual
+animal-level read model; the recurring husbandry calendar (the whole-herd
+vaccine rounds of herd_series.WHOLE_HERD_SERIES: FMD on 1 March and
+1 September, ET on 1 May, PPR and Goat Pox on 15 December, and a farm's
+first PPR and Goat Pox rounds until its first 15 December round; worm checks
+and kid-pen worm counts, FAMACHA scoring, external-parasite checks, hoof
+trimming, shed disinfection, weighing, feed-room routine, water checks and
+buck rotation) is farm-level operational work. This module turns that calendar into actual
 duties the morning of the day they are due, idempotently, from a
 short-interval background sweep (``cadence_materialization_*`` settings) —
 never from a request path: GET /api/tasks is read-only.
@@ -45,12 +47,13 @@ from ..models import (
     TaskCategory,
     TaskStatus,
 )
-from ..utils import DEFAULT_BUSINESS_TIMEZONE, add_months, business_date, today
+from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 from ._common import _add_task
 from .bakrid_guard import BAKRID_CATCH_UP_DAYS, guarded_bakrid, no_fmd_from
 from .feed_reorder import sync_feed_reorder_duty
 from .health import (
     OWED_DOSE_SESSION_ROUND_KEY,
+    PREMONSOON_ET_ROUND_TITLE,
     QUARANTINE_CATCH_UP_ROUND_KEY,
     VOID_CATCH_UP_ROUND_KEY,
     YOUNG_STOCK_ROUND_KEYS,
@@ -58,6 +61,7 @@ from .health import (
 from .health_rounds import (
     DEWORM_GAP_PROGRAMMES,
     KID_PEN_WORM_COUNT_KEY,
+    PRECREDIT_REACH_TOLERANCE_DAYS,
     PREKIDDING_WORM_CHECK_KEY,
     WORM_CHECK_PENS,
     WORM_CHECK_ROUND_KEY,
@@ -69,8 +73,16 @@ from .health_rounds import (
     refresh_round_deferrals,
     round_cohort_for_task,
     round_cohort_has_members,
+    round_cohort_has_uncredited_member,
     round_eligibility_clause,
     round_is_complete,
+)
+from .herd_series import (
+    FIRST_ROUND_KEYS,
+    WHOLE_HERD_SERIES,
+    has_whole_herd_series,
+    next_whole_herd_round_date,
+    series_round_programme,
 )
 from .tasks import complete_task, lock_manual_task_queue
 from .vaccine_course import VACCINATION_SESSION_DAYS, next_vaccination_session
@@ -104,14 +116,6 @@ _BACKFALL_MAX_AGE_DAYS = 365
 # the lookback: an operator-scheduled same-category round due next week must
 # suppress today's auto round, or the board grows a duplicate pair.
 _INTERVAL_FORWARD_DEDUPE_DAYS = 30
-_PPR_TITLE_KEY = "ppr_vaccination_round"
-# The whole-herd vaccination rounds leave kids to the young-stock course
-# (health-03: below the first-dose age, or due that dose in a kids' round),
-# so their titles name who to dose: the listed animals, never a whole pen.
-_PPR_TITLE_TEMPLATE = (
-    "PPR annual vaccination round ({year}) — listed animals only "
-    "(young kids get it in the kids' rounds)"
-)
 # The young-stock rounds share the kids' pens with each other and with kids
 # just under the age: a kids' round and a booster round are declared on the
 # same 1st, so a kid the kids' round doses has "had one" dose the next day
@@ -151,13 +155,101 @@ _MONTH_NAMES = (
     "December",
 )
 
+# herd-vaccines-01-cadence (register Q1, Q5, Q17, CAL-FMD, CAL-ET-HS,
+# CAL-GOAT-POX): the whole-herd vaccine rounds are herd_series
+# .WHOLE_HERD_SERIES, one source for the calendar and the credit: a round on
+# every series date of a programme the farm runs that has a round key, with
+# that programme as its one server-owned component (calendar_round_args).
+# FMD on 1 March and 1 September; the 1 May round asks ET only (its key,
+# et_hs_premonsoon_round, kept for its identity; gated at ET's 2 months);
+# PPR and Goat Pox on 15 December, issued from the 15th. There is no
+# November Goat Pox round and no anniversary PPR round. The whole-herd rounds
+# leave kids to the young-stock course (health-03: below the first-dose age,
+# or due that dose in a kids' round), so their titles name who to dose: the
+# listed animals, never a whole pen. No title names another programme, holds
+# 'ET + TT' or 'vaccinate ' (the record form's target prefill reads them),
+# and each fits 120 characters with every month name
+# (tests/test_herd_vaccines_01_cadence.py).
+_SERIES_ROUND_TITLES: dict[str, str] = {
+    "fmd_vaccination_round": (
+        "FMD vaccination round ({month} {year}) — listed animals only "
+        "(young kids get it in the kids' rounds); "
+        "close via a bucket/batch vaccine health event"
+    ),
+    "et_hs_premonsoon_round": (
+        f"{PREMONSOON_ET_ROUND_TITLE} ({{year}}) — listed animals only "
+        "(young kids get it in the kids' rounds); finish by 31 May"
+    ),
+    "ppr_vaccination_round": (
+        "PPR round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)"
+    ),
+    "goat_pox_round": (
+        "Goat Pox round ({month} {year}) — listed animals only "
+        "(young kids get it in the kids' rounds)"
+    ),
+}
+# The PPR series' key (the gap report and the go-live repair read it).
+_PPR_TITLE_KEY = "ppr_vaccination_round"
+if WHOLE_HERD_SERIES["PPR"].round_key != _PPR_TITLE_KEY:  # pragma: no cover
+    raise RuntimeError("the PPR series key moved: update _PPR_TITLE_KEY")
+
+_CalendarRound = tuple[int, TaskCategory, str, str]
+
+
+def series_calendar_rounds(enabled: frozenset[str] = frozenset()) -> tuple[_CalendarRound, ...]:
+    """(month, VACCINE, round key, title template) for every series date of a
+    programme the farm runs (has_whole_herd_series, the credit's own test:
+    a conditional programme only when ``enabled`` names it) that has a round
+    key, in WHOLE_HERD_SERIES order. herd-vaccines-02-conditional gives the
+    conditional series their keys and titles with the farm's switch."""
+    rounds: list[_CalendarRound] = []
+    for programme, series in WHOLE_HERD_SERIES.items():
+        if series.round_key is None or not has_whole_herd_series(programme, enabled=enabled):
+            continue
+        template = _SERIES_ROUND_TITLES[series.round_key]
+        rounds.extend(
+            (month, TaskCategory.VACCINE, series.round_key, template)
+            for month, _day in series.dates
+        )
+    return tuple(rounds)
+
+
+def calendar_round_day(title_key: str, month: int) -> int:
+    """The day of ``month`` a calendar round of ``title_key`` comes: its
+    series date's (15 for the December PPR and Goat Pox rounds), else the 1st
+    (FMD, ET and every worm check)."""
+    programme = series_round_programme(title_key)
+    series = WHOLE_HERD_SERIES.get(programme) if programme is not None else None
+    if series is not None and series.round_key == title_key:
+        for series_month, day in series.dates:
+            if series_month == month:
+                return day
+    return 1
+
+
+def calendar_round_args(title_key: str, occurrence: date, due: date) -> dict[str, object]:
+    """A calendar round's server-owned args: the occurrence's English month
+    name and year (its identity: _herd_round_occurrence_exists), its due date,
+    and for a series round its one component, the series' programme
+    (services/health.programme_components_for_task holds it to the key)."""
+    args: dict[str, object] = {
+        "month": _MONTH_NAMES[occurrence.month - 1],
+        "year": occurrence.year,
+        "due_date": due.isoformat(),
+    }
+    programme = series_round_programme(title_key)
+    if programme is not None and WHOLE_HERD_SERIES[programme].round_key == title_key:
+        args["components"] = [programme]
+    return args
+
+
 # (calendar month, task category, title key, title template). Herd-level
 # rounds. A round's identity is server-owned: its title key plus the
 # occurrence's ``year`` and ``month`` in title_args (see
 # _herd_round_occurrence_exists). The English title also names the year
-# (and, for the twice-yearly rounds, the month) for readers, but it is
-# display text only — never the dedupe key. The title key + args let clients
-# localize the duty while ``title`` stays the English fallback.
+# (and, for the twice-yearly and December rounds, the month) for readers,
+# but it is display text only — never the dedupe key. The title key + args
+# let clients localize the duty while ``title`` stays the English fallback.
 #
 # The calendar has no January round (cadence-jan27, the owner's research
 # register of 18 December 2026). The 1 January CCPP round is gone (CAL-CCPP,
@@ -180,12 +272,13 @@ _MONTH_NAMES = (
 # too, as its title, the guide and the round panel say, while it lists and
 # pen-drenches goats from 2 months only. Each is worked by the 5th (kid pens
 # by the 3rd), 24 or more days before the 1 March and 1 September FMD rounds
-# and 27 before the 1 November Goat Pox round (DEWORM_TO_VACCINE_PLAN_DAYS,
-# 15). A worm check is issued only in its own month (WORM_CHECK_ROUND_KEYS
-# in _ensure_calendar_rounds): a check of a month already past is history,
-# never an overdue duty. The every-pen title fits MAX_TASK_TITLE_LENGTH with
-# every month name (196 characters for September), so no future check month
-# can overflow the title column and roll back the farm's sweep.
+# (DEWORM_TO_VACCINE_PLAN_DAYS, 15). A worm check is issued only in its own
+# month (WORM_CHECK_ROUND_KEYS in _ensure_calendar_rounds): a check of a
+# month already past is history, never an overdue duty. The every-pen title
+# fits MAX_TASK_TITLE_LENGTH with every month name (196 characters for
+# September), so no future check month can overflow the title column and
+# roll back the farm's sweep. The 1 October check's drench by the 5th is 71
+# days before the 15 December PPR and Goat Pox rounds.
 _WORM_CHECK_TITLE = (
     "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month "
     "(list: 2 months+); one pooled dung sample per pen; deworm only by the rules: "
@@ -196,32 +289,9 @@ _PREKIDDING_WORM_CHECK_TITLE = (
     "FAMACHA, one pooled dung sample per pen; deworm at 200 eggs/g (kid pens 400): "
     "kid pens by the 3rd, all by the 5th"
 )
-_CalendarRound = tuple[int, TaskCategory, str, str]
 _CALENDAR_ROUNDS: tuple[_CalendarRound, ...] = (
-    (
-        3,
-        TaskCategory.VACCINE,
-        "fmd_vaccination_round",
-        "FMD vaccination round ({month} {year}) — listed animals only "
-        "(young kids get it in the kids' rounds); "
-        "close via a bucket/batch vaccine health event",
-    ),
-    (
-        9,
-        TaskCategory.VACCINE,
-        "fmd_vaccination_round",
-        "FMD vaccination round ({month} {year}) — listed animals only "
-        "(young kids get it in the kids' rounds); "
-        "close via a bucket/batch vaccine health event",
-    ),
-    (
-        5,
-        TaskCategory.VACCINE,
-        "et_hs_premonsoon_round",
-        "ET + HS pre-monsoon round ({year}) — listed animals only "
-        "(kids too young for ET get it in the kids' rounds)",
-    ),
-    (11, TaskCategory.VACCINE, "goat_pox_round", "Goat Pox round ({year})"),
+    # The whole-herd vaccine rounds: FMD 3 and 9, ET 5, PPR 12, Goat Pox 12.
+    *series_calendar_rounds(),
     (2, TaskCategory.DEWORMING, PREKIDDING_WORM_CHECK_KEY, _PREKIDDING_WORM_CHECK_TITLE),
     (6, TaskCategory.DEWORMING, WORM_CHECK_ROUND_KEY, _WORM_CHECK_TITLE),
     (8, TaskCategory.DEWORMING, WORM_CHECK_ROUND_KEY, _WORM_CHECK_TITLE),
@@ -458,7 +528,13 @@ def _kid_pen_worm_count_title(month_name: str, year: int) -> str:
 RETIRED_HERD_ROUND_KEYS: frozenset[str] = frozenset({"ccpp_round"})
 CADENCE_HERD_ROUND_KEYS: frozenset[str] = frozenset(
     {title_key for _month, _category, title_key, _template in _CALENDAR_ROUNDS}
-    | {_PPR_TITLE_KEY}
+    # herd-vaccines-01-cadence: every round key of the series table, a
+    # conditional series' included (its rounds come with
+    # herd-vaccines-02-conditional's switch), and a farm's first PPR and Goat
+    # Pox rounds (the record of which goats they listed: no later first
+    # round asks them again).
+    | {series.round_key for series in WHOLE_HERD_SERIES.values() if series.round_key is not None}
+    | set(FIRST_ROUND_KEYS.values())
     # health-08-worm-checks: the kid-pen count is a herd worm-check series
     # too (its targets and the drenches or exclusions recorded on them).
     | {KID_PEN_WORM_COUNT_KEY}
@@ -498,15 +574,22 @@ def _month_bounds(reference: date) -> tuple[date, date]:
     return reference.replace(day=1), reference.replace(day=last_day)
 
 
-def _latest_occurrence(round_month: int, reference: date) -> date:
-    """First day of a round series' most recent occurrence.
+def _latest_occurrence(round_month: int, reference: date, day: int = 1) -> date:
+    """The date of a round series' most recent occurrence.
 
     Each calendar entry is a yearly series (FMD-March, FMD-September, the May
-    ET+HS round, …): its latest occurrence is this year's month when it has
-    already arrived, otherwise last year's.
+    ET round, the 15 December PPR and Goat Pox rounds, …) on ``day`` of
+    ``round_month`` (calendar_round_day): its latest occurrence is this
+    year's once ``reference`` has reached that day, otherwise last year's.
+    From 1 to 14 December the December rounds' latest occurrence is last
+    year's.
     """
-    year = reference.year if reference.month >= round_month else reference.year - 1
-    return date(year, round_month, 1)
+    year = (
+        reference.year
+        if (reference.month, reference.day) >= (round_month, day)
+        else (reference.year - 1)
+    )
+    return date(year, round_month, day)
 
 
 async def _task_exists(db: AsyncSession, farm_id: int, *conditions: ColumnElement[bool]) -> bool:
@@ -589,10 +672,10 @@ async def _herd_round_occurrence_exists(
     the month, title containing the year — which preserves pre-key history
     and restored operator rows. Per-animal duties (the pre-kidding ET+TT
     duty names the doe's tag, e.g. 'NZB-2026-014'), purchase-batch duties
-    ('[Batch #2026] …') and other keyed programmes (the herd's own PPR round
-    carries the year in its title) can therefore never stand in for a herd
-    round: under the old substring rule any of them silently removed the
-    whole herd's FMD, ET+HS, Goat Pox, CCPP or deworming round, and the late
+    ('[Batch #2026] …') and other keyed programmes (a farm's first PPR round
+    carries the year in its session date) can therefore never stand in for
+    a herd round: under the old substring rule any of them silently removed
+    the whole herd's FMD, ET, Goat Pox, CCPP or deworming round, and the late
     backfill re-ran the same probe so the round never came back.
     """
     month_start, month_end = _month_bounds(occurrence)
@@ -631,21 +714,22 @@ async def _materialize_herd_round(
 ) -> Task | None:
     """Add one herd-level round duty and snapshot the animals it covers.
 
-    The single creation path for every cadence herd round (calendar, PPR
-    and the young-stock course): the declared target snapshot is taken under
-    the caller's per-farm sweep lock in the same transaction as the duty
-    itself. Nothing is created (``None``) while the round's own cohort is
-    empty — no animal outside batch quarantine (health-02), or only kids
-    below its course programmes' first-dose age and animals the young-stock
-    course takes care of (health-03): such a round could never be completed. A
-    calendar occurrence is then picked up by the late backfill, PPR by a
-    later sweep, and a young-stock step by next month's window.
+    The single creation path for every cadence herd round (calendar, a
+    farm's first PPR and Goat Pox rounds, the young-stock course and the
+    owed-dose sessions): the declared target snapshot is taken under the
+    caller's per-farm sweep lock in the same transaction as the duty itself.
+    Nothing is created (``None``) while the round's own cohort is empty — no
+    animal outside batch quarantine (health-02), or only kids below its
+    course programmes' first-dose age and animals the young-stock course
+    takes care of (health-03): such a round could never be completed. A
+    calendar occurrence is then picked up by the late backfill, a first
+    round by a later session, and a young-stock step by next month's window.
 
     Recent qualifying doses are pre-credited at the snapshot. A round every
     target of which is already covered — a batch released after its
     protocol PPR or deworming dose, say — is closed at once, attributed to
-    nobody: it anchors its occurrence (and the PPR anniversary) without
-    asking the crew to dose the same animals again, and its coverage rows
+    nobody: it anchors its occurrence without asking the crew to dose the
+    same animals again, and its coverage rows
     point at the real events that satisfied it. A lone priming dose of a
     booster programme (the protocol's FMD, ET+TT or Goat Pox) is credited
     only while its booster date is still ahead; from that date the round's
@@ -729,12 +813,20 @@ async def _ensure_calendar_rounds(
     past (a June check found in September) is history, not an overdue duty.
     The month's check still comes on the first sweep that finds someone to
     list, so a new farm gets it the day it records its first goats.
+
+    herd-vaccines-01-cadence: a round comes on its series day of the month
+    (calendar_round_day): the December PPR and Goat Pox rounds from the
+    15th, never on the 1st to the 14th (then their latest occurrence is last
+    year's, issued late only by the backfill rule above). Each series round
+    declares its one component (calendar_round_args).
     """
     if not round_eligible:
         return False
     created = False
     for round_month, category, title_key, title_template in _CALENDAR_ROUNDS:
-        occurrence = _latest_occurrence(round_month, reference)
+        occurrence = _latest_occurrence(
+            round_month, reference, calendar_round_day(title_key, round_month)
+        )
         is_current_month = (occurrence.year, occurrence.month) == (
             reference.year,
             reference.month,
@@ -758,7 +850,145 @@ async def _ensure_calendar_rounds(
             due,
             category,
             title_key=title_key,
-            title_args={"month": month_name, "year": occurrence.year, "due_date": due.isoformat()},
+            title_args=calendar_round_args(title_key, occurrence, due),
+            snapshot_day=reference,
+        )
+        created |= materialized is not None
+    return created
+
+
+# herd-vaccines-01-cadence (register Q17, CAL-GOAT-POX, Q1): a farm's first
+# PPR and Goat Pox rounds, until its first 15 December round of each. The
+# English title carries the session's ISO date, as the owed-dose rounds' do
+# (the frontend formats it); each fits 120 characters.
+_FIRST_ROUND_TITLES: dict[str, str] = {
+    "ppr_first_round": (
+        "First PPR round ({session}) — listed animals only "
+        "(young kids get it in the kids' rounds); next: 15 December"
+    ),
+    "goat_pox_first_round": (
+        "First Goat Pox round ({session}) — listed animals only "
+        "(young kids get it in the kids' rounds); next: 15 December"
+    ),
+}
+if set(_FIRST_ROUND_TITLES) != set(FIRST_ROUND_KEYS.values()):  # pragma: no cover
+    raise RuntimeError("every first-round key needs its title")
+if not set(FIRST_ROUND_KEYS) <= set(DEWORM_GAP_PROGRAMMES):  # pragma: no cover
+    # first_round_session's worm-month rule reads DEWORM_GAP_PROGRAMMES.
+    raise RuntimeError("a first-round programme is not a drench-gap programme")
+
+
+def first_round_session(day: date, programme: str) -> bool:
+    """A farm's first round of ``programme`` may come on ``day``
+    (herd-vaccines-01-cadence): a vaccination session (the 1st or the 15th,
+    VACCINATION_SESSION_DAYS), except the 1st of a worm-check month for a
+    programme a drench is kept away from (WORM_CHECK_MONTHS,
+    DEWORM_GAP_PROGRAMMES: the worm check's drench by the 5th comes first,
+    as for the owed doses), and never while the programme's coming
+    whole-herd round (next_whole_herd_round_date from the day before, so a
+    series day is its own) is PRECREDIT_REACH_TOLERANCE_DAYS (28) days away
+    or less: from 17 November to 14 December the 15 December round takes
+    the goats. A missed session is not made up: the next one asks."""
+    if day.day not in VACCINATION_SESSION_DAYS:
+        return False
+    if (
+        day.day == VACCINATION_SESSION_DAYS[0]
+        and day.month in WORM_CHECK_MONTHS
+        and programme in DEWORM_GAP_PROGRAMMES
+    ):
+        return False
+    coming = next_whole_herd_round_date(programme, day - timedelta(days=1), None)
+    return coming is None or (coming - day).days > PRECREDIT_REACH_TOLERANCE_DAYS
+
+
+def next_first_round_day(day: date, programme: str) -> date | None:
+    """The first day on or after ``day`` a farm's first round of
+    ``programme`` may come (first_round_session), or None when the
+    programme's coming whole-herd round comes first (the gap report reads
+    it: tests tie it to the sweep)."""
+    coming = next_whole_herd_round_date(programme, day - timedelta(days=1), None)
+    session = next_vaccination_session(day)
+    while coming is None or session < coming:
+        if first_round_session(session, programme):
+            return session
+        session = next_vaccination_session(session + timedelta(days=1))
+    return None
+
+
+async def _ensure_first_rounds(
+    db: AsyncSession, farm_id: int, reference: date, *, round_eligible: bool = True
+) -> bool:
+    """A farm's first PPR and Goat Pox rounds (herd-vaccines-01-cadence;
+    register Q17, CAL-GOAT-POX).
+
+    Until the farm holds a 15 December round of the programme (its series
+    key, a herd-level VACCINE row in any status), each session day
+    (first_round_session) issues at most one first round per programme
+    (identity: its key and title_args.session, any status). Its list is the
+    programme's whole-herd cohort less the goats the first rounds hold
+    (health_rounds.first_round_hold_clause: her latest first-round listing
+    is on a round nobody skipped, or a person's 'Not eligible' or 'No dose
+    owed' about her dose still stands) and the goats another open round
+    still asks for the vaccine (health_rounds.first_round_clause), so a herd
+    recorded in parts is asked as it is recorded and no goat twice. It is
+    issued only when some member is not already covered by the reach rule
+    (round_cohort_has_uncredited_member): a herd whose goats are all covered
+    gets no round closed at once. Credit, the one deferral rule and the
+    close-at-once rule are every herd list's. It is never a 'next' round
+    (herd_series.next_whole_herd_round_date).
+
+    Runs after this sweep's calendar and young-stock rounds (a goat a kids'
+    round asks this month is left to it) and before the owed-dose sessions
+    (which leave goats another open round asks to that round).
+    """
+    if not round_eligible:
+        return False
+    created = False
+    for programme, title_key in FIRST_ROUND_KEYS.items():
+        if not first_round_session(reference, programme):
+            continue
+        series_key = WHOLE_HERD_SERIES[programme].round_key
+        herd_level = (
+            Task.category == TaskCategory.VACCINE.value,
+            Task.animal_id.is_(None),
+            Task.purchase_batch_id.is_(None),
+        )
+        if await _task_exists(db, farm_id, *herd_level, Task.title_key == series_key):
+            continue
+        if await _task_exists(
+            db,
+            farm_id,
+            *herd_level,
+            Task.title_key == title_key,
+            Task.title_args["session"].as_string() == reference.isoformat(),
+        ):
+            continue
+        title = _FIRST_ROUND_TITLES[title_key].format(session=reference.isoformat())
+        title_args: dict[str, object] = {
+            "session": reference.isoformat(),
+            "due_date": reference.isoformat(),
+            "components": [programme],
+        }
+        planned = Task(
+            farm_id=farm_id,
+            title=title,
+            due_date=reference,
+            category=TaskCategory.VACCINE.value,
+            title_key=title_key,
+            title_args=dict(title_args),
+        )
+        if not await round_cohort_has_uncredited_member(
+            db, await round_cohort_for_task(db, planned), reference
+        ):
+            continue
+        materialized = await _materialize_herd_round(
+            db,
+            farm_id,
+            title,
+            reference,
+            TaskCategory.VACCINE,
+            title_key=title_key,
+            title_args=title_args,
             snapshot_day=reference,
         )
         created |= materialized is not None
@@ -1069,55 +1299,6 @@ async def _ensure_famacha_rounds(db: AsyncSession, farm_id: int, reference: date
     return True
 
 
-async def _ensure_ppr_round(
-    db: AsyncSession, farm_id: int, reference: date, *, round_eligible: bool = True
-) -> bool:
-    """Materialize the app's annual PPR default independently of other vaccines.
-
-    Vaccine-category dedupe is unsafe here because an FMD/ET/HS duty must not
-    suppress PPR. The stable title key is the programme identity; any-status
-    history within the annual window and an operator-scheduled copy in the
-    next 30 days suppress a duplicate. Deployments still need a qualified
-    local veterinary/public-health owner to approve this default cadence.
-
-    Deferred while no animal is round-eligible: a new farm stocked only by a
-    purchase batch in quarantine gets its first PPR round on the first sweep
-    after release, already credited with the batch's day-10 protocol dose.
-    """
-    if not round_eligible:
-        return False
-    latest_due = (
-        await db.execute(
-            select(Task.due_date)
-            .where(
-                Task.farm_id == farm_id,
-                Task.category == TaskCategory.VACCINE.value,
-                Task.title_key == _PPR_TITLE_KEY,
-                Task.due_date <= reference + timedelta(days=_INTERVAL_FORWARD_DEDUPE_DAYS),
-            )
-            .order_by(Task.due_date.desc(), Task.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    # Advance the actual prior due date instead of subtracting from today:
-    # month arithmetic is not reversible at leap-day/month-end boundaries.
-    # A 2024-02-29 round is therefore due again on 2025-02-28, exactly as
-    # ``add_months(previous_due, 12)`` specifies, with no 365-day drift.
-    if latest_due is not None and add_months(latest_due, 12) > reference:
-        return False
-    materialized = await _materialize_herd_round(
-        db,
-        farm_id,
-        _PPR_TITLE_TEMPLATE.format(year=reference.year),
-        reference,
-        TaskCategory.VACCINE,
-        title_key=_PPR_TITLE_KEY,
-        title_args={"year": reference.year, "due_date": reference.isoformat()},
-        snapshot_day=reference,
-    )
-    return materialized is not None
-
-
 async def _young_stock_occurrence_exists(
     db: AsyncSession, farm_id: int, step: CourseStep, anchor: date
 ) -> bool:
@@ -1151,7 +1332,7 @@ async def _ensure_young_stock_rounds(
     10th, takes those kids).
     Runs after the whole-herd rounds of the same sweep, so an animal a
     whole-herd round already asks for every dose a young-stock round would
-    — an older kid due its ET booster in the May ET + HS round, say — is
+    — an older kid due its ET booster in the May ET round, say — is
     left out of the young-stock round instead of being asked twice; the
     whole-herd round in turn leaves out kids whose first doses fall in next
     month's young-stock window, which this month's round gives first. Either
@@ -1576,9 +1757,14 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     created |= await _ensure_calendar_rounds(
         db, farm.id, business_today, backfill_floor, round_eligible=round_eligible
     )
-    created |= await _ensure_ppr_round(db, farm.id, business_today, round_eligible=round_eligible)
     # After the whole-herd rounds: see _ensure_young_stock_rounds.
     created |= await _ensure_young_stock_rounds(
+        db, farm.id, business_today, round_eligible=round_eligible
+    )
+    # herd-vaccines-01-cadence: a farm's first PPR and Goat Pox rounds, after
+    # the kids' rounds (a goat one asks this month is left to it) and before
+    # the owed-dose sessions.
+    created |= await _ensure_first_rounds(
         db, farm.id, business_today, round_eligible=round_eligible
     )
     # herd-round-deferrals-and-spacing: the owed-dose rounds of a session day,

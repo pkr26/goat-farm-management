@@ -262,8 +262,11 @@ def test_q17_quotes_the_seeded_ppr_template_and_the_domain_models_default() -> N
     current = decision_fields("Q17")["Current behaviour"]
     assert f'noted "{note}"' in current, current
     domain = (DOCS / "domain.md").read_text(encoding="utf-8")
-    assert "PPR (every 3 years on the template; the PPR herd round still comes yearly" in squash(
-        domain
+    # herd-vaccines-01-cadence re-baseline: the yearly herd round is the
+    # 15 December round, with Goat Pox.
+    assert (
+        "PPR (every 3 years on the template; the PPR herd round comes once a year on 15 December"
+        in squash(domain)
     )
     assert "## Young-stock course" in domain.splitlines()
     assert github_slug("Young-stock course") == "young-stock-course"
@@ -272,7 +275,7 @@ def test_q17_quotes_the_seeded_ppr_template_and_the_domain_models_default() -> N
 # ---------------------------------------------------------------------------
 # Q17: what the template sets, and what the round holds itself
 # ---------------------------------------------------------------------------
-Q17_FIRST = date(2026, 1, 15)
+Q17_FIRST = date(2025, 12, 15)
 
 
 async def test_q17_the_schedule_page_follows_the_ppr_template_and_the_round_does_not(
@@ -281,9 +284,10 @@ async def test_q17_the_schedule_page_follows_the_ppr_template_and_the_round_does
     """A camp PPR dose on the round's day: the schedule page shows the next
     dose 36 months on (the template's repeat since health-07), and 6 months
     on once the template says 6 (the page follows the template), but the
-    sweep still issues no PPR round at 6 months nor the day before the
-    anniversary, and one on it: the round's 12 months are written in
-    _ensure_ppr_round."""
+    sweep still issues no PPR round at 6 months nor the day before the next
+    15 December, and one on it. herd-vaccines-01-cadence re-baseline: the
+    round is the 15 December series round (no anniversary round), so the
+    calendar, not the template, dates it."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, Q17_FIRST - timedelta(days=30))
@@ -310,13 +314,15 @@ async def test_q17_the_schedule_page_follows_the_ppr_template_and_the_round_does
         await sweep(monkeypatch, farm_id, day)
         assert await ppr_round_dues(farm_id) == [Q17_FIRST], day
     anniversary = add_months(Q17_FIRST, 12)
+    assert anniversary == date(2026, 12, 15)
     await sweep(monkeypatch, farm_id, anniversary)
     await sweep(monkeypatch, farm_id, anniversary + timedelta(days=1))
     assert await ppr_round_dues(farm_id) == [Q17_FIRST, anniversary]
 
 
-Q17_LAST_ROUND = date(2025, 9, 1)
-Q17_ANNIVERSARY = date(2026, 9, 1)
+# herd-vaccines-01-cadence re-baseline: the 15 December series rounds.
+Q17_LAST_ROUND = date(2025, 12, 15)
+Q17_ANNIVERSARY = date(2026, 12, 15)
 
 
 async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
@@ -326,9 +332,10 @@ async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
     quarantine protocol's day-10 dose, or a camp dose recorded on the
     animal. hfu-08 re-baseline (register Q1): the window is the reach rule,
     a dose whose 36-month repeat date reaches the next 15 December round
-    (WHOLE_HERD_SERIES) less 28 days, so for the anniversary round of
-    1 Sep 2026 doses from 17 Nov 2023; before, half the template's 36-month
-    repeat, 18 months back, from 1 Mar 2025. On the anniversary sweep a
+    (WHOLE_HERD_SERIES) less 28 days, so for the round of 15 Dec 2026
+    doses from 17 Nov 2024 (herd-vaccines-01-cadence re-baseline: the
+    15 December series round, in place of the anniversary round of 1 Sep
+    2026, which credited doses from 17 Nov 2023). On the round's sweep a
     batch bought on the window's first day (its day-10 dose 9 days inside
     it) and a camp dose on the day the window opens are credited; a camp
     dose the day before it opens, and an animal with no dose, are asked.
@@ -337,10 +344,10 @@ async def test_q17_the_annual_round_credits_ppr_doses_only_inside_q1s_window(
     (repeat,) = [repeat for name, _a, _w, repeat, _n in VACCINE_TEMPLATES if name == "PPR"]
     assert repeat == 36
     threshold = reach_threshold("PPR", Q17_ANNIVERSARY, float(repeat))
-    assert threshold == date(2026, 12, 15) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
+    assert threshold == date(2027, 12, 15) - timedelta(days=PRECREDIT_REACH_TOLERANCE_DAYS)
     window_start = earliest_reaching_dose_day(threshold, float(repeat))
-    assert window_start == date(2023, 11, 17)
-    # The round's own 12 months (_ensure_ppr_round), not the template's.
+    assert window_start == date(2024, 11, 17)
+    # The series is yearly (15 December), not the template's 36 months.
     assert add_months(Q17_LAST_ROUND, 12) == Q17_ANNIVERSARY
     assert window_start < Q17_LAST_ROUND
 
@@ -741,11 +748,12 @@ async def test_q18_a_goat_pox_round_dose_in_quarantine_needs_no_booster(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Q18 (3) for Goat Pox since health-07 (register Q3: a live vaccine, no
-    booster). A batch bought 4 days before the November Goat Pox round is
-    added to it and dosed on its day 5; the day-30 duty leaves them out, and
-    after the release no booster round ever asks them for Goat Pox: the
-    round dose is their whole course, next due 36 months later."""
-    round_day = date(2025, 11, 1)
+    booster). A batch bought 4 days before the Goat Pox round is added to it
+    and dosed on its day 5; the day-30 duty leaves them out, and after the
+    release no booster round ever asks them for Goat Pox: the round dose is
+    their whole course, next due 36 months later. herd-vaccines-01-cadence
+    re-baseline: the Goat Pox round is the 15 December one."""
+    round_day = date(2025, 12, 15)
     arrival = round_day - timedelta(days=Q18_DOSE_DAY - 1)
     release_day = arrival + timedelta(days=Q18_RELEASE_DAY - 1)
     headers = await owner_with_farm(client)

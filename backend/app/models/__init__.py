@@ -103,6 +103,7 @@ from .enums import (
 from .feeding import FeedFinishedStock, FeedingRecord, FeedInventory, FeedRecipe, FeedRecipeLine
 from .finance import InsurancePolicy, InsurancePremium, Transaction
 from .health import (
+    TIMING_NOTE_MAX_LENGTH,
     HealthEvent,
     HealthRound,
     HealthRoundCoverage,
@@ -209,6 +210,7 @@ __all__ = [
     "ROLE_CHANGE_NOTICE_STATUSES",
     "SCHEDULE_EVENT_TYPES",
     "SHIFT_SPLIT",
+    "TIMING_NOTE_MAX_LENGTH",
     "ULTRASOUND_AFTER_BREEDING_DAYS",
     "VERIFICATION_REQUIRED_CATEGORIES",
     "WEANING_DAYS",

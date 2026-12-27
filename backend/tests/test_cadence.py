@@ -1,10 +1,13 @@
 """Recurring husbandry cadence (services/cadence.ensure_cadence_tasks).
 
 Domain rules under test:
-- Annual PPR plus seasonal calendar rounds (FMD Sep/Mar, ET+HS May, Goat Pox Nov,
-  the worm checks of Jun/Aug/Oct and the February pre-kidding check) fire once per
-  (category, month, year) and are herd-level. January has no round (cadence-jan27:
-  tests/test_cadence_jan27.py). A worm check is issued in its own month only
+- The seasonal calendar rounds (FMD Sep/Mar, the ET round in May, PPR and Goat Pox
+  on 15 December: herd-vaccines-01-cadence; the worm checks of Jun/Aug/Oct and the
+  February pre-kidding check) fire once per (category, month, year) and are
+  herd-level; a farm's first PPR and Goat Pox rounds come at its 1st and 15th
+  sessions until its first 15 December round (the test_herd_vaccines_01 files).
+  January has no round (cadence-jan27: tests/test_cadence_jan27.py). A worm
+  check is issued in its own month only
   (health-08-worm-checks: tests/test_health_08_worm_checks.py).
 - Interval rounds (hoof trimming, disinfection, weighing) respect their
   lookback windows; a round due inside the window — including an
@@ -75,13 +78,22 @@ WEIGHING_TITLE = "Monthly weighing round — record weights; grow-out buckets fi
 ROUTINE_TITLE = (
     "Morning routine: sweep bunks before the 6:30 AM feeding; check and refill water troughs"
 )
+# herd-vaccines-01-cadence: the 15 December PPR and Goat Pox rounds and the
+# 1 May ET round (key et_hs_premonsoon_round kept).
 PPR_TITLE_TEMPLATE = (
+    "PPR round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)"
+)
+GOAT_POX_TITLE_TEMPLATE = (
+    "Goat Pox round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)"
+)
+ET_TITLE_TEMPLATE = (
+    "ET pre-monsoon round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds); finish by 31 May"
+)
+# A month-less PPR row from the deleted anniversary rule (legacy history).
+LEGACY_PPR_TITLE = (
     "PPR annual vaccination round ({year}) — listed animals only "
     "(young kids get it in the kids' rounds)"
-)
-ET_HS_TITLE_TEMPLATE = (
-    "ET + HS pre-monsoon round ({year}) — listed animals only "
-    "(kids too young for ET get it in the kids' rounds)"
 )
 
 
@@ -215,8 +227,13 @@ async def set_inventory(farm_id: int, ingredient: str, qty: float) -> None:
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="September", year=2026),
         ),
-        (date(2026, 5, 2), "VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026)),
-        (date(2026, 11, 7), "VACCINE", "Goat Pox round (2026)"),
+        (date(2026, 5, 2), "VACCINE", ET_TITLE_TEMPLATE.format(year=2026)),
+        (
+            date(2026, 12, 16),
+            "VACCINE",
+            GOAT_POX_TITLE_TEMPLATE.format(month="December", year=2026),
+        ),
+        (date(2026, 12, 16), "VACCINE", PPR_TITLE_TEMPLATE.format(month="December", year=2026)),
         (
             date(2026, 6, 15),
             "DEWORMING",
@@ -259,26 +276,37 @@ async def test_calendar_round_fires_in_month(
     assert len(rounds) == 1
 
 
-async def test_only_annual_ppr_is_created_off_seasonal_month(
+async def test_no_vaccine_round_comes_off_a_session_day_and_first_rounds_on_one(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """herd-vaccines-01-cadence re-baseline: August has no calendar vaccine
+    round, and there is no anniversary PPR round: the 14th issues none; the
+    15th (August is a worm-check month, so not the 1st) brings the farm's
+    first PPR and Goat Pox rounds."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "C-002")
     farm_id = int(headers["X-Farm-Id"])
-    freeze_business_date(monkeypatch, date(2026, 8, 14))  # August: no round defined
-
+    freeze_business_date(monkeypatch, date(2026, 8, 14))
     await run_ensure(farm_id)
-    vaccine_titles = [t.title for t in await farm_tasks(farm_id, "VACCINE")]
-    assert vaccine_titles == [PPR_TITLE_TEMPLATE.format(year=2026)]
+    assert [t.title for t in await farm_tasks(farm_id, "VACCINE")] == []
+    freeze_business_date(monkeypatch, date(2026, 8, 15))
+    await run_ensure(farm_id)
+    assert sorted(t.title_key or "" for t in await farm_tasks(farm_id, "VACCINE")) == [
+        "goat_pox_first_round",
+        "ppr_first_round",
+    ]
 
 
-async def test_annual_ppr_has_independent_dedupe_and_round_snapshot(
+async def test_the_december_ppr_round_has_its_own_dedupe_and_round_snapshot(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """herd-vaccines-01-cadence re-baseline: the PPR round is the 15 December
+    series round, deduped by its occurrence (any status) and snapshotted with
+    its one component; next December brings the next one."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "PPR-001")
     farm_id = int(headers["X-Farm-Id"])
-    frozen = freeze_business_date(monkeypatch, date(2024, 2, 29))
+    frozen = freeze_business_date(monkeypatch, date(2026, 12, 15))
 
     await run_ensure(farm_id)
     ppr = [
@@ -287,15 +315,13 @@ async def test_annual_ppr_has_independent_dedupe_and_round_snapshot(
         if task.title_key == "ppr_vaccination_round"
     ]
     assert len(ppr) == 1
-    assert ppr[0].title == PPR_TITLE_TEMPLATE.format(year=2024)
+    assert ppr[0].title == PPR_TITLE_TEMPLATE.format(month="December", year=2026)
     assert ppr[0].due_date == frozen
     async with get_sessionmaker()() as db:
         snapshot = await db.get(HealthRound, ppr[0].id)
         assert snapshot is not None
         assert snapshot.required_components == ["PPR"]
 
-    # Any-status programme history inside twelve months suppresses a second
-    # copy, while unrelated vaccine rounds never do.
     await run_ensure(farm_id)
     assert (
         len(
@@ -308,9 +334,7 @@ async def test_annual_ppr_has_independent_dedupe_and_round_snapshot(
         == 1
     )
 
-    # The exact calendar anniversary starts a new annual round, including
-    # across leap-year/month-length differences.
-    freeze_business_date(monkeypatch, date(2025, 2, 28))
+    freeze_business_date(monkeypatch, date(2027, 12, 15))
     await run_ensure(farm_id)
     ppr = [
         task
@@ -318,8 +342,8 @@ async def test_annual_ppr_has_independent_dedupe_and_round_snapshot(
         if task.title_key == "ppr_vaccination_round"
     ]
     assert [(task.due_date, task.title) for task in ppr] == [
-        (date(2024, 2, 29), PPR_TITLE_TEMPLATE.format(year=2024)),
-        (date(2025, 2, 28), PPR_TITLE_TEMPLATE.format(year=2025)),
+        (date(2026, 12, 15), PPR_TITLE_TEMPLATE.format(month="December", year=2026)),
+        (date(2027, 12, 15), PPR_TITLE_TEMPLATE.format(month="December", year=2027)),
     ]
 
 
@@ -458,21 +482,24 @@ async def test_calendar_round_ignores_year_in_animal_and_batch_titles(
 async def test_ppr_round_in_same_month_never_masks_calendar_round(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The herd's own PPR round carries the year in its title and is a
-    VACCINE duty, so under the old substring dedupe a PPR round due in March
-    hid the March FMD round from the late backfill (and a November PPR the
-    Goat Pox round). PPR has its own programme key; it is not an FMD round."""
+    """The herd's own PPR rows carry the year in their title and are VACCINE
+    duties, so under the old substring dedupe a PPR row due in March hid the
+    March FMD round from the late backfill (and one in December the Goat
+    Pox round). PPR has its own programme key; it is not an FMD round.
+    herd-vaccines-01-cadence re-baseline: the Goat Pox round is December's;
+    a month-less legacy PPR row (the anniversary rule's) stands for no
+    December occurrence, so the 15 December PPR round comes too."""
     headers = await owner_with_farm(client)
     await make_animal(client, headers, "PPR-MASK-1")
     farm_id = int(headers["X-Farm-Id"])
-    freeze_business_date(monkeypatch, date(2026, 12, 3))
+    freeze_business_date(monkeypatch, date(2026, 12, 20))
     await age_farm_creation(farm_id, date(2025, 1, 1))
     await age_animal_introduction(farm_id, date(2025, 1, 1))
-    for due in (date(2026, 3, 10), date(2026, 11, 20)):
+    for due in (date(2026, 3, 10), date(2026, 12, 16)):
         await seed_history_task(
             farm_id,
             category="VACCINE",
-            title=PPR_TITLE_TEMPLATE.format(year=2026),
+            title=LEGACY_PPR_TITLE.format(year=2026),
             due_date=due,
             title_key="ppr_vaccination_round",
             title_args={"year": 2026, "due_date": due.isoformat()},
@@ -488,10 +515,14 @@ async def test_ppr_round_in_same_month_never_masks_calendar_round(
     assert [(t.due_date, t.status) for t in march] == [(date(2026, 3, 31), "PENDING")]
     goat_pox = await herd_rounds(farm_id, "goat_pox_round")
     assert [(t.due_date, t.title) for t in goat_pox] == [
-        (date(2026, 11, 30), "Goat Pox round (2026)")
+        (date(2026, 12, 20), GOAT_POX_TITLE_TEMPLATE.format(month="December", year=2026))
     ]
-    # The November PPR row is the latest PPR: no fresh PPR before its anniversary.
-    assert len(await herd_rounds(farm_id, "ppr_vaccination_round")) == 2
+    december_ppr = [
+        t
+        for t in await herd_rounds(farm_id, "ppr_vaccination_round")
+        if t.title_args.get("month") == "December"
+    ]
+    assert [t.due_date for t in december_ppr] == [date(2026, 12, 20)]
 
 
 async def test_skipped_engine_round_still_dedupes_its_occurrence(
@@ -1030,8 +1061,10 @@ async def test_missed_seasonal_round_is_backfilled_late(
     # health-08-worm-checks: no worm check either (June's, August's, last
     # October's or February's pre-kidding check): a worm check is issued in
     # its own month only.
+    # herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox rounds are
+    # December's (last December's, late), and no anniversary PPR round comes.
     assert rounds == [
-        ("VACCINE", ET_HS_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
+        ("VACCINE", ET_TITLE_TEMPLATE.format(year=2026), date(2026, 5, 31)),
         (
             "VACCINE",
             FMD_TITLE_TEMPLATE.format(month="March", year=2026),
@@ -1042,8 +1075,16 @@ async def test_missed_seasonal_round_is_backfilled_late(
             FMD_TITLE_TEMPLATE.format(month="September", year=2026),
             date(2026, 9, 14),
         ),
-        ("VACCINE", "Goat Pox round (2025)", date(2025, 11, 30)),
-        ("VACCINE", PPR_TITLE_TEMPLATE.format(year=2026), date(2026, 9, 14)),
+        (
+            "VACCINE",
+            GOAT_POX_TITLE_TEMPLATE.format(month="December", year=2025),
+            date(2025, 12, 31),
+        ),
+        (
+            "VACCINE",
+            PPR_TITLE_TEMPLATE.format(month="December", year=2025),
+            date(2025, 12, 31),
+        ),
     ]
 
     # The late copies are the series' record now: no second mint on reload.
@@ -1068,10 +1109,10 @@ async def test_backfill_never_precedes_farm_creation(
     await run_ensure(farm_id)
     titles = [t.title for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
     # health-08-worm-checks: the June and August worm checks are not issued
-    # late in September.
+    # late in September. herd-vaccines-01-cadence: no anniversary PPR round,
+    # and last December is before the farm.
     assert sorted(titles) == [
         FMD_TITLE_TEMPLATE.format(month="September", year=2026),
-        PPR_TITLE_TEMPLATE.format(year=2026),
     ]
 
 
@@ -1091,16 +1132,15 @@ async def test_backfill_never_precedes_the_first_animal(
 
     await run_ensure(farm_id)
     rounds = [t for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
-    # Only the current-month September FMD round and annual PPR survive: every January-June
-    # series occurrence ended before the first animal stood on the farm, and
-    # no duty from those months is materialized as overdue.
+    # Only the current-month September FMD round survives: every January-June
+    # series occurrence (and last December's) ended before the first animal
+    # stood on the farm, and no duty from those months is materialized as
+    # overdue (herd-vaccines-01-cadence: no anniversary PPR round either).
     assert [(t.category, t.due_date) for t in rounds] == [
-        ("VACCINE", date(2026, 9, 14)),
         ("VACCINE", date(2026, 9, 14)),
     ]
     assert {t.title for t in rounds} == {
         FMD_TITLE_TEMPLATE.format(month="September", year=2026),
-        PPR_TITLE_TEMPLATE.format(year=2026),
     }
 
 
@@ -1126,8 +1166,11 @@ async def test_backfill_floor_uses_farm_local_dates(
     await run_ensure(farm_id)
 
     rounds = [t for t in await farm_tasks(farm_id) if t.category in ("VACCINE", "DEWORMING")]
-    assert [(t.title_key, t.due_date) for t in rounds] == [
-        ("ppr_vaccination_round", date(2026, 4, 1))
+    # herd-vaccines-01-cadence: 1 April is a session day, so the farm's first
+    # PPR and Goat Pox rounds come (no anniversary PPR round); no March FMD.
+    assert sorted((t.title_key or "", t.due_date) for t in rounds) == [
+        ("goat_pox_first_round", date(2026, 4, 1)),
+        ("ppr_first_round", date(2026, 4, 1)),
     ]
 
 
@@ -1434,7 +1477,13 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     until its booster date. Every round here is declared after
     that date, so it gives the released animals the booster that their
     per-animal schedule already marks OVERDUE (reviewer round 1); a round
-    declared before it would credit the dose (verification round 2)."""
+    declared before it would credit the dose (verification round 2).
+
+    herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox rounds are
+    the 15 December series rounds (no anniversary PPR round, no November
+    Goat Pox round): the batch was in quarantine on 15 December, so the
+    5 January sweep issues December 2025's rounds late (due 31 December),
+    each closed from the protocol doses; the May round asks ET only."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 10, 1))
@@ -1468,20 +1517,21 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert et_booster.status == "PENDING"
     assert await round_counts_for(et_booster.id) == (3, 0, 0, 3)
     ppr = rounds["ppr_vaccination_round"]
-    assert (ppr.due_date, ppr.status, ppr.completed_by_id) == (date(2026, 1, 5), "DONE", None)
+    assert (ppr.due_date, ppr.status, ppr.completed_by_id) == (date(2025, 12, 31), "DONE", None)
+    assert (ppr.title_args["month"], ppr.title_args["year"]) == ("December", 2025)
     assert ppr.completed_at is not None
     assert {row.health_event_id for row in await round_coverage(ppr.id)} == set(
         protocol["quarantine_ppr_vaccine"]
     )
     # The day-30 Goat Pox dose (9 Dec) is the whole course since health-07
-    # (live Goat Pox has no booster): the late November round credits it
+    # (live Goat Pox has no booster): the late December round credits it
     # and closes from that evidence.
     goat_pox_dose = await round_event_dates(protocol["quarantine_goat_pox_vaccine"])
     assert goat_pox_dose == {date(2025, 12, 9)}
     goat_pox = rounds["goat_pox_round"]
     assert (goat_pox.title, goat_pox.due_date, goat_pox.status) == (
-        "Goat Pox round (2025)",
-        date(2025, 11, 30),
+        GOAT_POX_TITLE_TEMPLATE.format(month="December", year=2025),
+        date(2025, 12, 31),
         "DONE",
     )
     assert {row.health_event_id for row in await round_coverage(goat_pox.id)} == set(
@@ -1508,9 +1558,9 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     # The farm gives it there. hfu-08 re-baseline (register Q1, the reach
     # rule): that booster's repeat (6 Jan 2027) falls short of the next May
     # round less 28 days (3 Apr 2027), so the May round credits nothing and
-    # asks the batch for ET, which puts it on the herd's cycle, as well as
-    # for HS, which is not in the protocol at all. Before, the round
-    # credited the booster and asked only for HS.
+    # asks the batch for ET, which puts it on the herd's cycle.
+    # herd-vaccines-01-cadence re-baseline: the May round asks ET only (one
+    # unit per animal; before, HS too).
     reviewed = await client.post(
         "/api/health/events/preview",
         json={
@@ -1545,7 +1595,7 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert et_hs.status == "PENDING"
     assert len(booster_events) == 3
     assert await round_coverage(et_hs.id) == []
-    assert await round_counts_for(et_hs.id) == (3, 0, 0, 6)
+    assert await round_counts_for(et_hs.id) == (3, 0, 0, 3)
 
 
 async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_protocol_dose(
@@ -1560,7 +1610,10 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     Both rounds close DONE from the protocol doses, attributed to nobody,
     instead of asking for a second live Goat Pox dose 15 days after the
     first (verification round 2). The schedule shows the dose DONE, with no
-    booster and the next dose 3 years on."""
+    booster and the next dose 3 years on.
+    herd-vaccines-01-cadence re-baseline: the rounds are December 2025's
+    PPR and Goat Pox rounds (the batch was in quarantine on 15 December),
+    issued late on 7 January, due 31 December."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 11, 20))
@@ -1580,7 +1633,7 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
 
     (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
     assert (goat_pox.due_date, goat_pox.status, goat_pox.completed_by_id) == (
-        date(2025, 11, 30),
+        date(2025, 12, 31),
         "DONE",
         None,
     )
@@ -1653,7 +1706,10 @@ async def test_round_snapshot_excludes_quarantine_and_credits_recent_doses(
     )
     assert camp_dose.status_code == 201, camp_dose.text
 
-    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    # herd-vaccines-01-cadence re-baseline: a session day (the 15th), so the
+    # farm's first PPR round comes beside the FMD round (no anniversary PPR
+    # round any more).
+    freeze_business_date(monkeypatch, date(2026, 9, 15))
     await run_ensure(farm_id)
 
     (fmd,) = await herd_rounds(farm_id, "fmd_vaccination_round")
@@ -1672,7 +1728,7 @@ async def test_round_snapshot_excludes_quarantine_and_credits_recent_doses(
     assert by_id[herd[1]["id"]]["earlier_dose_components"] == []
     assert {target["current_bucket"] for target in body["targets"]} == {"FOUNDATION"}
 
-    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    (ppr,) = await herd_rounds(farm_id, "ppr_first_round")
     assert await round_target_ids(ppr.id) == herd_ids
     assert await round_counts_for(ppr.id) == (3, 0, 0, 3)
 
@@ -1698,12 +1754,15 @@ async def test_mid_quarantine_import_without_a_batch_stays_in_herd_rounds(
         headers=headers,
     )
     assert imported.status_code == 201, imported.text
-    freeze_business_date(monkeypatch, date(2026, 9, 14))
+    # herd-vaccines-01-cadence re-baseline: a session day, so the farm's first
+    # PPR and Goat Pox rounds come (no anniversary PPR round any more).
+    freeze_business_date(monkeypatch, date(2026, 9, 15))
     await run_ensure(farm_id)
     rounds = await herd_health_rounds(farm_id)
     assert {task.title_key for task in rounds} == {
         "fmd_vaccination_round",
-        "ppr_vaccination_round",
+        "ppr_first_round",
+        "goat_pox_first_round",
     }
     for task in rounds:
         assert await round_target_ids(task.id) == [json_int(imported.json()["id"])]

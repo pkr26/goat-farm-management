@@ -677,7 +677,10 @@ async def test_age_gate_reads_the_estimated_birth_date_and_its_exact_first_dose_
     and PPR first-dose age since health-07; its first dose is due today:
     kept); one born 3 Jul is a day short (excluded); an animal known only by
     an estimated birth date in September is excluded; an animal with no
-    birth date at all has no age to check (kept)."""
+    birth date at all has no age to check (kept).
+    herd-vaccines-01-cadence re-baseline: the Goat Pox round's current title
+    is the 15 December template's, so HEAD's Goat Pox round is retitled too
+    (title_updated)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -700,7 +703,7 @@ async def test_age_gate_reads_the_estimated_birth_date_and_its_exact_first_dose_
     _totals, lines = await _run(script, [farm_id], apply=True)
 
     assert lines == [
-        _line(farm_id, pox, age_gate=2),
+        _line(farm_id, pox, age_gate=2, suffix=TITLE_UPDATED),
         _line(farm_id, ppr, age_gate=2, suffix=TITLE_UPDATED),
     ]
     reason = script["AGE_GATE_REASON"]
@@ -913,7 +916,10 @@ async def test_repeat_runs_on_later_days_record_nothing_new(
 ) -> None:
     """The owner runs the repair on 2 Nov, again in mid-December and again in
     mid-January when the kid is past three months: the later runs find
-    nothing to settle and never re-exclude or re-credit."""
+    nothing to settle and never re-exclude or re-credit.
+    herd-vaccines-01-cadence re-baseline: the first run also gives HEAD's
+    Goat Pox round its current (15 December template's) title; the later
+    runs find it current."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -924,7 +930,7 @@ async def test_repeat_runs_on_later_days_record_nothing_new(
     pox = await _head_round(farm_id, "Goat Pox", [adult, kid], due=date(2025, 11, 1))
     _freeze(monkeypatch, script, date(2025, 11, 2))
     _totals, lines = await _run(script, [farm_id], apply=True)
-    assert lines == [_line(farm_id, pox, age_gate=1)]
+    assert lines == [_line(farm_id, pox, age_gate=1, suffix=TITLE_UPDATED)]
     settled = await _evidence()
 
     for later in (date(2025, 12, 15), date(2026, 1, 15)):
@@ -1009,7 +1015,8 @@ async def test_a_round_not_due_yet_is_repaired_on_its_due_date(
     """A HEAD Goat Pox round due 10 Nov lists a newborn and an adult. Run on
     2 Nov, the repair reports what it would do and writes nothing; run again
     on the due date (as docs/deployment.md tells the owner), it excludes the
-    kid."""
+    kid. (herd-vaccines-01-cadence re-baseline: each report also names the
+    Goat Pox round's new title, the 15 December template's.)"""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1024,14 +1031,14 @@ async def test_a_round_not_due_yet_is_repaired_on_its_due_date(
 
     totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, pox, age_gate=1, suffix=" not_due=True")]
+    assert lines == [_line(farm_id, pox, age_gate=1, suffix=TITLE_UPDATED + " not_due=True")]
     assert (totals.rounds_not_due, totals.rounds_changed, totals.age_gate_excluded) == (1, 0, 0)
     assert await _evidence() == before
 
     _freeze(monkeypatch, script, date(2025, 11, 10))
     totals, lines = await _run(script, [farm_id], apply=True)
 
-    assert lines == [_line(farm_id, pox, age_gate=1)]
+    assert lines == [_line(farm_id, pox, age_gate=1, suffix=TITLE_UPDATED)]
     assert await _exclusions(pox) == {kid: (script["AGE_GATE_REASON"], owner_id)}
 
 
@@ -1118,7 +1125,8 @@ async def test_two_concurrent_applies_record_each_change_once(
         [
             _line(farm_id, ppr, credited=1, departed=1, age_gate=1, completes=True),
             # The camp's lone Goat Pox dose: its booster is 5 days ahead.
-            _line(farm_id, pox, credited=1, departed=1, age_gate=1),
+            # herd-vaccines-01-cadence: and the round's new title, once.
+            _line(farm_id, pox, credited=1, departed=1, age_gate=1, suffix=TITLE_UPDATED),
         ]
     )
     assert sum(result.departed_excluded for result in results) == 2

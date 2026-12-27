@@ -109,14 +109,17 @@ bakrid_calendar_on = place_bakrid_calendar
 
 
 def no_other_herd_rounds(monkeypatch: pytest.MonkeyPatch, *, keep: Collection[str] = ()) -> None:
-    """Switch off the sweep's calendar, PPR and young-stock rounds (those not
-    in ``keep``): a test owing doses from rounds it declares itself (the owed
-    round leaves a goat another open round asks to that round, I4)."""
+    """Switch off the sweep's calendar, young-stock and first PPR and Goat Pox
+    rounds (those not in ``keep``): a test owing doses from rounds it
+    declares itself (the owed round leaves a goat another open round asks to
+    that round, I4). herd-vaccines-01-cadence: the anniversary PPR round
+    (_ensure_ppr_round) is gone; a farm's first rounds (_ensure_first_rounds)
+    take its place in the sweep."""
 
     async def none(*_args: object, **_kwargs: object) -> bool:
         return False
 
-    for name in ("_ensure_calendar_rounds", "_ensure_ppr_round", "_ensure_young_stock_rounds"):
+    for name in ("_ensure_calendar_rounds", "_ensure_first_rounds", "_ensure_young_stock_rounds"):
         if name not in keep:
             monkeypatch.setattr(f"app.services.cadence.{name}", none)
 

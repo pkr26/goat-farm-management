@@ -1197,8 +1197,8 @@ async def _pre_kidding_et_overlap(
 
     A pregnant arrival's pre-kidding dose can fall within days of her batch's
     day-20 ET + Tetanus (at gestation day 90 on arrival both are due on about
-    quarantine day 20), and a herd ET round (the May ET + HS round, a monthly
-    ET booster round) can come days before it, and nothing linked them, so
+    quarantine day 20), and a herd ET round (the May ET round, a monthly
+    ET booster and repeat round) can come days before it, and nothing linked them, so
     the crew gave both. Each duty's ``title_args`` carry one of these (the
     clients render the clause, taskGen.pre_kidding_vaccine_batch_et /
     _recent_et), read for the day the duty can next be given: its due date,

@@ -11,11 +11,13 @@ fault of the rules themselves:
    ``COHORT_CATCH_UP_DAYS`` (240 since hfu-08, about eight months) after its
    first-dose date. A grower already past that when records begin, with no
    recorded dose, is in no kids' round: its next ask is the next whole-herd
-   round of the vaccine (ET on 1 May, FMD on 1 March or 1 September, Goat Pox
-   on 1 November, PPR on the farm's PPR anniversary). A male born on
-   10 December 2025 with no ET dose (2-month date 10 February 2026) is past
-   November 2026's window (from 6 March) and would get no ET until the 1 May
-   2027 ET + HS round.
+   round of the vaccine (ET on 1 May, FMD on 1 March or 1 September, PPR and
+   Goat Pox on 15 December; before a farm's first 15 December round, its
+   first PPR and Goat Pox rounds at the next 1st or 15th: the 15th in
+   February, June, August and October, none from 17 November). A male born
+   on 10 December 2025 with no ET dose (2-month date 10 February 2026) is
+   past November 2026's window (from 6 March) and would get no ET until the
+   1 May 2027 ET round.
 2. **Repeat a dose given off-app.** The first sweep's kids' rounds list every
    grower up to about 12 months old (about 10 for ET) with no recorded valid
    dose, including those vaccinated before records began.
@@ -62,12 +64,21 @@ shows as not needed:
    round, or left in a round that was skipped or closed is asked by no
    kids' round either. Each line names the next whole-herd round that gives
    the programme: the cadence calendar's next occurrence
-   (cadence._CALENDAR_ROUNDS), this month's when the sweep has not issued it
-   yet, or the farm's next PPR anniversary. ``add_to`` names this month's
-   kids' round of that age while it is open and does not list the animal,
-   except for an adult (older than 12 months, flagged ``adult``: it waits
-   for that herd round unless the vet says otherwise) and an animal a round
-   excluded (``excluded_from``, below) from any vaccine that kids' round
+   (cadence._CALENDAR_ROUNDS, on its series day: cadence.calendar_round_day),
+   this month's when the sweep has not issued it yet, or for PPR and Goat
+   Pox, before the farm's first 15 December round, its next first round
+   (cadence.next_first_round_day), unless the first rounds hold the animal
+   (health_rounds.first_round_hold_clause: her latest first-round listing is
+   on a round nobody skipped, or a person's 'Not eligible' or 'No dose owed'
+   about her dose still stands; no later first round lists her), whose next
+   herd round is then the 15 December one. Its ``excluded_from`` names the
+   decision's round only while that round is open or due in this month's
+   catch-up window (_excluding_round); an older decision still holds her.
+   ``add_to`` names this month's kids' round of that age while it is open
+   and does not list the animal, except for an adult (older than 12 months,
+   flagged ``adult``: it waits for that herd round unless the vet says
+   otherwise) and an animal a round excluded (``excluded_from``, below) from
+   any vaccine that kids' round
    would ask it for. Added to a kids' round, an animal is asked for every
    vaccine of the round it has no valid dose of (FMD, PPR and Goat Pox at 4
    months), not only the line's, so an animal excluded from Goat Pox gets
@@ -156,7 +167,7 @@ from pathlib import Path
 from typing import Any
 
 import asyncpg
-from sqlalchemy import Row, and_, case, exists, false, or_, select, text, true
+from sqlalchemy import Row, and_, case, exists, false, literal, or_, select, text, true
 from sqlalchemy.exc import DBAPIError, InterfaceError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -192,16 +203,21 @@ from app.models import (  # noqa: E402
 # report reads exactly what the sweep decides by (no second month table).
 from app.services.cadence import (  # noqa: E402
     _CALENDAR_ROUNDS,
-    _INTERVAL_FORWARD_DEDUPE_DAYS,
-    _PPR_TITLE_KEY,
-    _PPR_TITLE_TEMPLATE,
     _herd_round_occurrence_exists,
+    calendar_round_day,
+    next_first_round_day,
 )
-from app.services.health import template_names_for_task  # noqa: E402
 from app.services.health_rounds import (  # noqa: E402
+    FirstRound,
     _round_still_asks,
+    first_round_hold_clause,
     owed_by_another_round_clause,
     round_eligibility_clause,
+)
+from app.services.herd_series import (  # noqa: E402
+    FIRST_ROUND_KEYS,
+    WHOLE_HERD_SERIES,
+    series_round_programme,
 )
 from app.services.young_stock import (  # noqa: E402
     MONTH_NAMES,
@@ -268,8 +284,8 @@ class NextHerdRound:
 
     on: date
     title_key: str
-    # This month's occurrence (or the PPR anniversary) is due and not issued
-    # yet: the next cadence sweep issues it, due that day.
+    # This month's occurrence (or today's first PPR or Goat Pox round) is
+    # due and not issued yet: the next cadence sweep issues it, due that day.
     next_sweep: bool = False
 
 
@@ -474,12 +490,6 @@ def _in_window(due_on: date, anchor: date) -> bool:
     """``due_on`` is in the cohort window of ``anchor``'s month's rounds."""
     window_start, window_end = cohort_window(anchor)
     return window_start <= due_on <= window_end
-
-
-def _programmes_of(title: str, category: TaskCategory) -> tuple[str, ...]:
-    """The programmes a cadence round with this title asks for, exactly as
-    its snapshot declares them (programme_components_for_task)."""
-    return template_names_for_task(title, category.value)
 
 
 def _first_dose_step(course: Sequence[CourseProgramme], programme: CourseProgramme) -> CourseStep:
@@ -705,51 +715,79 @@ async def _calendar_occurrence(
     day: date,
     *,
     round_month: int,
+    round_day: int,
     category: TaskCategory,
     title_key: str,
 ) -> NextHerdRound:
-    """The series' next occurrence: this month's while the sweep has not
-    issued it yet (it then issues it due that day), else the next 1st of
-    the series' month after this month."""
-    if day.month == round_month and not await _herd_round_occurrence_exists(
-        db, farm_id, category=category, title_key=title_key, occurrence=month_anchor(day)
+    """The series' next occurrence: this month's once its day has come
+    (cadence.calendar_round_day: the 15th for the December PPR and Goat Pox
+    rounds) while the sweep has not issued it yet (it then issues it due that
+    day), else the series' next (month, day) after ``day``."""
+    if (
+        day.month == round_month
+        and day.day >= round_day
+        and not await _herd_round_occurrence_exists(
+            db, farm_id, category=category, title_key=title_key, occurrence=month_anchor(day)
+        )
     ):
         return NextHerdRound(day, title_key, next_sweep=True)
-    year = day.year if round_month > day.month else day.year + 1
-    return NextHerdRound(date(year, round_month, 1), title_key)
+    year = day.year if (round_month, round_day) > (day.month, day.day) else day.year + 1
+    return NextHerdRound(date(year, round_month, round_day), title_key)
 
 
-async def _ppr_occurrence(db: AsyncSession, farm_id: int, day: date) -> NextHerdRound:
-    """The farm's next annual PPR round, by cadence._ensure_ppr_round's rule:
-    12 calendar months after the latest PPR round (any status), or the next
-    sweep when there is none or that anniversary has come."""
-    latest_due = (
-        await db.execute(
-            select(Task.due_date)
-            .where(
-                Task.farm_id == farm_id,
-                Task.category == TaskCategory.VACCINE.value,
-                Task.title_key == _PPR_TITLE_KEY,
-                Task.due_date <= day + timedelta(days=_INTERVAL_FORWARD_DEDUPE_DAYS),
-            )
-            .order_by(Task.due_date.desc(), Task.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if latest_due is not None and add_months(latest_due, 12) > day:
-        return NextHerdRound(add_months(latest_due, 12), _PPR_TITLE_KEY)
-    return NextHerdRound(day, _PPR_TITLE_KEY, next_sweep=True)
+async def _herd_row_exists(db: AsyncSession, farm_id: int, title_key: str, **args: str) -> bool:
+    """A herd-level VACCINE row of ``title_key`` (with these title_args), any status."""
+    query = select(Task.id).where(
+        Task.farm_id == farm_id,
+        Task.category == TaskCategory.VACCINE.value,
+        Task.animal_id.is_(None),
+        Task.purchase_batch_id.is_(None),
+        Task.title_key == title_key,
+        *(Task.title_args[name].as_string() == value for name, value in args.items()),
+    )
+    return (await db.execute(query.limit(1))).scalar_one_or_none() is not None
+
+
+async def _first_round_occurrence(
+    db: AsyncSession, farm_id: int, day: date, programme: str
+) -> NextHerdRound | None:
+    """The farm's next first round of ``programme`` (herd-vaccines-01-cadence:
+    cadence._ensure_first_rounds' rule): None once the farm holds its
+    15 December round of it (any status) or when the 15 December round comes
+    first; today's while today is a first-round session whose round the
+    sweep has not issued yet, else the next session's
+    (cadence.next_first_round_day)."""
+    series_key = WHOLE_HERD_SERIES[programme].round_key
+    if series_key is None or await _herd_row_exists(db, farm_id, series_key):
+        return None
+    key = FIRST_ROUND_KEYS[programme]
+    on = next_first_round_day(day, programme)
+    if on == day:
+        if not await _herd_row_exists(db, farm_id, key, session=day.isoformat()):
+            return NextHerdRound(day, key, next_sweep=True)
+        on = next_first_round_day(day + timedelta(days=1), programme)
+    return None if on is None else NextHerdRound(on, key)
 
 
 async def next_herd_rounds(
-    db: AsyncSession, farm_id: int, day: date, programmes: Sequence[str]
+    db: AsyncSession,
+    farm_id: int,
+    day: date,
+    programmes: Sequence[str],
+    *,
+    first_rounds: bool = True,
 ) -> dict[str, NextHerdRound]:
     """The next whole-herd round that gives each programme on ``day``.
 
-    The seasonal rounds are cadence._CALENDAR_ROUNDS, each mapped to its
-    programmes by its own title (so ET comes from the ET + HS round); PPR
-    is the farm's anniversary round. A programme no herd round gives is
-    missing from the result.
+    The seasonal rounds are cadence._CALENDAR_ROUNDS, each mapped to its one
+    programme by its series key (herd_series.series_round_programme: ET from
+    the May ET round), on its series day (cadence.calendar_round_day). PPR
+    and Goat Pox, before the farm's first 15 December round of each, also
+    have its next first round (_first_round_occurrence), which comes first
+    unless the 15 December round is nearer; ``first_rounds=False`` leaves
+    the first rounds out (the series round alone, for an animal the first
+    rounds hold: _on_first_round). A programme no herd round gives is missing
+    from the result.
     """
     wanted = set(programmes)
     found: dict[str, NextHerdRound] = {}
@@ -765,27 +803,44 @@ async def next_herd_rounds(
             ):
                 found[name] = occurrence
 
-    for round_month, category, title_key, title_template in _CALENDAR_ROUNDS:
+    for round_month, category, title_key, _title_template in _CALENDAR_ROUNDS:
         if category != TaskCategory.VACCINE:
             continue
-        title = title_template.format(month=MONTH_NAMES[round_month - 1], year=day.year)
-        names = [name for name in _programmes_of(title, category) if name in wanted]
-        if not names:
+        programme = series_round_programme(title_key)
+        if programme is None or programme not in wanted:
             continue
         keep(
-            names,
+            [programme],
             await _calendar_occurrence(
-                db, farm_id, day, round_month=round_month, category=category, title_key=title_key
+                db,
+                farm_id,
+                day,
+                round_month=round_month,
+                round_day=calendar_round_day(title_key, round_month),
+                category=category,
+                title_key=title_key,
             ),
         )
-    ppr_names = [
-        name
-        for name in _programmes_of(_PPR_TITLE_TEMPLATE.format(year=day.year), TaskCategory.VACCINE)
-        if name in wanted
-    ]
-    if ppr_names:
-        keep(ppr_names, await _ppr_occurrence(db, farm_id, day))
+    for programme in FIRST_ROUND_KEYS:
+        if not first_rounds or programme not in wanted:
+            continue
+        first = await _first_round_occurrence(db, farm_id, day, programme)
+        if first is not None:
+            keep([programme], first)
     return found
+
+
+def _on_first_round(programme: str) -> ColumnElement[bool]:
+    """The first rounds hold the animal for ``programme``: no later first
+    round lists it (health_rounds.first_round_hold_clause, the cohort's own
+    rule: her latest first-round listing is on a round nobody skipped, or a
+    person's 'Not eligible' or 'No dose owed' about her dose still stands),
+    so its next herd round for the programme is the 15 December one. Never
+    for a programme without first rounds."""
+    key = FIRST_ROUND_KEYS.get(programme)
+    if key is None:
+        return literal(False)
+    return first_round_hold_clause(FirstRound(programme, key), exclude_task_id=None)
 
 
 async def missed_by_the_course(
@@ -796,6 +851,7 @@ async def missed_by_the_course(
     *,
     issued: dict[CourseStep, IssuedRound],
     next_rounds: dict[str, NextHerdRound],
+    series_rounds: dict[str, NextHerdRound] | None = None,
 ) -> list[MissedDose]:
     """Section 1, one set-based statement per course programme.
 
@@ -813,6 +869,12 @@ async def missed_by_the_course(
     (against that decision). ``excluded`` names the programme's own
     exclusion; else, where it is what withholds ``add_to``, the other
     vaccine's.
+
+    ``next_round`` is the programme's next herd round, except that an
+    animal the first rounds hold (_on_first_round) gets the programme's next
+    15 December round (``series_rounds``: no later first round lists it);
+    its ``excluded`` names the holding decision only inside this month's
+    catch-up window (_excluding_round).
     """
     this_month = month_anchor(day)
     next_month = add_months(this_month, 1)
@@ -841,6 +903,7 @@ async def missed_by_the_course(
                 _dob().label("dob"),
                 first_dose_on.label("first_dose_on"),
                 _listed_by(this_round).label("listed"),
+                _on_first_round(programme.name).label("on_first_round"),
                 *_excluded_columns(excluding),
                 *sibling_columns,
             )
@@ -872,6 +935,13 @@ async def missed_by_the_course(
                 excluded = _held_back_by(row, siblings)
                 if excluded is not None:
                     add_to = None
+            next_round = next_rounds.get(programme.name)
+            if (
+                next_round is not None
+                and next_round.title_key == FIRST_ROUND_KEYS.get(programme.name)
+                and row.on_first_round
+            ):
+                next_round = (series_rounds or {}).get(programme.name)
             found.append(
                 MissedDose(
                     animal_id=int(row.id),
@@ -881,7 +951,7 @@ async def missed_by_the_course(
                     first_dose_on=row.first_dose_on,
                     age_months=_age_months(row.dob, day),
                     adult=adult,
-                    next_round=next_rounds.get(programme.name),
+                    next_round=next_round,
                     add_to=add_to,
                     excluded=excluded,
                 )
@@ -1162,9 +1232,17 @@ async def farm_gaps(
     # reads a dose below the valid window as the schedule page does.
     course = await with_early_courses(db, farm_id, course)
     issued = await issued_rounds(db, farm_id, day, course)
-    next_rounds = await next_herd_rounds(db, farm_id, day, [p.name for p in course])
+    names = [p.name for p in course]
+    next_rounds = await next_herd_rounds(db, farm_id, day, names)
+    series_rounds = await next_herd_rounds(db, farm_id, day, names, first_rounds=False)
     missed = await missed_by_the_course(
-        db, farm_id, day, course, issued=issued, next_rounds=next_rounds
+        db,
+        farm_id,
+        day,
+        course,
+        issued=issued,
+        next_rounds=next_rounds,
+        series_rounds=series_rounds,
     )
     first_doses = await first_doses_due(db, farm_id, day, course, issued=issued)
     boosters = await boosters_due(db, farm_id, day, course, issued=issued, next_rounds=next_rounds)

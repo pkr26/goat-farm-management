@@ -18,6 +18,12 @@ animal, so an overlap that remains is reconciled by the evidence.
 
 Business dates are frozen in the past (2025-2026) so health events can be
 recorded through the API without postdating the farm's real date.
+
+herd-vaccines-01-cadence re-baseline: the cadence's 1 May round asks ET only
+and leaves a kid an open booster round asks to it, so the ET + HS round of
+these cases is one the farm declares on 1 May (gated at HS's 4 months, no
+programme of it left to the course), and the adult's PPR round is the
+15 December one.
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ from .test_cadence import (
     round_target_ids,
     run_ensure,
 )
+from .test_hfu_02_independent import declare_round
 from .test_young_stock_course import (
     BOOSTER,
     ET,
@@ -111,7 +118,10 @@ async def kid_with_open_april_et_booster(
     """An 8-month kid with one valid ET dose (10 Mar 2026, booster due 4 Apr).
 
     The 1 Apr sweep puts it in the April ET booster round, which is left
-    open; the 1 May sweep issues the ET + HS pre-monsoon round."""
+    open; the 1 May sweep issues the ET + HS pre-monsoon round.
+    (herd-vaccines-01-cadence: the 1 May sweep's round asks ET only and
+    leaves the kid to the open April round; the farm declares the ET + HS
+    round that day.)"""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-8M", sex="M", born=date(2025, 9, 1))
@@ -124,8 +134,23 @@ async def kid_with_open_april_et_booster(
 
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    (may,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert await round_target_ids(may.id) == [adult["id"]]
+    et_hs = await declared_et_hs_round(farm_id)
     return headers, farm_id, adult, kid, april, et_hs
+
+
+async def declared_et_hs_round(farm_id: int) -> Task:
+    """An ET + HS round the farm declares on 1 May 2026 (no title key: its
+    programmes come from its title)."""
+    return await task_by_id(
+        await declare_round(
+            farm_id,
+            title_key=None,
+            title="ET + HS pre-monsoon round ({year})",
+            snapshot_day=date(2026, 5, 1),
+        )
+    )
 
 
 async def test_an_open_et_booster_round_does_not_cost_the_kid_its_hs(
@@ -252,7 +277,9 @@ async def test_a_camp_dose_recorded_outside_the_round_credits_it_and_frees_the_b
     it (so it no longer asks the buckling for FMD), and in January the
     buckling's FMD booster round takes it on its booster date instead of
     waiting for the December round. An adult's per-animal camp dose likewise
-    covers it in an open herd round, which then closes by that evidence."""
+    covers it in an open herd round, which then closes by that evidence.
+    (herd-vaccines-01-cadence re-baseline: that herd round is the
+    15 December PPR round, so the adult's camp dose is on 15 December.)"""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     buckling = await make_kid(client, headers, "KID-M", sex="M", born=date(2025, 7, 26))
@@ -272,8 +299,7 @@ async def test_a_camp_dose_recorded_outside_the_round_credits_it_and_frees_the_b
         if task.title_args.get("age_months") == 4
     ]
     assert await round_target_ids(first.id) == sorted([buckling_id, doeling["id"]])
-    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
-    assert await round_target_ids(ppr.id) == [adult["id"]]
+    assert await herd_rounds(farm_id, "ppr_vaccination_round") == []
 
     camp = await record_for_animal(client, headers, buckling, "FMD", date(2025, 12, 2))
     assert camp.status_code == 201, camp.text
@@ -281,7 +307,11 @@ async def test_a_camp_dose_recorded_outside_the_round_credits_it_and_frees_the_b
     assert await coverage_of(first.id) == {(buckling_id, "FMD"): camp_event["id"]}
     assert await round_counts_for(first.id) == (2, 0, 0, 5)
 
-    adult_camp = await record_for_animal(client, headers, adult, "PPR", date(2025, 12, 3))
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
+    await run_ensure(farm_id)
+    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    assert await round_target_ids(ppr.id) == [adult["id"]]
+    adult_camp = await record_for_animal(client, headers, adult, "PPR", date(2025, 12, 15))
     assert adult_camp.status_code == 201, adult_camp.text
     (adult_event,) = adult_camp.json()
     assert await coverage_of(ppr.id) == {(adult["id"], "PPR"): adult_event["id"]}
@@ -327,7 +357,10 @@ async def test_two_pens_recorded_at_once_through_two_overlapping_rounds(
     ET + HS round. The buckling's pen is recorded through ET + HS while the
     doeling's is recorded through the April round, concurrently: both
     events lock the two rounds in the same order, so both succeed and each
-    dose is credited to both rounds."""
+    dose is credited to both rounds. (herd-vaccines-01-cadence re-baseline:
+    the ET + HS round is the farm's own, declared on 1 May; the cadence's
+    ET round leaves both kids to the open April round and, with nobody
+    else to list, is not issued.)"""
     headers, farm_id = await new_farm(client)
     buckling = await make_kid(client, headers, "KID-M", sex="M", born=date(2025, 9, 1))
     doeling = await make_kid(client, headers, "KID-F", sex="F", born=date(2025, 9, 1))
@@ -338,7 +371,8 @@ async def test_two_pens_recorded_at_once_through_two_overlapping_rounds(
     april = await et_booster_round(farm_id, "April")
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert await herd_rounds(farm_id, "et_hs_premonsoon_round") == []
+    et_hs = await declared_et_hs_round(farm_id)
     kid_ids = sorted([json_int(buckling["id"]), json_int(doeling["id"])])
     assert await round_target_ids(april.id) == kid_ids
     assert await round_target_ids(et_hs.id) == kid_ids

@@ -1256,8 +1256,10 @@ async def test_an_owed_group_in_parts_says_how_many_and_a_later_goat_adds_no_par
 # ---------------------------------------------------------------------------
 SWEEP_STEPS = (
     "_ensure_calendar_rounds",
-    "_ensure_ppr_round",
+    # herd-vaccines-01-cadence: a farm's first PPR and Goat Pox rounds come
+    # after the kids' rounds (the anniversary PPR round is gone).
     "_ensure_young_stock_rounds",
+    "_ensure_first_rounds",
     "_ensure_owed_dose_sessions",
     "_ensure_kid_pen_worm_count",
     "_ensure_calendar_checks",

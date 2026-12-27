@@ -115,7 +115,13 @@ describe("HealthRoundProgress young-stock note (health-03)", () => {
 describe("whole-herd vaccination round titles (health-03)", () => {
   const rounds = [
     { title_key: "fmd_vaccination_round", title_args: { month: "September", year: 2025 } },
-    { title_key: "ppr_vaccination_round", title_args: { year: 2025 } },
+    // herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox rounds come
+    // on 15 December (their args name the month), and a farm's first rounds
+    // name their session; the May round asks ET only.
+    { title_key: "ppr_vaccination_round", title_args: { month: "December", year: 2025 } },
+    { title_key: "goat_pox_round", title_args: { month: "December", year: 2025 } },
+    { title_key: "ppr_first_round", title_args: { session: "2027-03-15" } },
+    { title_key: "goat_pox_first_round", title_args: { session: "2027-03-15" } },
     { title_key: "et_hs_premonsoon_round", title_args: { year: 2026 } },
   ];
 
@@ -130,6 +136,7 @@ describe("whole-herd vaccination round titles (health-03)", () => {
       expect(telugu, round.title_key).toContain("మేక పిల్లల టీకా రౌండ్లలో");
       expect(telugu, round.title_key).not.toContain("అన్ని మేకలకు");
     }
-    expect(en["taskGen.et_hs_premonsoon_round"]).toContain("kids too young for ET");
+    expect(en["taskGen.et_hs_premonsoon_round"]).toContain("finish by 31 May");
+    expect(en["taskGen.et_hs_premonsoon_round"]).not.toMatch(/\bHS\b/);
   });
 });

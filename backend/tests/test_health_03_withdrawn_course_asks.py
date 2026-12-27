@@ -25,6 +25,15 @@ shared pen.
 
 Business dates are frozen in the past (2025) so health events can be
 recorded through the API without postdating the farm's real date.
+
+herd-vaccines-01-cadence re-baseline: there is no anniversary PPR round, so
+the 1 Sep PPR herd round below is the farm's first PPR round
+(ppr_first_round: these farms have had no 15 December round yet). Its cohort
+is the PPR herd round's (the same age gate and course rule) less the goats
+another open round still asks for PPR (first_round_clause): it comes after
+the kids' rounds of the same sweep, so a kid one of them asks is left to it,
+and if that ask ends, the next session's first round (the 1st or 15th) lists
+the kid. The gap is one session, not the year the old rule guarded against.
 """
 
 from __future__ import annotations
@@ -214,7 +223,12 @@ async def test_kids_excluded_from_the_kids_round_are_still_asked(
     4-month round ("scouring, vaccinate when recovered"). The kid in its
     last catch-up month is still on the PPR and FMD herd pen lists; the
     younger one, which the herd rounds left to the course, is in October's
-    round."""
+    round.
+
+    herd-vaccines-01-cadence re-baseline: the farm's first PPR round of
+    1 Sep leaves the older kid to the kids' round that asks him
+    (first_round_clause); once he is excluded there, the 15 Sep session's
+    first PPR round lists him (the younger one stays left to the course)."""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     older = json_int(
@@ -228,10 +242,10 @@ async def test_kids_excluded_from_the_kids_round_are_still_asked(
     await run_ensure(farm_id)
     september = await course_round(farm_id, FIRST_DOSE, ["FMD", "PPR", "Goat Pox"], "September")
     assert await round_target_ids(september.id) == sorted([older, younger])
-    ppr = await herd_round(farm_id, "ppr_vaccination_round")
+    ppr = await herd_round(farm_id, "ppr_first_round")
     fmd = await herd_round(farm_id, "fmd_vaccination_round", "September")
-    for herd in (ppr, fmd):
-        assert await round_target_ids(herd.id) == sorted([adult["id"], older])
+    assert await round_target_ids(fmd.id) == sorted([adult["id"], older])
+    assert await round_target_ids(ppr.id) == [adult["id"]]
 
     excluded = await client.post(
         f"/api/health/rounds/{september.id}/exclusions",
@@ -239,10 +253,25 @@ async def test_kids_excluded_from_the_kids_round_are_still_asked(
         headers=headers,
     )
     assert excluded.status_code == 200, excluded.text
-    for component, herd in (("PPR", ppr), ("FMD", fmd)):
-        asking = await rounds_asking(farm_id, older, component, pending_only=True)
-        assert [task.id for task in asking] == [herd.id]
-        assert await rounds_asking(farm_id, younger, component, pending_only=True) == []
+    asking = await rounds_asking(farm_id, older, "FMD", pending_only=True)
+    assert [task.id for task in asking] == [fmd.id]
+    assert await rounds_asking(farm_id, younger, "FMD", pending_only=True) == []
+    # The next session's first PPR round asks the older kid; the younger one
+    # is still left to the course.
+    freeze_business_date(monkeypatch, date(2025, 9, 15))
+    await run_ensure(farm_id)
+    (second,) = [
+        task
+        for task in await herd_rounds(farm_id, "ppr_first_round")
+        if task.title_args.get("session") == "2025-09-15"
+    ]
+    asking = await rounds_asking(farm_id, older, "PPR", pending_only=True)
+    assert [task.id for task in asking] == [second.id]
+    # The younger kid's PPR is owed from his exclusion (herd-round-deferrals:
+    # the session's owed-dose round asks it, as before this cluster), never
+    # by a first round.
+    asking = await rounds_asking(farm_id, younger, "PPR", pending_only=True)
+    assert [task.title_key for task in asking] == ["owed_vaccine_dose_session"]
 
     # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
     # in a worm-check month the kids' FMD, PPR and Goat Pox steps come from
@@ -259,7 +288,11 @@ async def test_the_herd_round_panel_counts_the_animals_it_leaves_to_the_kids_rou
     """The September PPR round leaves out a 2-month kid (too young) and a
     kid 4 months on 20 Aug (October's 4-month round can still take it): the
     panel reports both as left to the kids' rounds, and neither as a
-    possible addition. The kids' round itself reports nobody."""
+    possible addition. The kids' round itself reports nobody.
+
+    herd-vaccines-01-cadence re-baseline: the farm's first PPR round also
+    leaves the older kid to the kids' round that asks him (first_round_clause:
+    not a possible addition either, and not counted as left to the course)."""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     older = json_int(
@@ -272,8 +305,9 @@ async def test_the_herd_round_panel_counts_the_animals_it_leaves_to_the_kids_rou
     # The panel reads the farm's business date too.
     monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2025, 9, 1))
     await run_ensure(farm_id)
-    ppr = await herd_round(farm_id, "ppr_vaccination_round")
-    assert await round_target_ids(ppr.id) == sorted([adult["id"], older])
+    ppr = await herd_round(farm_id, "ppr_first_round")
+    assert await round_target_ids(ppr.id) == [adult["id"]]
+    assert older not in await round_target_ids(ppr.id)
     progress = await client.get(f"/api/health/rounds/{ppr.id}", headers=headers)
     assert progress.status_code == 200, progress.text
     body = progress.json()

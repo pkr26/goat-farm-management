@@ -68,7 +68,9 @@ FMD_ROUND = "FMD vaccination round (September {year}) — all animals"
 # hfu-14: the repair gives a round it leaves open the title the fixed code
 # gives it, so a HEAD-era round still open after its passes reports this.
 TITLE_UPDATED = " title_updated=True"
-# What the fixed cadence names its PPR round (cadence._PPR_TITLE_TEMPLATE).
+# What the repair names a month-less PPR round: its frozen
+# ANNIVERSARY_PPR_TITLE (herd-vaccines-01-cadence deleted the cadence's
+# anniversary round and its _PPR_TITLE_TEMPLATE).
 POST_FIX_PPR_ROUND = (
     "PPR annual vaccination round ({year}) — listed animals only "
     "(young kids get it in the kids' rounds)"

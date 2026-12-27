@@ -186,6 +186,14 @@ const en = {
     "Skipping a vaccine round means the herd does not get this dose this time: the goats it left out are not asked again for it. To put it off (no vaccine in stock, a disease on the farm), leave it open instead.",
   "tasks.skip.owedRoundHint":
     "Skipping an owed-doses list keeps its goats owed: they are listed again at the next 1st or 15th.",
+  // herd-vaccines-01-cadence: a farm's first PPR or goat pox round, skipped,
+  // is put off (the next session's first round lists its goats again);
+  // verification round 1: never a goat a person's decision holds
+  // (services/health_rounds.first_round_hold_clause); verification round 2:
+  // only remedies the app has (an open first round, or the vet's dose on her
+  // own record), never a 'later list' that may not come.
+  "tasks.skip.firstRoundHint":
+    "Skipping a farm's first PPR or goat pox round puts it off: the next 1st or 15th lists its goats again, a goat added by hand too (the 15th in February, June, August and October; from 17 November, the 15 December round). A goat left out as 'Not eligible' or 'No dose owed' stays off the first rounds, and the 15 December round asks her again. To dose her sooner, add her by hand to an open first round, or have the vet give the dose on her own record.",
 
   "tasks.reject.title": "Reject duty",
   "tasks.reject.body":
@@ -549,11 +557,20 @@ const en = {
   // (health-03), so their titles say to dose the listed animals only.
   "taskGen.fmd_vaccination_round":
     "FMD vaccination round ({month} {year}) — listed animals only (young kids get it in the kids' rounds); close via a bucket/batch vaccine health event",
+  // herd-vaccines-01-cadence (register Q17, CAL-GOAT-POX, CAL-ET-HS): PPR and
+  // Goat Pox on 15 December; the 1 May round asks ET only (key kept); a
+  // farm's first PPR and Goat Pox rounds at its 1st and 15th sessions until
+  // its first 15 December round. Each equals the backend's English title.
   "taskGen.ppr_vaccination_round":
-    "PPR annual vaccination round ({year}) — listed animals only (young kids get it in the kids' rounds)",
+    "PPR round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)",
   "taskGen.et_hs_premonsoon_round":
-    "ET + HS pre-monsoon round ({year}) — listed animals only (kids too young for ET get it in the kids' rounds)",
-  "taskGen.goat_pox_round": "Goat Pox round ({year})",
+    "ET pre-monsoon round ({year}) — listed animals only (young kids get it in the kids' rounds); finish by 31 May",
+  "taskGen.goat_pox_round":
+    "Goat Pox round ({month} {year}) — listed animals only (young kids get it in the kids' rounds)",
+  "taskGen.ppr_first_round":
+    "First PPR round ({session}) — listed animals only (young kids get it in the kids' rounds); next: 15 December",
+  "taskGen.goat_pox_first_round":
+    "First Goat Pox round ({session}) — listed animals only (young kids get it in the kids' rounds); next: 15 December",
   "taskGen.ccpp_round": "CCPP round ({year})",
   // The kids' and booster rounds of one month share the kids' pens (a kid
   // dosed by the kids' round has "had one" dose the next day), so they also
@@ -941,9 +958,11 @@ const en = {
   "health.vaxGuide.reason.notFit":
     "a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).",
   "health.vaxGuide.step2":
-    "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vials on ice. Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
+    "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vaccines in the cold box (step 5). Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
+  // herd-vaccines-01-cadence: the live vial and needle rules moved to step 5's
+  // bullets (each handling rule has one wording).
   "health.vaxGuide.step3":
-    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. Mix a live vial where you vaccinate, use it within 1 hour (never after 2 hours) and throw away the rest. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits. Use a new needle for every goat.",
+    "PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.",
   "health.vaxGuide.step4":
     "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:",
   "health.vaxGuide.step4Drench":
@@ -952,10 +971,66 @@ const en = {
     "a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;",
   "health.vaxGuide.step4Other":
     "any other sick goat: tell the owner or the vet the same day.",
+  // herd-vaccines-01-cadence (pa-23 part 1): the order of work. Step 5 is now
+  // the vaccinate step with its seven handling bullets; step 6 the leave-outs
+  // after vaccinating; step 7 recording while the goats are watched for an
+  // hour; step 8 the owed lists and camps (step 6 before).
   "health.vaxGuide.step5":
-    "Before you record, leave out, with the reason, any listed goat you did not vaccinate (not found, tag unreadable): the app asks for her at the next 1st or 15th. Then vaccinate the other listed goats and record the list. Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees.",
+    "Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees. Vaccinate the other listed goats:",
+  "health.vaxGuide.step5Cold":
+    "before you open a vial, check its expiry date and that it was kept cold; a dried PPR or goat pox vial must still pull its diluent in (if it does not, do not use it); keep FMD and ET + TT bottles cold but never frozen, with a cloth or card between them and the ice packs, and throw away a bottle that froze;",
+  "health.vaxGuide.step5Live":
+    "PPR and goat pox: chill the diluent in the ice box first; mix a vial with its own diluent only once the listed goats are in the pen, keep it on ice in the shade, use it within 1 hour (never after 2 hours) and throw away what is left; never put spirit or disinfectant in the syringe, on the needle or on the skin;",
+  "health.vaxGuide.step5Needle":
+    "one person holds the goat while the other injects; a new needle for every goat, and a new or boiled syringe for each vaccine (never two vaccines in one syringe); never push a used needle back into a bottle or put its cap back on by hand;",
+  "health.vaxGuide.step5Site":
+    "in the neck only, through clean dry skin: under the skin high on the side of the neck; FMD deep into the neck muscle in front of the shoulder, a hand's width from any other injection; a goat on both the PPR and the goat pox list gets both in one handling, on opposite sides of the neck, and a goat on one list gets only that vaccine (a doe in kid may be on the PPR list, never on the goat pox list); a vaccine only the AHD team or the vet gives (anthrax) goes where its label says;",
+  "health.vaxGuide.step5Dose":
+    "the label's dose once, never doubled: FMD or ET + TT that spilled or leaked out is given again in full; PPR or goat pox is given again only if none of it went in (it sprayed out before the needle was under the skin, or the goat pulled free before you pressed), and once any went under the skin never inject her a second time: record her once and tell the vet;",
+  "health.vaxGuide.step5Sharps":
+    "each used needle straight into the sharps box (a closed hard box), never onto the floor, into the straw or the bin; empty vials and leftover mixed vaccine go in a closed bag, never onto the ground; take the full box and the bag to the vet hospital;",
+  "health.vaxGuide.step5NeedleStick":
+    "a needle prick on yourself: wash it at once with soap and water; after an oil vaccine (the FMD oil vaccine, or any label that says oil) stop work and go to a doctor at once, even for a tiny prick, with the vaccine's label, and go back if the pain lasts more than 12 hours.",
   "health.vaxGuide.step6":
-    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
+    "Before you record, leave out, with the reason, every listed goat you did not vaccinate (not found, tag unreadable, ran off before her dose): the app asks for her at the next 1st or 15th.",
+  "health.vaxGuide.step7":
+    "Record the list, with the vaccine you used (for ET, the ET + TT vaccine), its batch number and expiry date, while you watch the goats: keep the vaccinated goats in the shade, with water, where you can see them for 1 hour after the last injection. A goat that falls down, gasps for breath, swells at the face or froths at the mouth: use the vet's reaction kit at once, as the vet showed you, then phone the vet. In the days after, a mild fever after PPR is expected; tell the owner the same day about a hot or spreading swelling, a goat off her feed, or a doe that aborts within 30 days of a vaccine.",
+  "health.vaxGuide.step8":
+    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists, give the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
+  // Shown under the guide's title, open or closed.
+  "health.vaxGuide.reminder":
+    "A new needle for every goat; watch the goats for 1 hour after the last injection.",
+  // herd-vaccines-01-cadence: each seeded programme's timing note, byte for
+  // byte the server's (backend seed.py VACCINE_TEMPLATES), so the schedule
+  // page, the template picker and the round panel show it in the worker's
+  // language (lib/programme-notes.ts; a note the server changed shows in its
+  // English until the catalog follows).
+  "health.programmeNote.fmd":
+    "Kids at 4 months with PPR and Goat Pox, booster 4 weeks later; then every 6 months (1 March, 1 September). 1 ml deep into the neck muscle; goat vaccine kept at 2–8 °C, never frozen; a new needle for every goat.",
+  "health.programmeNote.ppr":
+    "Live vaccine. Kids at 4 months with Goat Pox (other side of the neck); again at 7 months if the first was under 6 months, never June-September. Adults every 3 years. 1 ml under the skin; mix with its chilled diluent on site, keep on ice, use within 1 hour; a new needle for every goat. Record every camp dose.",
+  "health.programmeNote.enterotoxaemia_et":
+    "Kids at 2 months, booster 4 weeks later (kids of a doe with no ET before kidding: first week, 4 weeks later, again at 2 months). Meat males 3 months on, then every 4; females in the kid and foundation pens every 4. Herd round in May. 2 ml under the skin of the neck, from the ET + TT vial; a new needle for every goat.",
+  "health.programmeNote.haemorrhagic_septicaemia_hs":
+    "Conditional, off unless enabled: cattle, buffalo or sheep-flock contact; the farm's village on the AHD's HS list, or the AHD vaccinating goats against HS there; HS (P. multocida type B or E) lab-confirmed in goats or sheep in Nizamabad, Nirmal, Jagtial, Kamareddy or Nanded, or found at a post-mortem on the farm. Then 4 months, booster 4 weeks, yearly in May; a new needle for every goat.",
+  "health.programmeNote.goat_pox":
+    "Live vaccine (Uttarkashi strain). Kids at 4 months with PPR (other side of neck); again at 7 months if first dosed under 6 months, never June-September. Adults every 3 years. 1 ml under the skin; mix with its chilled diluent on site, keep on ice, use within 1 hour; a new needle for every goat. Never to a doe that may be in kid.",
+  "health.programmeNote.black_quarter":
+    "Advisory only: a cattle and sheep disease, seldom of goats. Not given on this farm.",
+  "health.programmeNote.johne_s_disease":
+    "Advisory only: screened for and culled, not vaccinated.",
+  "health.programmeNote.anthrax":
+    "Conditional: only when the AHD vaccinates the village or mandal, or anthrax is confirmed within 5 km. AHD or vet only; 0.5 ml under the skin of the tail; never to a pregnant doe or within 3 weeks of slaughter; no antibiotics 7–10 days either side; a new needle for every goat.",
+  "health.programmeNote.ccpp":
+    "Conditional: only once a lab (PCR) confirms the CCPP germ nearby and a licensed vaccine matching it is sold. No CCPP vaccine is licensed in India.",
+  "health.programmeNote.tetanus_tt":
+    "Triggered: after a deep wound, surgery or a hard kidding, when the last tetanus dose (ET + TT counts) is over 6 months old. A new needle for every goat.",
+  "health.programmeNote.et_tt_pre_kidding":
+    "4–6 weeks before kidding; two doses 15 days apart; each pregnancy; a new needle for every goat",
+  "health.programmeNote.deworming":
+    "By test, not by calendar: drench only the goats an eyelid (FAMACHA) or dung check picks out, from 2 months of age. No albendazole for females 6 months or older: give fenbendazole with closantel or levamisole.",
+  "health.programmeNote.anti_coccidial_drench":
+    "Not a calendar dose: a kid 3 weeks–6 months with watery or bloody scours, or its pen once a case is confirmed. Toltrazuril 20 mg/kg once (up to 6 weeks and 20 kg), else amprolium 50 mg/kg daily for 5 days.",
   "health.deferral.diseaseHold":
     "Disease hold (suspected {disease}) since {since}: no vaccine until it is cleared",
   "health.deferral.diseaseHoldNoDetail":
@@ -1082,6 +1157,12 @@ const en = {
     "Left the herd",
   "health.round.exclusionKindSickHint":
     "A sick goat: use 'Not fit today' instead, so her dose is owed and the vet is asked if she fails again",
+  // herd-vaccines-01-cadence verification round 1: shown when 'Not eligible'
+  // is chosen. A decision ends her dose until a later list asks her (the
+  // 15 December round after a farm's first rounds); a possible pregnancy or
+  // a wrong age has its own record, which the one deferral rule reads.
+  "health.round.exclusionKindNotEligibleHint":
+    "'Not eligible' ends her dose of this list's vaccines until a later list asks her again; on a farm's first PPR or goat pox round, that is the 15 December round. A doe that may be in kid: have her pregnancy recorded instead (from an estimated service date), so the app leaves her out now and owes her doses after kidding. Too young: correct her birth date, so the kids' rounds ask her at the right age.",
   "health.round.owedExcludeHint":
     "On an owed list, leaving a goat out for any reason but 'Not eligible' or 'No dose owed' keeps her dose owed: she is listed again at the next 1st or 15th",
   "health.round.owedNoAdd":
@@ -4838,6 +4919,9 @@ const en = {
   "health.round.youngStockNoteOne": "{count} animal is not on this round's list because the kids' rounds and the booster and repeat rounds vaccinate it: a kid too young for this round, or an animal due this vaccine in a kids' round or a booster and repeat round this month or next. Do not vaccinate it in this round, even if it shares a pen with listed animals; vaccinate it when its own round lists it.",
   "health.round.youngStockNoteGap": "{count} kids under {age} months are not on this list. The kids' rounds give them {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate them in this round.",
   "health.round.youngStockNoteGapOne": "{count} kid under {age} months is not on this list. The kids' rounds give it {course}; {gap} waits for next year's round unless the vet adds it. Do not vaccinate it in this round.",
+  // herd-vaccines-01-cadence: the chosen vaccine's timing note, under the
+  // round panel of a vaccine round's record (lib/programme-notes.ts).
+  "health.round.programmeNote": "How to give {programme}: {note}",
   // health-07: a round with no course programme, gated by its own first-dose
   // age (the deworming round from 2 months, worked as a check).
   "health.round.youngStockNoteTooYoung":

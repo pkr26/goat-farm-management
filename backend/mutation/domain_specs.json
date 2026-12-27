@@ -589,12 +589,12 @@
   {
     "domain": 19,
     "file": "app/services/cadence.py",
-    "original": "if latest_due is not None and add_months(latest_due, 12) > reference:",
-    "replacement": "if latest_due is not None and latest_due + timedelta(days=365) > reference:",
-    "detail": "Replace the annual PPR calendar-month interval with a drifting 365-day interval.",
+    "original": "        if (reference.month, reference.day) >= (round_month, day)",
+    "replacement": "        if (reference.month, reference.day) >= (round_month, 1)",
+    "detail": "Drop the series day from _latest_occurrence, so the 15 December PPR and Goat Pox rounds come from 1 December (herd-vaccines-01-cadence).",
     "tests": [
-      "tests/test_cadence.py::test_annual_ppr_has_independent_dedupe_and_round_snapshot",
-      "tests/test_mutation38_workflow_boundaries.py::test_annual_ppr_waits_for_the_calendar_anniversary_across_a_leap_day"
+      "tests/test_herd_vaccines_01_cadence.py::test_the_ppr_and_goat_pox_rounds_come_on_15_december_never_before",
+      "tests/test_mutation38_workflow_boundaries.py::test_the_15_december_round_comes_once_a_year_from_the_15th_across_a_leap_year"
     ]
   },
   {

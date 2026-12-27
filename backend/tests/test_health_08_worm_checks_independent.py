@@ -2034,7 +2034,12 @@ async def test_r3_the_checks_pen_review_marks_a_kid_given_its_4_month_ppr_that_w
     dated-repeats-and-young-stock-guards re-baseline: in a worm-check month
     the kids' round of FMD, PPR and Goat Pox is given from the 10th
     (H08-GAP), so the PPR moves from 2 June to 10 June and the check's
-    drench and reviews from 3 and 9 June to 12 and 17 June."""
+    drench and reviews from 3 and 9 June to 12 and 17 June.
+
+    herd-vaccines-01-cadence re-baseline: the May round asks ET only and
+    leaves a kid who has had no ET to the kids' rounds, so June also has the
+    kids' 2-month ET round (it lists him); the round this test works is the
+    4-month one (FMD, PPR, Goat Pox), picked by its PPR."""
     headers, farm_id = await stocked_farm(client, date(2027, 5, 1))
     await goat(client, headers, "KRV-DOE", "FOUNDATION")
     kid = await goat(client, headers, "KRV-KID", "MALE_KIDS", sex="M", born=date(2027, 2, 1))
@@ -2044,7 +2049,7 @@ async def test_r3_the_checks_pen_review_marks_a_kid_given_its_4_month_ppr_that_w
     (kids_round,) = [
         task
         for task in await herd_rounds(farm_id, "young_stock_first_dose_round")
-        if task.title_args.get("month") == "June"
+        if task.title_args.get("month") == "June" and "PPR" in task.title_args["components"]
     ]
     clock.day = date(2027, 6, 10)
     reviewed = await pen_review(

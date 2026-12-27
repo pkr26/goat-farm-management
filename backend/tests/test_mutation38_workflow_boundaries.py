@@ -272,32 +272,35 @@ async def test_error_retry_requires_more_than_one_full_hour(client: httpx.AsyncC
         assert unchanged.screening_attempts == 1
 
 
-async def test_annual_ppr_waits_for_the_calendar_anniversary_across_a_leap_day(
+async def test_the_15_december_round_comes_once_a_year_from_the_15th_across_a_leap_year(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    owner = await owner_with_farm(client, email="ppr-calendar-anniversary@farm.in")
+    """herd-vaccines-01-cadence (register Q17): the PPR round is the
+    15 December series round, not an anniversary of the farm's last round:
+    one on 15 December 2027, none on 14 December 2028 (the latest occurrence
+    is still 2027's), one on 15 December 2028, across 29 February 2028."""
+    owner = await owner_with_farm(client, email="ppr-december-series@farm.in")
     await make_animal(client, owner, "PPR-CALENDAR-001")
     farm_id = int(owner["X-Farm-Id"])
-    freeze_business_date(monkeypatch, dt.date(2023, 3, 1))
-    await run_ensure(farm_id)
 
-    freeze_business_date(monkeypatch, dt.date(2024, 2, 29))
-    await run_ensure(farm_id)
-    ppr = [
-        task
-        for task in await farm_tasks(farm_id, "VACCINE")
-        if task.title_key == "ppr_vaccination_round"
-    ]
-    assert [task.due_date for task in ppr] == [dt.date(2023, 3, 1)]
+    async def ppr_due_dates() -> list[dt.date]:
+        return [
+            task.due_date
+            for task in await farm_tasks(farm_id, "VACCINE")
+            if task.title_key == "ppr_vaccination_round"
+        ]
 
-    freeze_business_date(monkeypatch, dt.date(2024, 3, 1))
+    freeze_business_date(monkeypatch, dt.date(2027, 12, 15))
     await run_ensure(farm_id)
-    ppr = [
-        task
-        for task in await farm_tasks(farm_id, "VACCINE")
-        if task.title_key == "ppr_vaccination_round"
-    ]
-    assert [task.due_date for task in ppr] == [dt.date(2023, 3, 1), dt.date(2024, 3, 1)]
+    assert await ppr_due_dates() == [dt.date(2027, 12, 15)]
+
+    freeze_business_date(monkeypatch, dt.date(2028, 12, 14))
+    await run_ensure(farm_id)
+    assert await ppr_due_dates() == [dt.date(2027, 12, 15)]
+
+    freeze_business_date(monkeypatch, dt.date(2028, 12, 15))
+    await run_ensure(farm_id)
+    assert await ppr_due_dates() == [dt.date(2027, 12, 15), dt.date(2028, 12, 15)]
 
 
 @pytest.mark.parametrize("count", [5, 6])

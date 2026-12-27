@@ -27,9 +27,10 @@ import {
 } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
-import { useT, type MessageKey } from "@/lib/i18n";
+import { useLanguage, useT, type MessageKey } from "@/lib/i18n";
 import { mapServerError } from "@/lib/server-error-phrases";
 import { permittedAppPath, withReturnTo } from "@/lib/permission-navigation";
+import { programmeNote } from "@/lib/programme-notes";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 
 /** Status chip: the shared StatusBadge resolves DONE/UPCOMING/OVERDUE to
@@ -121,6 +122,9 @@ function VaccinationSchedulePageContent({ perms }: { perms: PermissionsState }) 
   // this page bypassed the i18n layer entirely — every visible
   // string now resolves through health.schedule.* keys.
   const t = useT();
+  // herd-vaccines-01-cadence: each programme's timing note in the worker's
+  // language (lib/programme-notes.ts).
+  const { language } = useLanguage();
   const allowed = can("health.view");
   const canManage = can("health.manage");
   const canViewAnimals = can("animals.view");
@@ -245,8 +249,10 @@ function VaccinationSchedulePageContent({ perms }: { perms: PermissionsState }) 
                   <span className="font-medium">{row.template_name}</span>
                   <ScheduleStatusBadge status={row.status} />
                 </div>
-                {row.timing_note && (
-                  <p className="text-xs text-muted-foreground">{row.timing_note}</p>
+                {programmeNote(row.template_name, row.timing_note, language) && (
+                  <p className="text-xs text-muted-foreground">
+                    {programmeNote(row.template_name, row.timing_note, language)}
+                  </p>
                 )}
                 <ScheduleRowNotes row={row} />
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
@@ -287,10 +293,12 @@ function VaccinationSchedulePageContent({ perms }: { perms: PermissionsState }) 
                 <TableRow key={row.template_id} className={rowTint(row.status)}>
                   <TableCell>
                     {row.template_name}
-                    {row.timing_note && (
+                    {programmeNote(row.template_name, row.timing_note, language) && (
                       <>
                         <br />
-                        <span className="text-xs text-muted-foreground">{row.timing_note}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {programmeNote(row.template_name, row.timing_note, language)}
+                        </span>
                       </>
                     )}
                     <ScheduleRowNotes row={row} />

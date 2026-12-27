@@ -259,6 +259,12 @@ FEED_RECIPES: list[tuple[str, str, str, list[tuple[str, float, str]]]] = [
 # (docs/clinical-decisions-2026-12.md: Q3, Q5, Q6, Q17, CAL-FMD, CAL-GOAT-POX,
 # H07-VALUES). An installed database gets them from migration a7c9e1b3d5f8,
 # which rewrites a row only while it still holds the earlier seeded values.
+# herd-vaccines-01-cadence (pa-23 part 1, register Q5): every note of a
+# vaccine the crew gives carries 'a new needle for every goat' (the IIL
+# labels' fresh sterile needle for every goat); the HS note names the
+# register's triggers; each note fits models.health.TIMING_NOTE_MAX_LENGTH
+# (500). Migration c9e1a3b5d7f0 rewrites the installed notes, again only
+# where a row still holds the earlier seeded note.
 VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str]] = [
     # FMD at 4 months (IIL's leaflets, IVRI, NADCP; the earlier comment's
     # "TNAU" schedule is Tamil Nadu's), booster 4 weeks later whatever goat
@@ -285,7 +291,8 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         36,
         "Live vaccine. Kids at 4 months with Goat Pox (other side of the neck); again at 7 "
         "months if the first was under 6 months, never June-September. Adults every 3 years. "
-        "1 ml under the skin; mix on site, on ice, use within 1 hour. Record every camp dose.",
+        "1 ml under the skin; mix with its chilled diluent on site, keep on ice, use within 1 "
+        "hour; a new needle for every goat. Record every camp dose.",
     ),
     # Kids of protected does at 2 months: the farm creep-feeds concentrate
     # from day 14 and weans onto 60:40 at day 60 (register Q6); booster 4 weeks.
@@ -302,7 +309,7 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         "Kids at 2 months, booster 4 weeks later (kids of a doe with no ET before kidding: "
         "first week, 4 weeks later, again at 2 months). Meat males 3 months on, then every 4; "
         "females in the kid and foundation pens every 4. Herd round in May. 2 ml under the "
-        "skin.",
+        "skin of the neck, from the ET + TT vial; a new needle for every goat.",
     ),
     # Conditional (register Q5): off unless the farm's own conditions hold.
     (
@@ -310,9 +317,11 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         4,
         4,
         12,
-        "Conditional, off unless enabled: cattle, buffalo or sheep-flock contact; the AHD's HS "
-        "village list; HS confirmed by a lab in Nizamabad or a neighbouring district, or by a "
-        "farm post-mortem. Then 4 months, booster 4 weeks, yearly in May.",
+        "Conditional, off unless enabled: cattle, buffalo or sheep-flock contact; the farm's "
+        "village on the AHD's HS list, or the AHD vaccinating goats against HS there; HS "
+        "(P. multocida type B or E) lab-confirmed in goats or sheep in Nizamabad, Nirmal, "
+        "Jagtial, Kamareddy or Nanded, or found at a post-mortem on the farm. Then 4 months, "
+        "booster 4 weeks, yearly in May; a new needle for every goat.",
     ),
     # Live Uttarkashi-strain vaccine: one valid dose is the course, no
     # booster (IVRI 2025 "Not required"; register Q3); adults every 3 years,
@@ -324,7 +333,8 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         36,
         "Live vaccine (Uttarkashi strain). Kids at 4 months with PPR (other side of neck); "
         "again at 7 months if first dosed under 6 months, never June-September. Adults every "
-        "3 years. 1 ml under the skin, on ice, within 1 hour. Never to a doe that may be in kid.",
+        "3 years. 1 ml under the skin; mix with its chilled diluent on site, keep on ice, use "
+        "within 1 hour; a new needle for every goat. Never to a doe that may be in kid.",
     ),
     (
         "Black Quarter",
@@ -347,7 +357,8 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         12,
         "Conditional: only when the AHD vaccinates the village or mandal, or anthrax is "
         "confirmed within 5 km. AHD or vet only; 0.5 ml under the skin of the tail; never to a "
-        "pregnant doe or within 3 weeks of slaughter; no antibiotics 7–10 days either side.",
+        "pregnant doe or within 3 weeks of slaughter; no antibiotics 7–10 days either side; a "
+        "new needle for every goat.",
     ),
     # ORF (contagious ecthyma) is deliberately NOT in the default calendar:
     # Indian practice (TNAU) does not vaccinate for sore mouth; control is
@@ -367,14 +378,15 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         None,
         12,
         "Triggered: after a deep wound, surgery or a hard kidding, when the last tetanus dose "
-        "(ET + TT counts) is over 6 months old.",
+        "(ET + TT counts) is over 6 months old. A new needle for every goat.",
     ),
     (
         "ET + TT pre-kidding",
         None,
         None,
         None,
-        "4–6 weeks before kidding; two doses 15 days apart; each pregnancy",
+        "4–6 weeks before kidding; two doses 15 days apart; each pregnancy; a new needle for "
+        "every goat",
     ),
     # Treated by test, not by calendar (register Q8, CAL-DEWORMING): no repeat
     # interval, and the herd deworming round's age gate is this age.
@@ -398,6 +410,16 @@ VACCINE_TEMPLATES: list[tuple[str, float | None, float | None, float | None, str
         "amprolium 50 mg/kg daily for 5 days.",
     ),
 ]
+
+
+# herd-vaccines-01-cadence (pa-23 part 1): the seeded vaccines the crew never
+# injects on this farm, so their notes carry no needle rule; every other
+# VACCINE-type note does (tests/test_herd_vaccines_01_docs.py):
+# - Black Quarter: advisory only, a cattle and sheep disease, not given here;
+# - Johne's Disease: advisory only, screened for and culled, not vaccinated;
+# - CCPP: no CCPP vaccine is licensed in India (register Q5); a note that
+#   describes one (herd-vaccines-02-conditional) leaves this set.
+NO_FARM_INJECTION: frozenset[str] = frozenset({"Black Quarter", "Johne's Disease", "CCPP"})
 
 
 class ProgrammeMetadata(NamedTuple):

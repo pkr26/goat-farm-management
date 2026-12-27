@@ -107,6 +107,18 @@ export interface TaskTitleSource {
 
 const TASKGEN_PREFIX = "taskGen.";
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A `{name}` token interpolation left in place (lib/i18n interpolate keeps
+ * an unknown token verbatim). */
+const UNFILLED_PLACEHOLDER = /\{[a-z_]+\}/;
+/** herd-vaccines-01-cadence: the calendar round keys whose catalog strings
+ * gained the round's month; a row from before (an anniversary PPR round
+ * carries a year but no month) renders its own English title instead of a
+ * raw `{month}`. Every other key keeps an unfilled placeholder visible
+ * (task-title.nulls.test.ts). */
+const MONTHED_ROUND_KEYS: ReadonlySet<string> = new Set([
+  "ppr_vaccination_round",
+  "goat_pox_round",
+]);
 
 const ENGLISH_MONTHS: Record<string, number> = {
   january: 1,
@@ -563,8 +575,19 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       task.title_key === QUARANTINE_REST_KEY ? latePregnantTags(task.title_args) : undefined;
     // animals-fu-01: the goats the release places outside those pens.
     const exceptions = isRelease ? releaseExceptionsList(task.title_args, language) : "";
+    // herd-vaccines-01-cadence: a calendar round whose catalog string gained
+    // the month, on a row without it (a PPR round from the anniversary rule),
+    // renders the payload's own English title, never raw braces.
+    const main = translate(language, key as MessageKey, args);
+    if (
+      task.title_key
+      && MONTHED_ROUND_KEYS.has(task.title_key)
+      && UNFILLED_PLACEHOLDER.test(main)
+    ) {
+      return task.title;
+    }
     const rendered =
-      translate(language, key as MessageKey, args) +
+      main +
       (exceptions === ""
         ? ""
         : translate(language, "taskGen.quarantine_release_exceptions", { list: exceptions })) +

@@ -31,6 +31,14 @@ and FMD, PPR and Goat Pox at 4 months, FMD and ET boosted 28 days later, PPR
 and Goat Pox (live vaccines) never; a dose counts from 14 days before its
 first-dose age (7 for PPR and Goat Pox). Each case keeps its scenario with
 the kids' birth dates moved to the new ages.
+
+herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox herd rounds are
+the 15 December series rounds (no anniversary PPR round, no November Goat
+Pox round); before a farm's first 15 December round, its first PPR and Goat
+Pox rounds come at the 1st and 15th sessions and leave a goat another open
+round asks to that round. The 1 May round asks ET only (HS is conditional:
+no cadence round asks it), so a case that needs an ET + HS round uses one
+the farm declares.
 """
 
 from __future__ import annotations
@@ -218,7 +226,11 @@ async def test_first_dose_window_takes_kids_due_by_the_8th_and_back_240_days(
     # January's round cannot take it, so the PPR round lists it as well
     # (remediation round 3: were the December round skipped, nothing else
     # would ask it for PPR for a year). The PPR dose recorded in either
-    # round counts in both.
+    # round counts in both. herd-vaccines-01-cadence re-baseline: the PPR
+    # round is the 15 December one (on 1 December none is due).
+    assert await herd_rounds(farm_id, "ppr_vaccination_round") == []
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
+    await run_ensure(farm_id)
     (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
     ppr_targets = await round_target_ids(ppr.id)
     assert {catch_out["id"], catch_in["id"]} <= set(ppr_targets)
@@ -308,6 +320,11 @@ async def test_herd_round_age_gate_is_the_oldest_first_dose_age_of_its_programme
     * The 1 May ET+HS round is gated at HS's 4 months (ET's is 2).
     * The June deworming round is gated at deworming's 2 months.
 
+    herd-vaccines-01-cadence re-baseline: the cadence's 1 May round asks ET
+    only (gated at ET's 2 months, and these kids, with no ET dose, are the
+    kids' 2-month round's), so the ET + HS round is one the farm declares
+    on 1 May; its gate is HS's 4 months as before.
+
     cadence-jan27 re-baseline: the sweep issues no January CCPP or deworming
     round any more (register CAL-CCPP and Q8). The CCPP round is one the farm
     declares on 1 Jan, and the deworming round is June's."""
@@ -329,8 +346,16 @@ async def test_herd_round_age_gate_is_the_oldest_first_dose_age_of_its_programme
     a_day_short = await make_kid(client, headers, "ET-DAY-SHORT", sex="F", born=date(2026, 1, 2))
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    et_hs_targets = await round_target_ids(et_hs.id)
+    (et_round,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert programme_components_for_task(et_round) == (ET,)
+    assert {four_months["id"], a_day_short["id"]}.isdisjoint(await round_target_ids(et_round.id))
+    et_hs = await declare_round(
+        farm_id,
+        title_key=None,
+        title="ET + HS pre-monsoon round ({year})",
+        snapshot_day=date(2026, 5, 1),
+    )
+    et_hs_targets = await round_target_ids(et_hs)
     assert four_months["id"] in et_hs_targets
     assert a_day_short["id"] not in et_hs_targets
 
@@ -642,6 +667,9 @@ async def test_kid_in_an_open_mid_month_ppr_round_still_gets_its_fmd_and_goat_po
     """A kid born 12 Oct 2024 reaches 4 months on 12 Feb 2025, after the
     February window (1 Feb + 7 days). The farm's annual PPR round falls on
     20 Feb, when the kid is old enough, so the PPR round takes it.
+    (herd-vaccines-01-cadence re-baseline: no anniversary round; the farm's
+    first PPR round comes at the 15 Feb session, February being a worm-check
+    month, whose 1st carries none.)
 
     On 1 Mar the March FMD herd round leaves the kid out because "the course
     gives it FMD this month". But the course's 4-month round [FMD, PPR,
@@ -657,9 +685,9 @@ async def test_kid_in_an_open_mid_month_ppr_round_still_gets_its_fmd_and_goat_po
     # ET round holds his FMD (FMD 7 days after ET, CAL-FMD).
     await et_course(farm_id, json_int(kid["id"]), date(2024, 10, 12))
 
-    freeze_business_date(monkeypatch, date(2025, 2, 20))
+    freeze_business_date(monkeypatch, date(2025, 2, 15))
     await run_ensure(farm_id)
-    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    (ppr,) = await herd_rounds(farm_id, "ppr_first_round")
     # The PPR round stays open (the adult's pen is not recorded yet); whether
     # it takes the kid is the implementation's choice, but the kid must not
     # lose its other first doses either way.
@@ -691,7 +719,14 @@ async def test_kid_under_six_months_at_the_premonsoon_round_still_gets_hs(
     The course does not include HS, and no later round in the monsoon asks
     it either, so the kid goes through its first monsoon (HS season) with no
     HS dose; before health-03 the May round gave it one. Some round must
-    ask the kid for HS by the end of the monsoon."""
+    ask the kid for HS by the end of the monsoon.
+
+    herd-vaccines-01-cadence re-baseline (register CAL-ET-HS, Q5): HS is a
+    conditional vaccine (WHOLE_HERD_SERIES: off unless the farm enables it,
+    herd-vaccines-02's switch), so the 1 May round asks ET only and no
+    cadence round asks anyone for HS, this kid included. The case now pins
+    that: the May round's components are ET's alone and no round asks HS
+    through the monsoon."""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-HS", sex="F", born=date(2025, 11, 20))
@@ -706,11 +741,9 @@ async def test_kid_under_six_months_at_the_premonsoon_round_still_gets_hs(
     for month in range(5, 11):
         freeze_business_date(monkeypatch, date(2026, month, 1))
         await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    assert HS in (await _required_components(et_hs.id))
-    assert await rounds_asking(farm_id, kid_id, HS, pending_only=False) != [], (
-        "no round asked the 5-month kid for HS before or during the monsoon"
-    )
+    (et_round,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert await _required_components(et_round.id) == [ET]
+    assert await rounds_asking(farm_id, kid_id, HS, pending_only=False) == []
 
 
 async def _required_components(task_id: int) -> list[str]:
@@ -832,7 +865,9 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
     FMD and ET dose is asked for its booster by exactly one open round, its
     December booster round. Goat Pox has no booster since health-07: the
     late-issued November Goat Pox herd round credits the protocol dose and
-    nothing asks it again."""
+    nothing asks it again. (herd-vaccines-01-cadence re-baseline: the Goat
+    Pox herd round is the 15 December one: none is due on 1 December, and
+    the 15 December round credits the protocol dose.)"""
     headers, farm_id = await new_farm(client)
     bought = await client.post(
         "/api/purchases/new",
@@ -880,8 +915,7 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
         assert december is not None, component
         assert await round_target_ids(december.id) == kids, component
     assert await booster_round(farm_id, "Goat Pox", "December") is None
-    (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
-    assert await round_target_ids(goat_pox.id) == kids
+    assert await herd_rounds(farm_id, "goat_pox_round") == []
     for kid in kids:
         for component, expected in (
             # herd-round-deferrals-and-spacing re-baseline: the ET booster
@@ -895,6 +929,15 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
         ):
             asking = await rounds_asking(farm_id, kid, component, pending_only=True)
             assert [task.title_key for task in asking] == expected, (kid, component)
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
+    await run_ensure(farm_id)
+    (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
+    assert await round_target_ids(goat_pox.id) == kids
+    assert {(row.animal_id, row.component) for row in await round_coverage(goat_pox.id)} == {
+        (kid, "Goat Pox") for kid in kids
+    }
+    for kid in kids:
+        assert await rounds_asking(farm_id, kid, "Goat Pox", pending_only=True) == []
 
 
 async def test_concurrent_sweeps_issue_each_course_round_once(
@@ -1047,6 +1090,10 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
     * May: ET once, for the protocol's 4-monthly repeat (1 May) and the
       ET + HS round alike.
 
+    herd-vaccines-01-cadence re-baseline (register CAL-ET-HS): the 1 May
+    round asks ET only, so May gives ET once and no HS (HS is conditional:
+    no cadence round asks it).
+
     So by 8 months, when males start to be sold, it has its ET course and
     the protocol's repeats, PPR and its FMD course, and no vaccine is ever
     asked twice for the same dose."""
@@ -1071,7 +1118,6 @@ async def test_r2_july_born_kid_gets_its_course_on_time_and_each_dose_once(
         "FMD": [date(2025, 11, 2), date(2025, 12, 2), date(2026, 3, 2)],
         "PPR": [date(2025, 11, 2), date(2026, 3, 2)],
         "Goat Pox": [date(2025, 11, 2), date(2026, 3, 2)],
-        HS: [date(2026, 5, 2)],
     }
 
 
@@ -1340,7 +1386,9 @@ async def test_r2_an_open_four_month_round_short_of_goat_pox_does_not_skip_novem
     4-month round gets FMD and PPR; Goat Pox is never given, so the round
     stays open. On 1 Nov the herd's annual Goat Pox round is declared:
     before health-03 it took the kid. It must still ask the 10-month kid for
-    Goat Pox rather than defer to a six-month-overdue kids' round."""
+    Goat Pox rather than defer to a six-month-overdue kids' round.
+    (herd-vaccines-01-cadence re-baseline: the herd's Goat Pox round is the
+    15 December one, so the kid is nearly 12 months old when it comes.)"""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-DEC", sex="F", born=date(2025, 12, 20))
@@ -1362,13 +1410,13 @@ async def test_r2_an_open_four_month_round_short_of_goat_pox_does_not_skip_novem
     assert recorded.status_code == 201, recorded.text
     assert (await task_by_id(may.id)).status == "PENDING"
 
-    for month in range(6, 12):
-        freeze_business_date(monkeypatch, date(2026, month, 1))
+    for day in [date(2026, month, 1) for month in range(6, 13)] + [date(2026, 12, 15)]:
+        freeze_business_date(monkeypatch, day)
         await run_ensure(farm_id)
     (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
     assert kid_id in await round_target_ids(goat_pox.id), (
-        "the kid is left out of the November Goat Pox round because the May "
-        "4-month round, six months overdue, still lists it for Goat Pox"
+        "the kid is left out of the 15 December Goat Pox round because the May "
+        "4-month round, seven months overdue, still lists it for Goat Pox"
     )
 
 
@@ -1605,9 +1653,11 @@ async def _work_a_year_of_kids(
                 floor = 28 if programme in ("PPR", "Goat Pox") else 21
                 if index >= primary and gap < floor:
                     problems.append(f"{tag} {programme}: extra dose {gap} days later {given}")
-        # The May ET + HS round's gate is HS's 4 months since health-07.
-        if _months_later(born, 4) <= date(2026, 5, 1) and HS not in doses:
-            problems.append(f"{tag}: no HS in the May round")
+        # herd-vaccines-01-cadence re-baseline (register CAL-ET-HS): the May
+        # round asks ET only and no cadence round asks HS (conditional), so
+        # no kid is given HS from the board.
+        if HS in doses:
+            problems.append(f"{tag}: HS given {doses[HS]}, but no round asks it")
     return problems
 
 
@@ -1630,7 +1680,9 @@ async def test_r3_a_year_of_kids_gets_each_primary_course_on_time_and_no_dose_tw
     kid 4 months old by 1 May (the ET + HS round's gate, HS's first-dose age
     since health-07) also gets HS in May. Whenever a dose is
     recorded in one round, no other open round still asks that kid for it
-    (record_what_the_board_asks checks)."""
+    (record_what_the_board_asks checks). herd-vaccines-01-cadence
+    re-baseline: the May round asks ET only, so no kid gets HS (HS is
+    conditional: no cadence round asks it)."""
     assert await _work_a_year_of_kids(client, monkeypatch, lag_days=2, work_adults=True) == []
 
 
@@ -1668,7 +1720,14 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
     pinned that state. A herd round now leaves a kid to the course only
     while next month's kids' round could still take it, so the older kid,
     in its last catch-up month, stays on both herd pen lists and the
-    younger one is left to the course.)"""
+    younger one is left to the course.)
+
+    herd-vaccines-01-cadence re-baseline: the PPR round of 1 Sep is the
+    farm's first PPR round, which leaves a goat another open round asks to
+    that round (first_round_clause): it lists only the adult while the kids'
+    round asks the older kid. Once that round is skipped, the next session's
+    first PPR round (15 Sep) lists him, so he is still asked for PPR (and
+    for FMD by the September FMD round, as before)."""
     headers, farm_id = await new_farm(client)
     adult = await make_animal(client, headers, "ADULT")
     older = json_int(
@@ -1683,10 +1742,10 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
     september = await first_dose_round(farm_id, 4)
     assert september is not None
     assert await round_target_ids(september.id) == sorted([older, younger])
-    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    (ppr,) = await herd_rounds(farm_id, "ppr_first_round")
     (fmd,) = await herd_rounds(farm_id, "fmd_vaccination_round")
-    for herd_round in (ppr, fmd):
-        assert await round_target_ids(herd_round.id) == sorted([adult["id"], older])
+    assert await round_target_ids(fmd.id) == sorted([adult["id"], older])
+    assert await round_target_ids(ppr.id) == [adult["id"]]
 
     skipped = await client.post(
         f"/api/tasks/{september.id}/skip",
@@ -1694,6 +1753,14 @@ async def test_r3_kids_left_to_a_skipped_kids_round_still_get_ppr_and_fmd(
         headers=headers,
     )
     assert skipped.status_code == 200, skipped.text
+    freeze_business_date(monkeypatch, date(2025, 9, 15))
+    await run_ensure(farm_id)
+    (second_ppr,) = [
+        task
+        for task in await herd_rounds(farm_id, "ppr_first_round")
+        if task.title_args.get("session") == "2025-09-15"
+    ]
+    assert await round_target_ids(second_ppr.id) == [older]
 
     # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
     # October is a worm-check month, so its 4-month round comes on the 10th.
@@ -1737,7 +1804,13 @@ async def test_r4_herd_round_leaves_a_kid_to_the_course_only_while_next_months_r
     still asked for PPR and FMD by the herd rounds.
 
     hfu-08 re-baseline (register Q2: a 240-day catch-up, not 120): the edge
-    kids are born on 3 and 2 Oct 2024, not 3 and 2 Feb 2025."""
+    kids are born on 3 and 2 Oct 2024, not 3 and 2 Feb 2025.
+
+    herd-vaccines-01-cadence re-baseline: the PPR round of 1 Sep is the
+    farm's first PPR round. It leaves K-FEB02 to the kids' round that asks
+    him (first_round_clause), so it lists only the adult (and counts the
+    same two kids as left to the course); after the skip, the 15 Sep
+    session's first PPR round lists K-FEB02 and asks him for PPR."""
     headers, farm_id = await new_farm(client)
     adult = json_int((await make_animal(client, headers, "ADULT"))["id"])
     jun03 = json_int(
@@ -1763,10 +1836,10 @@ async def test_r4_herd_round_leaves_a_kid_to_the_course_only_while_next_months_r
     september = await first_dose_round(farm_id, 4)
     assert september is not None
     assert await round_target_ids(september.id) == sorted([jun03, jun02])
-    (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
+    (ppr,) = await herd_rounds(farm_id, "ppr_first_round")
     (fmd,) = await herd_rounds(farm_id, "fmd_vaccination_round")
-    for herd_round in (ppr, fmd):
-        assert await round_target_ids(herd_round.id) == sorted([adult, jun02])
+    for herd_round, listed in ((ppr, [adult]), (fmd, sorted([adult, jun02]))):
+        assert await round_target_ids(herd_round.id) == listed
         progress = await client.get(f"/api/health/rounds/{herd_round.id}", headers=headers)
         assert progress.status_code == 200, progress.text
         assert progress.json()["young_stock_animals"] == 2
@@ -1780,6 +1853,15 @@ async def test_r4_herd_round_leaves_a_kid_to_the_course_only_while_next_months_r
         headers=headers,
     )
     assert skipped.status_code == 200, skipped.text
+    freeze_business_date(monkeypatch, date(2025, 9, 15))
+    monkeypatch.setattr("app.api.health.today", lambda _tz=None: date(2025, 9, 15))
+    await run_ensure(farm_id)
+    (ppr,) = [
+        task
+        for task in await herd_rounds(farm_id, "ppr_first_round")
+        if task.title_args.get("session") == "2025-09-15"
+    ]
+    assert await round_target_ids(ppr.id) == [jun02]
 
     # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
     # October is a worm-check month, so its 4-month round comes on the 10th.
@@ -2214,8 +2296,21 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
       declares under the old key).
 
     Every retitled duty ("listed animals only ...") still names exactly
-    its programmes."""
-    # ET + HS
+    its programmes.
+
+    herd-vaccines-01-cadence re-baseline:
+
+    * The 1 May round asks ET only, gated at ET's 2 months: both kids, with
+      no ET dose, are left to the course (the 2-month round lists both) and
+      counted; the adult is its target.
+    * The Goat Pox round is the 15 December one, so its farm sweeps on
+      15 Dec 2025 with the kids a month and a half older: a 2-month kid and
+      one reaching 4 months on 20 Dec are below the gate, a kid 4 months on
+      15 Nov is left to the kids' rounds (January's can still take it), all
+      three counted; a kid in the last month of its catch-up (4 months on
+      10 Apr) is a target of both the herd round and December's kids'
+      round."""
+    # ET (the May round)
     headers, farm_id = await new_farm(client, "et-hs@farm.in")
     adult = json_int((await make_animal(client, headers, "ADULT-E"))["id"])
     under_four = json_int(
@@ -2227,31 +2322,29 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
     freeze_business_date(monkeypatch, date(2026, 5, 1))
     monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2026, 5, 1))
     await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    assert programme_components_for_task(et_hs) == (ET, HS)
-    assert canonical_target_for_task(et_hs.title, et_hs.category) == f"{ET} + {HS}"
-    assert await round_target_ids(et_hs.id) == sorted([adult, five_months])
-    body = await round_panel(client, headers, et_hs.id)
-    assert (body["young_stock_animals"], body["available_additions"]) == (1, 0)
+    (may,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert programme_components_for_task(may) == (ET,)
+    assert canonical_target_for_task(may.title, may.category) == ET
+    assert await round_target_ids(may.id) == [adult]
+    body = await round_panel(client, headers, may.id)
+    assert (body["young_stock_animals"], body["available_additions"]) == (2, 0)
     et_round = await first_dose_round(farm_id, 2)
     assert et_round is not None
-    assert await round_target_ids(et_round.id) == [under_four]
+    assert await round_target_ids(et_round.id) == sorted([under_four, five_months])
 
     # Goat Pox
     headers, farm_id = await new_farm(client, "goat-pox@farm.in")
     adult = json_int((await make_animal(client, headers, "ADULT-G"))["id"])
     last_month = json_int(
-        (await make_kid(client, headers, "KID-NOV", sex="M", born=date(2024, 11, 10)))["id"]
+        (await make_kid(client, headers, "KID-DEC", sex="M", born=date(2024, 12, 10)))["id"]
     )
     in_course = json_int(
-        (await make_kid(client, headers, "KID-JUN", sex="M", born=date(2025, 6, 15)))["id"]
+        (await make_kid(client, headers, "KID-JUL", sex="M", born=date(2025, 7, 15)))["id"]
     )
-    near_age = json_int(
-        (await make_kid(client, headers, "KID-JUL", sex="F", born=date(2025, 7, 5)))["id"]
-    )
-    await make_kid(client, headers, "KID-AUG", sex="F", born=date(2025, 8, 10))
-    freeze_business_date(monkeypatch, date(2025, 11, 1))
-    monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2025, 11, 1))
+    await make_kid(client, headers, "KID-AUG", sex="F", born=date(2025, 8, 20))
+    await make_kid(client, headers, "KID-OCT", sex="F", born=date(2025, 10, 10))
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
+    monkeypatch.setattr("app.api.health.today", lambda _timezone=None: date(2025, 12, 15))
     await run_ensure(farm_id)
     (pox,) = await herd_rounds(farm_id, "goat_pox_round")
     assert programme_components_for_task(pox) == ("Goat Pox",)
@@ -2260,9 +2353,9 @@ async def test_r5_each_herd_round_panel_counts_only_the_animals_it_leaves_out(
     assert (body["young_stock_animals"], body["available_additions"]) == (3, 0)
     (ppr,) = await herd_rounds(farm_id, "ppr_vaccination_round")
     assert programme_components_for_task(ppr) == ("PPR",)
-    november = await first_dose_round(farm_id, 4)
-    assert november is not None
-    assert await round_target_ids(november.id) == sorted([last_month, in_course, near_age])
+    december = await first_dose_round(farm_id, 4)
+    assert december is not None
+    assert await round_target_ids(december.id) == sorted([last_month, in_course])
 
     # CCPP
     headers, farm_id = await new_farm(client, "ccpp@farm.in")

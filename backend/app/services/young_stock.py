@@ -4,7 +4,7 @@ The seeded VaccineTemplates carry each programme's first-dose age and its
 booster interval. Before health-03 they fed only the read-only per-animal
 schedule page, so a kid got whatever whole-herd round happened to fall next:
 FMD at two months with no booster, its first ET dose at about ten months, PPR
-whenever the farm's anniversary came round, and a purchased animal's single
+whenever the farm's PPR round came round, and a purchased animal's single
 quarantine FMD/ET dose was never boosted.
 
 The cadence sweep now turns the course into herd-level VACCINE rounds, once

@@ -7,7 +7,9 @@ horizon was the same 365 days as the cadence horizon, a span containing
 29 February deleted a round completed on the day it unlocked one day before
 its anniversary, and the next sweep re-issued it as an overdue whole-herd
 duty (or minted the annual PPR round early). These tests run both sweeps
-end to end at those boundaries with the shipped defaults.
+end to end at those boundaries with the shipped defaults. (Since
+herd-vaccines-01-cadence the PPR round is the 15 December series round, so
+its memory is its calendar row, as for FMD.)
 """
 
 from datetime import date, datetime
@@ -123,41 +125,45 @@ async def test_round_completed_on_day_one_is_not_resurrected_across_leap_year(
 async def test_ppr_is_not_reminted_after_terminal_purge(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """x-time-money-units-8 / be-health-cadence-6: the annual PPR round's only
-    memory is its latest task. A round due 1 Mar 2027 and completed at 05:00
-    IST that day (28 Feb 23:30 UTC) was purged by the 29 Feb 2028 retention
-    sweep under the old 365-day default, so the cadence sweep that day found
-    no PPR history and re-issued the herd round ahead of its anniversary.
-    The 90-day setting from the finding's failure scenario is now refused."""
+    """x-time-money-units-8 / be-health-cadence-6: the PPR round's only
+    memory is its task. herd-vaccines-01-cadence re-baseline: the round is
+    the 15 December series round (no anniversary round), so the boundary is
+    its calendar row's. A round due 15 Dec 2027 and completed at 05:00 IST
+    that day (14 Dec 23:30 UTC) would be purged by the 14 Dec 2028 retention
+    sweep under the old 365-day default (a span containing 29 Feb 2028), and
+    the cadence sweep that day, whose latest occurrence is still December
+    2027, would re-issue it a year late. It must survive, and the next
+    15 December issue the next round exactly once. The 90-day setting from
+    the finding's failure scenario is now refused."""
     headers = await owner_with_farm(client, email="coupling-leap-ppr@farm.in")
     await make_animal(client, headers, "LEAP-PPR-1")
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2027, 1, 1))
     await age_animal_introduction(farm_id, date(2027, 1, 1))
 
-    freeze_business_date(monkeypatch, date(2027, 3, 1))
+    freeze_business_date(monkeypatch, date(2027, 12, 15))
     await run_ensure(farm_id)
     ppr = await _herd_series(farm_id, "ppr_vaccination_round")
-    assert [task.due_date for task in ppr] == [date(2027, 3, 1)]
-    await _complete(ppr[0].id, datetime(2027, 2, 28, 23, 30))  # 05:00 IST, 1 Mar
+    assert [task.due_date for task in ppr] == [date(2027, 12, 15)]
+    await _complete(ppr[0].id, datetime(2027, 12, 14, 23, 30))  # 05:00 IST, 15 Dec
 
-    _freeze_retention_clock(monkeypatch, datetime(2028, 2, 29, 12, 0))
+    _freeze_retention_clock(monkeypatch, datetime(2028, 12, 14, 12, 0))
     async with get_sessionmaker()() as db:
         await run_retention_sweep(db, _settings())
-    freeze_business_date(monkeypatch, date(2028, 2, 29))
+    freeze_business_date(monkeypatch, date(2028, 12, 14))
     await run_ensure(farm_id)
 
     ppr = await _herd_series(farm_id, "ppr_vaccination_round")
-    assert [(task.due_date, task.status) for task in ppr] == [(date(2027, 3, 1), "DONE")]
+    assert [(task.due_date, task.status) for task in ppr] == [(date(2027, 12, 15), "DONE")]
 
-    # The anniversary itself still issues the next annual round, exactly once.
-    freeze_business_date(monkeypatch, date(2028, 3, 1))
+    # The next 15 December still issues the next round, exactly once.
+    freeze_business_date(monkeypatch, date(2028, 12, 15))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
     ppr = await _herd_series(farm_id, "ppr_vaccination_round")
     assert [(task.due_date, task.status) for task in ppr] == [
-        (date(2027, 3, 1), "DONE"),
-        (date(2028, 3, 1), "PENDING"),
+        (date(2027, 12, 15), "DONE"),
+        (date(2028, 12, 15), "PENDING"),
     ]
     # An operator can no longer shorten the purge below the cadence horizon
     # (the finding's GOATFARM_RETENTION_TERMINAL_TASK_DAYS=90 scenario).

@@ -47,11 +47,16 @@ as "the day the release is deployed" (Q2, Q3, Q4 and Q6) needs its answer before
 release goes out.
 
 The whole-herd round dates (1 January 2027 onward) assume the release, with health-02
-(herd-round credit), is running on the farm before that round is issued. The annual PPR
-round has no fixed month: it comes 12 months after the due date of the farm's last PPR
-round (`_ensure_ppr_round` in `backend/app/services/cadence.py`; Q17 asks whether it should
-be annual). A farm with no PPR round yet gets one on the first sweep that finds animals to
-dose, which is the deployment day if the herd is already recorded: Q1 and Q17 then need
+(herd-round credit), is running on the farm before that round is issued. PPR and Goat Pox
+come once a year on 15 December (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`,
+from `WHOLE_HERD_SERIES` in `backend/app/services/herd_series.py`). Until a farm has its
+first 15 December round, each 1st and 15th (the 15th in February, June, August and October)
+brings a first PPR round and a first Goat Pox round for the goats the first rounds do not
+hold (her latest first-round listing is on a round nobody skipped, or a person's "Not
+eligible" or "No dose owed" about her dose still stands) and the reach rule does not cover
+(`_ensure_first_rounds` in
+`backend/app/services/cadence.py`), except from 17 November; a farm whose herd is recorded
+gets them at the first 1st or 15th after the release is deployed: Q1 and Q17 then need
 their answers before the release goes out.
 
 | Decision | First affected round | Who decides | Answer |
@@ -92,14 +97,14 @@ Since health-07 a whole-herd round is age-gated by the first-dose age of each of
 programmes (`round_cohort_for_task` in `backend/app/services/health_rounds.py`): a course
 programme's (FMD, PPR and Goat Pox 4 months, ET 2 months) and one outside the course by its
 own template age (HS 4 months, deworming 2 months, a CCPP round the farm declares itself 3
-months). The ET + HS round is therefore still gated at 4 months, by HS's age now, and it
-never leaves an animal out for the course's sake: an animal 4 months or older is on its
-list even while an open young-stock round also asks it for ET, and an ET dose recorded in
-either round counts in both. Old item 6 therefore no longer applies. The decision itself
+months). Since herd-vaccines-01-cadence the May round asks ET only (its key,
+`et_hs_premonsoon_round`, kept), so it is gated at ET's 2 months and, like the FMD, PPR and
+Goat Pox rounds, leaves young kids to the kids' rounds (the checked gates table). Old item 6
+therefore no longer applies. The decision itself
 is [Q5](#q5-hs-and-ccpp-for-kids), decided on 18 December 2026: HS and CCPP become
 conditional programmes, off by default (built by health-07: their tier is CONDITIONAL, so
 neither joins the kids' course nor shows OVERDUE), the January CCPP round goes, and the May
-round asks for ET only. Where HS is enabled it gets a course at 4 months with a booster 4
+round asks for ET only (built by herd-vaccines-01-cadence). Where HS is enabled it gets a course at 4 months with a booster 4
 weeks later. cadence-jan27 has removed the January CCPP round and the January deworming
 round; since health-08-worm-checks the worm checks (1 February, 1 June, 1 August and
 1 October) list goats from 2 months, the age health-07 gave the Deworming template.
@@ -278,8 +283,9 @@ its row stops applying after 6 months of age (`max_age_months`); Deworming is re
 as a DEWORMING, every vaccine as a VACCINE (`validated_template` in
 `backend/app/services/health.py`).
 
-**Whole-herd rounds** (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, plus the
-annual PPR round and the kid-pen count). The age gate leaves out animals with a known or
+**Whole-herd rounds** (`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, from
+`WHOLE_HERD_SERIES` in `backend/app/services/herd_series.py` and the worm checks, plus a
+farm's first PPR and Goat Pox rounds and the kid-pen count). The age gate leaves out animals with a known or
 estimated birth date younger than that. "Pens" are the pens a round lists (`WORM_CHECK_PENS`
 in `backend/app/services/health_rounds.py`), as they stand on the day it is declared.
 "Leaves animals to the kids' rounds" means the round also leaves out an animal the
@@ -289,16 +295,23 @@ young-stock rounds will give that dose; see the [domain model](domain.md#young-s
 <!-- checked:gates -->
 | Round | Title key | Programmes | Age gate (months) | Pens | Leaves animals to the kids' rounds |
 | --- | --- | --- | --- | --- | --- |
-| FMD vaccination round (March, September) | `fmd_vaccination_round` | FMD | 4 | every pen | yes |
-| PPR annual vaccination round | `ppr_vaccination_round` | PPR | 4 | every pen | yes |
-| ET + HS pre-monsoon round (May) | `et_hs_premonsoon_round` | Enterotoxaemia (ET), Haemorrhagic Septicaemia (HS) | 4 | every pen | no |
-| Goat Pox round (November) | `goat_pox_round` | Goat Pox | 4 | every pen | yes |
+| FMD vaccination round (1 March, 1 September) | `fmd_vaccination_round` | FMD | 4 | every pen | yes |
+| ET pre-monsoon round (1 May) | `et_hs_premonsoon_round` | Enterotoxaemia (ET) | 2 | every pen | yes |
+| PPR round (15 December) | `ppr_vaccination_round` | PPR | 4 | every pen | yes |
+| Goat Pox round (15 December) | `goat_pox_round` | Goat Pox | 4 | every pen | yes |
+| First PPR round (a farm's 1st and 15th before its first 15 December round) | `ppr_first_round` | PPR | 4 | every pen | yes |
+| First Goat Pox round (a farm's 1st and 15th before its first 15 December round) | `goat_pox_first_round` | Goat Pox | 4 | every pen | yes |
 | Pre-kidding worm check (February) | `prekidding_worm_check` | Deworming | 2 | PREGNANCY_LATE, DELIVERY, RECOVERY, MALE_KIDS, FEMALE_KIDS | no |
 | Worm check (June, August, October) | `deworming_round` | Deworming | 2 | every pen | no |
 | Kid-pen worm count (from the 15th, as needed) | `kid_pen_worm_count` | Deworming | 2 | MALE_KIDS, FEMALE_KIDS | no |
 <!-- /checked:gates -->
 
-No seasonal round comes in January. The CCPP round that came every January and the
+No seasonal round comes in January. No round comes in November either: since
+herd-vaccines-01-cadence the PPR and Goat Pox rounds come together on 15 December (from the
+15th, never from 1 to 14 December), the May round asks ET only, and a farm's first PPR and
+Goat Pox rounds list the goats the first rounds do not hold (a skipped one puts its goats
+off to the next session, but never a goat a person left out as "Not eligible" or "No dose
+owed"), and never once the farm holds its 15 December round of the vaccine. The CCPP round that came every January and the
 January deworming round were removed by cadence-jan27
 ([CAL-CCPP](#cal-ccpp-the-january-ccpp-round) and
 [CAL-DEWORMING](#cal-deworming-worm-checks-in-place-of-calendar-drenching)). The key of
@@ -546,9 +559,10 @@ whatever its due date: a dose given while a round is open is judged as of its ow
 (`credit_open_rounds`, and a void's re-credit), so it closes that round's ask whatever
 booster or repeat date the vet wrote on it, and no round asks for a second dose days after
 the first (it would count for nothing: doses less than 14 days apart are one dose). A
-pre-kidding ET + TT dose is an ET dose here (Q4). The annual PPR round, until
-herd-vaccines-01-cadence replaces it with the 15 December round, credits against the
-coming 15 December. Before hfu-08 every programme
+pre-kidding ET + TT dose is an ET dose here (Q4). Since herd-vaccines-01-cadence the
+cadence's whole-herd rounds are the series table's own dates, and a farm's first PPR and
+Goat Pox rounds credit by the same rule and are never a programme's next round (the
+anniversary PPR round is deleted). Before hfu-08 every programme
 credited a dose dated within half its repeat interval (the `fraction` rule and its
 `PRECREDIT_REPEAT_FRACTION`, deleted by health-08-worm-checks with migration
 `c8e0a2b4d6f9`), and the next ask came a full cycle later. So:
@@ -641,8 +655,11 @@ date, the juvenile rule (a juvenile dose's own date while it is after the round)
 for worm checks, and the anniversary PPR round credited against the coming 15 December; the outbreak windows and the
 deferrals come with their own clusters); `PRECREDIT_REPEAT_FRACTION` and the `fraction`
 rule deleted, and a worm check's own drench (one given while it is open, wherever it is
-recorded) counting for it, built by health-08-worm-checks. Confidence: medium (rule); high (build
-order). Full record: [Clinical decisions, Q1](clinical-decisions-2026-12.md#q1).
+recorded) counting for it, built by health-08-worm-checks; built by herd-vaccines-01-cadence
+(the cadence's calendar read from the series table, the anniversary PPR round deleted, and a
+farm's first PPR and Goat Pox rounds credited by the reach rule and never a next round).
+Confidence: medium (rule); high (build order). Full record: [Clinical decisions,
+Q1](clinical-decisions-2026-12.md#q1).
 
 ### Q2. Boosters for animals whose only recorded dose is their first in the app
 
@@ -787,8 +804,8 @@ the quarantine day-20 ET + TT dose, recorded as ET, always did. Before hfu-08 th
 rounds and the kid course counted only the Enterotoxaemia (ET) template.
 
 Example: a doe expected to kid on 20 May 2027 gets her two pre-kidding doses on 10 and
-25 April. The 1 May 2027 ET + HS round credits her ET from the 25 April dose (it completes a
-course, 15 days after the first, and reaches the next May round) and asks her for HS only,
+25 April. The 1 May 2027 ET round credits her ET from the 25 April dose (it completes a
+course, 15 days after the first, and reaches the next May round), so it asks her nothing,
 and no ET booster round lists her afterwards: two ET-containing doses. A doe whose second
 pre-kidding dose falls just after 1 May (doses on 17 April and 2 May, due on 27 May) is
 credited by the round from the first, whose booster date is still ahead, so she too gets
@@ -896,9 +913,10 @@ page shows them "not needed" (NOT_APPLICABLE) unless a dose is recorded, never O
 Every whole-herd round is age-gated by the first-dose age of each of its programmes
 (`round_cohort_for_task` in `backend/app/services/health_rounds.py`):
 
-- The ET + HS round leaves out kids under 4 months on its day: HS's first-dose age, 4
-  months since health-07 (ET's is 2). They get ET from the 2-month kids' round and its
-  booster, but HS only at the next May round, when they are 12 to 16 months old.
+- No round asks for HS: since herd-vaccines-01-cadence the 1 May round asks ET only (its
+  key, `et_hs_premonsoon_round`, kept), gated at ET's 2 months, and leaves young kids to the
+  kids' rounds. HS has no round until herd-vaccines-02-conditional adds the farm's switch; an
+  HS round the farm declares itself is gated at HS's 4 months (health-07).
 - HS's booster (4 weeks since health-07) never reaches the duty board: no round asks for
   it on its date, and the schedule page shows it only as the next date of a recorded dose.
 - No round asks for CCPP: the January CCPP round, which had no age gate and listed every
@@ -935,7 +953,8 @@ WOAH HS card <https://www.woah.org/app/uploads/2021/09/haemorrhagic-septicemia.p
 Building clusters: cadence-jan27, health-07, herd-vaccines-01-cadence,
 herd-vaccines-02-conditional; the January CCPP round's removal built by cadence-jan27; HS
 and CCPP as CONDITIONAL programmes (no kids' course, never OVERDUE), HS at 4 months with its
-booster 4 weeks later and every round gated at each programme's age built by health-07.
+booster 4 weeks later and every round gated at each programme's age built by health-07;
+the May round ET only, gated at 2 months, built by herd-vaccines-01-cadence.
 Confidence: low (HS default-off); high (CCPP removal, age gates). Full record: [Clinical
 decisions, Q5](clinical-decisions-2026-12.md#q5).
 
@@ -1129,15 +1148,16 @@ recorded after it counts as open on the arrival day: an early ask, never a misse
 round declared and closed before they arrived gives them nothing: they wait for its next
 cycle, like any later purchase. If an open whole-herd round (for example last year's,
 still open) also lists the batch, both duties ask, and a dose recorded in either counts for
-both. The cadence issues no CCPP round (cadence-jan27 removed the January one), so no
-release joins one or catches one up: only the 1 May ET + HS round, or a CCPP round the farm
-declares itself, leaves a released batch a catch-up. Example: a batch bought on 20 April
-sits out the 1 May ET + HS round; if that round is still open on 3 June the release lists
-the batch in it, and if it closed on 10 May the release puts an HS catch-up round on the
-board on 3 June, 5 days after the day-40 FMD dose. Worked example for a batch bought while
-the round is open: the ET + HS round is declared on 1 May 2027, a batch is bought on 5 May,
-the herd's last dose closes the round on 10 May, and the batch is released on 19 June: the
-release puts an HS catch-up round on the board on 19 June.
+both. The cadence issues no CCPP or HS round (cadence-jan27 removed the January CCPP
+round, and since herd-vaccines-01-cadence the 1 May round asks ET only, which the protocol
+gives), so no cadence round leaves a released batch a catch-up: only a round the farm
+declares itself for HS or CCPP does. Example: the farm declares an HS round on 1 May; a
+batch bought on 20 April sits it out; if that round is still open on 3 June the release
+lists the batch in it, and if it closed on 10 May the release puts an HS catch-up round on
+the board on 3 June, 5 days after the day-40 FMD dose. Worked example for a batch bought
+while the round is open: the farm's HS round is declared on 1 May 2027, a batch is bought on
+5 May, the herd's last dose closes the round on 10 May, and the batch is released on
+19 June: the release puts an HS catch-up round on the board on 19 June.
 
 **Options.**
 
@@ -1459,7 +1479,7 @@ on an owed-dose round. For the rest the duty's review marks her (health-fu-03,
   leaves her out of the live vaccine instead, and the review lists why.
 - On the day-20 ET + Tetanus, a doe whose pre-kidding ET + TT is pending and due within 14
   days of the dose day, or overdue, is marked with its date: give one ET dose and record it
-  once. A herd round's ET (the May ET + HS round, an ET booster round) marks her the same way.
+  once. A herd round's ET (the May ET round, an ET booster and repeat round) marks her the same way.
   Her pre-kidding duty names an ET dose she had within 14 days of the day it can next be
   given, or else the batch's ET + Tetanus date when the two fall within 14 days of each other
   (`_pre_kidding_et_overlap` in `backend/app/services/breeding.py`). The clause is written
@@ -1646,26 +1666,33 @@ record: [Clinical decisions, Q16](clinical-decisions-2026-12.md#q16).
 **Current behaviour.** The PPR template's `repeat_months` is 36 (`VACCINE_TEMPLATES` in
 `backend/app/seed.py`, since health-07), noted "Live vaccine. Kids at 4 months with Goat
 Pox (other side of the neck); again at 7 months if the first was under 6 months, never
-June-September. Adults every 3 years. 1 ml under the skin; mix on site, on ice, use within 1
-hour. Record every camp dose." Migration `a7c9e1b3d5f8` rewrote the 12 noted "Core
-vaccine; annual revaccination (department camp schedule)", which followed the department
-camps' yearly schedule, and migration `b9d1f3a5c7e2` (dated-repeats-and-young-stock-guards)
-rewrote health-07's note where it still stood, naming the kids' second dose. The template sets two things: the schedule page's
+June-September. Adults every 3 years. 1 ml under the skin; mix with its chilled diluent on
+site, keep on ice, use within 1 hour; a new needle for every goat. Record every camp dose."
+Migration `a7c9e1b3d5f8` rewrote the 12 noted "Core vaccine; annual revaccination
+(department camp schedule)", which followed the department camps' yearly schedule,
+migration `b9d1f3a5c7e2` (dated-repeats-and-young-stock-guards) rewrote health-07's note
+where it still stood, naming the kids' second dose, and migration `c9e1a3b5d7f0`
+(herd-vaccines-01-cadence) added the chilled diluent and the needle rule. The template sets two things: the schedule page's
 next PPR date, 36 months after the last dose (`vaccination_schedule_for_animal` in
 `backend/app/services/health.py`), and, through Q1's reach rule (hfu-08), how far back a
 round credits an adult dose: while its 36-month repeat date reaches the coming 15 December
-less 28 days, about the last two years and 28 days. The annual PPR round
-does not read the template: `_ensure_ppr_round` in `backend/app/services/cadence.py` puts
-each round on the board 12 months after the due date of the farm's last PPR round, a 12
-written in the code (herd-vaccines-01-cadence replaces it with the 15 December round). Each
-round leaves out kids under 4 months and kids the kids' rounds will dose (the checked gates
-table), and credits a PPR dose inside Q1's credit window (the reach rule since hfu-08):
+less 28 days, about the last two years and 28 days. The PPR round comes once a year on
+15 December, with the Goat Pox round (`_CALENDAR_ROUNDS` in
+`backend/app/services/cadence.py`, from `WHOLE_HERD_SERIES` in
+`backend/app/services/herd_series.py`; herd-vaccines-01-cadence deleted the anniversary
+round), and until a farm has its first 15 December round its first PPR rounds come at its
+1st and 15th sessions (`_ensure_first_rounds`), each listing the goats the first rounds do
+not hold (a skipped one puts its goats off to the next session, but never a goat a person
+left out as "Not eligible" or "No dose owed"). Each round leaves out kids under 4 months and kids the kids' rounds will dose
+(the checked gates table), and credits a PPR dose inside Q1's credit window (the reach rule since hfu-08):
 the day-10 dose of the quarantine protocol, or a camp dose recorded on the animal (a dose
 given under 6 months only while the animal is under 7 months). PPR is a live vaccine with
 no booster; the kids' course gives the first dose at 4 months (Q6). Before health-07 the domain model's
 list of core vaccines called the annual round the app default, to be confirmed with the
 local veterinary and public-health programme before deployment: this is that decision. It
-now gives PPR every 3 years on the template, the herd round still yearly.
+now gives PPR every 3 years on the template, and the yearly 15 December round asks only the
+adults whose dose no longer reaches it (about 3 years apart), the kids it does not leave to
+the kids' rounds and the goats no earlier round dosed.
 
 Since herd-round-deferrals-and-spacing the one deferral rule (`deferral_for` in
 `backend/app/services/vaccine_deferrals.py`) leaves out of a PPR list a doe from gestation
@@ -1723,7 +1750,10 @@ herd-round-deferrals-and-spacing; the kids' second dose at 7 months for a first 
 6 months, never June to September, built by dated-repeats-and-young-stock-guards (its
 repair 1: never June to September judged by the dose on its dose day, on every list of the
 herd, the kids' rounds, the owed rounds and the records but a round a person declares,
-owed from 10 October; owner research item R39 under the known gap).
+owed from 10 October; owner research item R39 under the known gap); the 15 December round
+with goat pox in place of the anniversary round (deleted), a farm's first PPR rounds at its
+1st and 15th sessions until its first 15 December round, and the note's chilled diluent and
+new needle for every goat built by herd-vaccines-01-cadence.
 Confidence: medium. Full record: [Clinical decisions,
 Q17](clinical-decisions-2026-12.md#q17).
 
@@ -1773,7 +1803,7 @@ the vet's word:
   by hand. If not, the first sweep after the release issues April's with them, 40 days
   after it. So a round dose on day 5 is boosted about 40 to 70 days later, where the
   day-40 duty would have given the second dose 35 days after it. Goat Pox has no booster
-  since health-07 (Q3): a November Goat Pox round dose on day 5 is the animal's whole
+  since health-07 (Q3): a 15 December Goat Pox round dose on day 5 is the animal's whole
   course, and the day-30 duty, which would have given it 25 days after that dose, leaves it
   out.
 
@@ -2078,8 +2108,8 @@ ADVISORY one shows "not needed" (NOT_APPLICABLE) until a dose is recorded, then 
 upcoming once its next date has passed. The kids' course is the CORE programmes with a
 first-dose age (FMD, PPR, Goat Pox and ET), as `load_course` in
 `backend/app/services/young_stock.py` builds it. No farm switch turns a CONDITIONAL
-programme on yet, the deworming and ET + HS rounds still come on every farm (the checked
-gates table), and no duty asks for tetanus after a wound, surgery or a hard kidding
+programme on yet: the worm checks and the May ET round come on every farm, and no round
+asks for HS (the checked gates table); and no duty asks for tetanus after a wound, surgery or a hard kidding
 (herd-vaccines-02-conditional builds both).
 
 **Answer.** Decided 2026-12-18: CORE: FMD, PPR, ET, Goat Pox, ET + TT pre-kidding.
@@ -2205,7 +2235,9 @@ dated-repeats-and-young-stock-guards.
 ### CAL-FMD. FMD rounds
 
 **Current behaviour.** FMD rounds come on 1 March and 1 September (`_CALENDAR_ROUNDS` in
-`backend/app/services/cadence.py`) for animals from 4 months, and the FMD template is 4 /
+`backend/app/services/cadence.py`, read since herd-vaccines-01-cadence from
+`WHOLE_HERD_SERIES` in `backend/app/services/herd_series.py`, each round declaring FMD as
+its one component) for animals from 4 months, and the FMD template is 4 /
 4 / 6 since health-07 (the checked tables). Since herd-round-deferrals-and-spacing the one
 deferral rule (`deferral_for` in `backend/app/services/vaccine_deferrals.py`) leaves out of
 every FMD list a goat within `FMD_CLOSTRIDIAL_SPACING_DAYS` (7) of an ET, ET + TT, tetanus or
@@ -2256,14 +2288,23 @@ herd-vaccines-01-cadence, medicine-register; the 4 / 4 / 6 template and the roun
 4 months built by health-07; the blemish caution at sale built by medicine-register; the
 doses left out and owed (early pregnancy, the weeks around kidding, ET within 7 days, fever
 or illness, males ready for sale, the Qurbani lot within 60 days) built by
-herd-round-deferrals-and-spacing. Confidence: medium. Full record: [Clinical decisions,
-CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
+herd-round-deferrals-and-spacing; built by herd-vaccines-01-cadence (the rounds read from
+the series table, FMD their one component, set by the server). Confidence: medium. Full record:
+[Clinical decisions, CAL-FMD](clinical-decisions-2026-12.md#cal-fmd).
 
 ### CAL-ET-HS. The May ET round, and HS
 
-**Current behaviour.** The ET + HS pre-monsoon round comes on 1 May and asks every animal
-from 4 months for both vaccines (the checked gates table); a pregnant doe stays on its
-list whatever her pre-kidding duties (Q4). Since dated-repeats-and-young-stock-guards the
+**Current behaviour.** The May round comes on 1 May and, since herd-vaccines-01-cadence,
+asks ET only: its key, `et_hs_premonsoon_round`, is kept, its one component is
+Enterotoxaemia (ET), it lists
+animals from ET's 2 months and leaves young kids to the kids' rounds (the checked gates
+table), and its title says to finish by 31 May. No round asks for HS. Its ET note (the
+template's, shown beside the round panel once ET is picked) gives the dose: 2 ml under the
+skin of the neck, from the ET + TT vial. The one deferral rule leaves out the Qurbani lot
+in the 28 days before Bakrid (caught up on Bakrid + 7, [CAL-BAKRID](#cal-bakrid-the-bakrid-guard-and-meat-withdrawals))
+and a doe in her quiet period; a pregnant doe otherwise stays on its list whatever her
+pre-kidding duties (Q4), and the B does whose kidding is near are not left out yet
+(pregnancy-et-planner). Since dated-repeats-and-young-stock-guards the
 growing stock's dated ET repeats (meat males 3 months after the course, then every 4;
 young females every 4) come in the kids' booster-and-repeat round of their month, and the
 May round credits a stamped protocol date more than 28 days after its day (Known gap).
@@ -2276,12 +2317,17 @@ females 4 months); HS round only where enabled. Sources: IVRI 2025
 herd-vaccines-01-cadence, dated-repeats-and-young-stock-guards,
 herd-round-deferrals-and-spacing, pregnancy-et-planner; the growing stock's dated ET
 repeats (males 3 then 4 months, females 4 months) built by
-dated-repeats-and-young-stock-guards. Confidence: medium. Full record:
+dated-repeats-and-young-stock-guards; the 1 May round ET only, gated at 2 months, its title
+'finish by 31 May', the Qurbani lot left out and caught up after Bakrid, and no HS round,
+built by herd-vaccines-01-cadence. Confidence: medium. Full record:
 [Clinical decisions, CAL-ET-HS](clinical-decisions-2026-12.md#cal-et-hs).
 
 ### CAL-GOAT-POX. Goat Pox
 
-**Current behaviour.** The Goat Pox round comes on 1 November for animals from 4 months,
+**Current behaviour.** Since herd-vaccines-01-cadence the Goat Pox round comes on
+15 December, with the PPR round (from the 15th; there is no November round), for animals
+from 4 months; until a farm has its first 15 December round its first Goat Pox rounds come
+at its 1st and 15th sessions (`_ensure_first_rounds` in `backend/app/services/cadence.py`);
 the template is 4 / none / 36 since health-07 (a first dose at 4 months, no booster, then
 every 3 years), and the quarantine protocol gives Goat Pox to every bought animal on day 30.
 Since herd-round-deferrals-and-spacing no round or duty doses a doe that may be in kid: the
@@ -2311,7 +2357,9 @@ herd-round-deferrals-and-spacing, dated-repeats-and-young-stock-guards, quaranti
 herd-vaccines-01-cadence, herd-vaccines-02-conditional; the 4 / none / 36 template built
 by health-07; no goat pox in any possible pregnancy, owed after kidding + 14, an open scan or
 a move out of the breeding and pregnancy pens, built by herd-round-deferrals-and-spacing;
-the kids' second dose at 7 months built by dated-repeats-and-young-stock-guards.
+the kids' second dose at 7 months built by dated-repeats-and-young-stock-guards; the
+15 December round with PPR (no November round) and a farm's first Goat Pox rounds built by
+herd-vaccines-01-cadence.
 Confidence: medium (low for the 36-month interval). Full record: [Clinical
 decisions, CAL-GOAT-POX](clinical-decisions-2026-12.md#cal-goat-pox).
 
@@ -2547,7 +2595,14 @@ FMD goes first and his ET, ET + TT, tetanus or Black Quarter dose waits 7 days a
 after the last regular FMD session before the hold a lot-only 'Owed FMD doses' list asks his
 owed FMD (`_pre_hold_fmd_festival`), so the 2027 lot gets its FMD by 17 March and the 2028
 lot keeps its 1-5 March FMD, with its pulled-forward ET a week later and before the 28-day
-hold.
+hold. Since herd-vaccines-01-cadence the 1 May ET round, the 15 December PPR and Goat Pox
+rounds and a farm's first PPR and Goat Pox rounds are such lists: a lot male each would ask
+is left out with a BAKRID_VACCINE or BAKRID_FMD row of the one rule, and the catch-up day's
+owed-dose round asks every held dose (Bakrid + 7, whatever the month: on the May round's own
+day in a year when Bakrid falls on 24 April, and a week after a December Bakrid). The sweep's refresh writes
+the same row on an open kids', booster or owed list when the hold opens mid-round; no
+reason text is read. A dose the kids' rounds never listed because a hold covered their week
+comes in the next month's kids' round.
 
 **Answer.** Decided 2026-12-18: One guard module: no vaccine 28 days and no FMD 60 days
 before Bakrid, no product whose withdrawal ends after it (closantel 56: none from 22 Mar
@@ -2568,7 +2623,9 @@ forward into the last kids' round before the 28 day hold, and the kids' second d
 male ready for market only while he is held for Bakrid, built by
 dated-repeats-and-young-stock-guards. The lot's FMD first in the week before its 60 days
 without FMD, and the lists that ask an owed FMD dose on the days before that hold, built by
-dated-repeats-and-young-stock-guards repair 1 (owner items R2, R37, R43).
+dated-repeats-and-young-stock-guards repair 1 (owner items R2, R37, R43). The May ET
+round's, the 15 December rounds' and a farm's first rounds' lot males held by the one rule
+and asked on Bakrid + 7, built by herd-vaccines-01-cadence.
 Confidence: medium (high for the 28-day default and prohibited list). Full record: [Clinical decisions,
 CAL-BAKRID](clinical-decisions-2026-12.md#cal-bakrid).
 

@@ -292,7 +292,10 @@ vaccination or deworming duty chooses it.
   workflow duties do not count.
 - **Cadence rounds**: the background maintenance worker materializes the farm's
   recurring husbandry calendar; task-board reads do not create duties. The calendar
-  includes vaccination rounds by season (FMD Sep/Mar, ET+HS pre-monsoon, Goat Pox Nov),
+  includes the whole-herd vaccination rounds (FMD 1 March and 1 September, ET 1 May, PPR
+  and Goat Pox 15 December, all from `WHOLE_HERD_SERIES` in
+  `backend/app/services/herd_series.py`; a farm's first PPR and Goat Pox rounds at its 1st
+  and 15th sessions until its first 15 December round, herd-vaccines-01-cadence),
   worm checks (health-08-worm-checks: a pre-kidding check of the late-pregnant, kidding,
   nursing and kid pens on 1 February, and every pen on 1 June, 1 August and 1 October,
   each issued in its own month only; June to October a check also scores every goat from
@@ -450,13 +453,14 @@ vaccination or deworming duty chooses it.
   release then puts one catch-up round on the duty board, due that day
   (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
   only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
-  animals that round did not list, past that round's age gate (ET + HS: 4 months). The
-  cadence issues no CCPP round (cadence-jan27), so a catch-up asks for HS after the May
-  ET + HS round, or for CCPP only after a CCPP round the farm declared itself.
-  Example: the ET + HS round is declared on 1 May, a batch is bought on 5 May, the herd's
-  last dose closes the round on 10 May, and the batch is released on 19 June: the
-  release puts an HS catch-up round on the board on 19 June. If an open whole-herd round
-  (for example last year's ET + HS round, still open for one animal never dosed, which
+  animals that round did not list, past that round's age gate (HS: 4 months). No
+  cadence round asks a vaccine the protocol does not give (cadence-jan27 removed the CCPP
+  round, and since herd-vaccines-01-cadence the May round asks ET only), so a catch-up
+  comes only after a round the farm declared itself for HS or CCPP. Example: the farm's HS
+  round is declared on 1 May, a batch is bought on 5 May, the herd's last dose closes the
+  round on 10 May, and the batch is released on 19 June: the release puts an HS catch-up
+  round on the board on 19 June. If an open whole-herd round
+  (for example last year's HS round, still open for one animal never dosed, which
   the release joins) also lists the batch, both duties ask, and a dose recorded in
   either counts for both (`credit_open_rounds`); each round's row
   names the other (also asked by), so give it once. The catch-up round is issued all the
@@ -514,8 +518,8 @@ vaccination or deworming duty chooses it.
   from about the 28 days before them (no adult goes more than one interval and 28 days
   between doses: FMD 6 months, ET 12 months), and a PPR or Goat Pox round credits an adult
   dose from about the last two years and 28 days (the 3-year cycle), so a government camp
-  dose is not repeated. The annual PPR round credits against the coming 15 December until
-  herd-vaccines-01-cadence moves it there. Deworming has no repeat since health-07 and its
+  dose is not repeated. A farm's first PPR and Goat Pox rounds credit by the same rule
+  and are never a next round. Deworming has no repeat since health-07 and its
   rule is `none`: a worm check credits no earlier drench, only its own (a drench given
   while it is open, wherever it is recorded, so a goat two open checks list is not
   drenched twice). A programme with no rule (the pre-kidding course, Tetanus, the drench,
@@ -572,9 +576,9 @@ vaccination or deworming duty chooses it.
   the farm's repeat (PPR and Goat Pox 3 years, FMD 6 months, ET 12 months) can make the
   next round give the dose again (a PPR-EP camp dose recorded with the slip's yearly date
   is given again on 15 December). A pre-kidding ET + TT dose counts as an ET dose here
-  (Q4), and an ET + TT dose can only credit ET, so the pre-monsoon ET+HS round always
-  asks for HS. A round whose every target is already covered closes at once without
-  anyone's name on it, so it still counts for its month and for the PPR anniversary. Both
+  (Q4), and an ET + TT dose can only credit ET, and the May ET round asks ET only. A round
+  whose every target is already covered closes at once without anyone's name on it, so it
+  still counts for its occurrence. Both
   clinical defaults here were decided on 18 December 2026
   ([Clinical sign-off](clinical-signoff.md) Q1 and Q3) and are built: the reach rule
   replaced the half-interval window (hfu-08),
@@ -583,8 +587,9 @@ vaccination or deworming duty chooses it.
   a single Goat Pox dose.
 - **Deferral while only quarantine stock exists**: if a farm's only animals are a purchase
   batch in quarantine, the sweep creates no vaccination or deworming round, because such
-  a round could never be completed. After release, the next sweep creates the deferred
-  PPR round and any missed round of the current cycle (due at its month end). Each is
+  a round could never be completed. After release, the next sweep creates the farm's
+  first PPR and Goat Pox rounds at its next 1st or 15th session (or the 15 December
+  rounds) and any missed round of the current cycle (due at its month end). Each is
   credited with the protocol doses that complete a course (PPR, deworming), and with a
   single FMD, ET+TT or Goat Pox protocol dose whose booster date is still ahead (a round
   every released animal is credited for closes at once). A round declared on or after
@@ -655,7 +660,10 @@ vaccination or deworming duty chooses it.
      vaccine gates by age "— listed animals only (young kids get it in the kids' rounds)"
      in place of "— all animals", keeping its year. An ET + HS round from before title
      keys gets "— listed animals only (kids too young for ET get it in the kids'
-     rounds)", as the current ET + HS title says: the kids' rounds give ET, not HS. A
+     rounds)", as the keyed ET + HS title said before herd-vaccines-01-cadence made the
+     May round ET only: the kids' rounds give ET, not HS. A keyed ET + HS round from
+     before then gets the same words in place of "— all animals", not the May round's
+     ET-only title (a repaired title never names other vaccines). A
      CCPP, HS or deworming round from before title keys keeps its words: the kids' rounds
      do not give those.
 
@@ -1051,7 +1059,7 @@ the last of the clusters that build what changes them.
   round thus asks for a booster from a week before its date, never before day 14,
   whether the animal is in its cohort or added by hand. Coverage points at the real
   health event.
-- **Recording.** Each programme is recorded on its own, per pen, as for the ET + HS round:
+- **Recording.** Each programme is recorded on its own, per pen, as for any round of two vaccines:
   pick the component in the round panel, review the pen, record. The vaccines of one
   round can be given on separate visits if the vet wants them spaced; the round closes
   when every target has every programme, a deferral or an attributed exclusion.
@@ -1102,7 +1110,7 @@ the last of the clusters that build what changes them.
 - **Age gate.** A whole-herd round leaves out an animal with a known or estimated birth
   date (the estimated one when no date of birth is recorded) that is younger than the
   largest first-dose age among the round's programmes (health-07): the FMD, PPR and Goat
-  Pox rounds at 4 months, the ET + HS round at 4 months (HS's age; ET's is 2), the worm
+  Pox rounds at 4 months, the May ET round at 2 months (ET's age), the worm
   checks at 2 months (the pre-kidding check and the kid-pen count only in their pens),
   and a CCPP round the farm declares itself at CCPP's placeholder 3 months (the cadence
   issues none since cadence-jan27).
@@ -1134,16 +1142,14 @@ the last of the clusters that build what changes them.
     booster round could still take the animal. An older open round is an overdue duty,
     not the course giving the dose: a May FMD booster round nobody worked does not keep
     the kid off September's FMD pen list, and a May 4-month round still short of Goat
-    Pox does not keep it off November's Goat Pox round;
-  - the ET + HS round takes every animal old enough for ET, because only it asks for
-    HS;
+    Pox does not keep it off December's Goat Pox round;
   - a young-stock round leaves out an animal another open round, of any age, already
     asks for every dose this round would, while next month's round could take it: the
     animal already has that duty on the board, and re-issuing the same course step
-    would only list the same dose again. A kid of 4 months or more due its ET booster in
-    May gets it in the ET + HS round, together with HS, and is left out of the ET booster
-    round.
-- **Who the herd round is for.** The FMD, PPR and ET + HS duties read "listed animals
+    would only list the same dose again. A kid due its ET booster on 1 May that no open
+    booster round asks gets it in the May ET round and is left out of May's booster and
+    repeat round (one ask).
+- **Who the herd round is for.** The FMD, PPR, Goat Pox and ET duties read "listed animals
   only (young kids get it in the kids' rounds)", and the round panel says how many
   animals the round leaves to the kids' and booster rounds: dose only the animals on
   the round's list, never a whole kids' pen.
@@ -1153,7 +1159,7 @@ the last of the clusters that build what changes them.
   young-stock round, the recent-dose rule for a whole-herd round), as of the later of
   the dose date and the round's due date. The coverage points at the real event. So
   where two open rounds do list one animal for the same vaccine (an animal still in an
-  open April ET booster round when the May ET + HS round is declared), recording it in
+  open April ET booster round when the May ET round is declared), recording it in
   either round removes it from the other's pen review, and a round whose last dose is
   given this way closes itself, attributed to nobody. A dose dated long before the
   round (entered late) counts only as the round's own snapshot would have counted it.
@@ -1164,10 +1170,9 @@ the last of the clusters that build what changes them.
   round's list in the morning and entered at night is not given again from the other
   round's pen review in the afternoon.
 - **Known gaps.** HS and CCPP are CONDITIONAL programmes since health-07, off by default
-  (register Q5), so neither is in the kid course. A kid younger than 4 months at the May
-  round gets its first HS at the next May round (the ET + HS round panel says so: the
-  kids' rounds give the kids it leaves out ET, and HS waits for next year's round unless
-  the vet adds them). No round asks for CCPP: cadence-jan27 removed the January CCPP
+  (register Q5), so neither is in the kid course, and no round asks for HS: since
+  herd-vaccines-01-cadence the May round asks ET only, and HS waits for
+  herd-vaccines-02-conditional's farm switch. No round asks for CCPP: cadence-jan27 removed the January CCPP
   round, which gave a kid of any age its dose, even one too young for it to work well. A
   farm switch that turns a conditional programme on, and with it its course and its May
   round, is herd-vaccines-02-conditional's to build.
@@ -1366,13 +1371,14 @@ when her last kid dies, gets an udder check every day for 14 days while she drie
   Accountant preset) can enter one. The crew's Add stock dialog has no price field and
   tells them to hand the bill to the owner or accountant.
 - Core vaccines (CORE programmes since health-07, register H07-TIERS): FMD (6-monthly,
-  Sep/Mar), PPR (every 3 years on the template; the PPR herd round still comes yearly until
-  the 15 December round ships), ET (annual, pre-monsoon), Goat Pox (every 3 years, no
-  booster), plus pre-kidding ET+TT 4–6 weeks before due date. Only these are due by age and
+  Sep/Mar), PPR (every 3 years on the template; the PPR herd round comes once a year on
+  15 December, with Goat Pox, and asks only the goats whose dose no longer reaches it), ET
+  (annual, the 1 May round, ET only from 2 months), Goat Pox (every 3 years, no booster),
+  plus pre-kidding ET+TT 4–6 weeks before due date. Only these are due by age and
   interval, and only they show OVERDUE on an animal's schedule page. HS, CCPP and anthrax
-  are conditional, off by default: HS (first dose 4 months) (the May ET + HS round lists
-  kids from 4 months; see [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids)
-  Q5) is still asked by that round until it becomes ET-only. Tetanus, deworming and the
+  are conditional, off by default: HS (first dose 4 months) only on a farm that enables
+  it: no round asks for HS by default (see
+  [Clinical sign-off](clinical-signoff.md#q5-hs-and-ccpp-for-kids) Q5). Tetanus, deworming and the
   coccidiosis drench (a TREATMENT, for kids of 1 to 6 months) are triggered by a wound, a
   check or a sign, never by the calendar; black quarter and Johne's are advisory.
   Deworming: worm checks, never a calendar drench (health-08-worm-checks): on 1 February

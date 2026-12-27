@@ -84,12 +84,12 @@ def _load_gaps() -> dict[str, Any]:
     return runpy.run_path(str(GAP_SCRIPT), run_name="health_fu_05_gap_report")
 
 
-async def _report(script: dict[str, Any], farm_id: int) -> tuple[Any, list[str]]:
+async def _report(
+    script: dict[str, Any], farm_id: int, *, as_of: date = FARM_DAY
+) -> tuple[Any, list[str]]:
     printed: list[str] = []
     emit: Callable[[str], None] = printed.append
-    (gaps,) = await script["report"](
-        get_sessionmaker(), farm_ids=[farm_id], as_of=FARM_DAY, emit=emit
-    )
+    (gaps,) = await script["report"](get_sessionmaker(), farm_ids=[farm_id], as_of=as_of, emit=emit)
     return gaps, printed
 
 
@@ -171,40 +171,48 @@ async def test_a_vet_hold_on_the_kids_round_shows_on_the_herd_rounds_that_still_
     the PPR and Goat Pox herd rounds. Excluded from the kids' round with
     'Weak, vet to see', its PPR and Goat Pox lines still name the herd rounds
     that ask, and now also the hold, so nobody doses it before the vet has
-    seen it."""
+    seen it.
+
+    herd-vaccines-01-cadence re-baseline: the PPR and Goat Pox herd rounds
+    come on 15 December (no November Goat Pox round, no anniversary PPR
+    round), so the probe moves one month on: the report and the sweep run on
+    15 Dec 2026 and the kid is born 2025-12-06 (4-month date 2026-04-06, in
+    December's window only), so December's 4-month kids' round and the
+    15 December rounds ask it."""
     script = _load_gaps()
     headers, farm_id = await _farm(client)
+    farm_day, month = date(2026, 12, 15), date(2026, 12, 1)
     kid = json_int(
-        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2025, 11, 6)))["id"]
+        (await make_kid(client, headers, "KID-LAST", sex="F", born=date(2025, 12, 6)))["id"]
     )
     await make_animal(client, headers, "DOE", date_of_birth="2023-01-15")
-    freeze_business_date(monkeypatch, FARM_DAY)
+    freeze_business_date(monkeypatch, farm_day)
     await run_ensure(farm_id)
     four_month = await _four_month_round(farm_id)
     (ppr_round,) = await herd_rounds(farm_id, "ppr_vaccination_round")
     (pox_round,) = await herd_rounds(farm_id, "goat_pox_round")
     await _exclude(client, headers, four_month, kid, "Weak, vet to see")
 
-    gaps, printed = await _report(script, farm_id)
+    gaps, printed = await _report(script, farm_id, as_of=farm_day)
 
     due = {item.programme: item for item in gaps.first_doses if item.animal_id == kid}
     assert (due["Goat Pox"].asked_by, due["PPR"].asked_by) == (pox_round.id, ppr_round.id)
     for programme in ("PPR", "Goat Pox"):
         assert due[programme].excluded == script["ExcludedFrom"](
-            four_month, NOV, FIRST_DOSE, "Weak, vet to see", programme
+            four_month, month, FIRST_DOSE, "Weak, vet to see", programme
         )
     rows = _section(printed, script["SECTION_FIRST_DOSES"])
     hold = (
-        'excluded_from="November 2026" excluded_series=young_stock_first_dose_round '
+        'excluded_from="December 2026" excluded_series=young_stock_first_dose_round '
         'excluded_reason="Weak, vet to see"'
     )
     assert (
-        'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-03-06 '
-        f'age_months=12 round="November 2026" series=goat_pox_round {hold}'
+        'tag="KID-LAST" bucket=FEMALE_KIDS programme="Goat Pox" first_dose=2026-04-06 '
+        f'age_months=12 round="December 2026" series=goat_pox_round {hold}'
     ) in rows
     assert (
-        'tag="KID-LAST" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-03-06 '
-        f'age_months=12 round="November 2026" series=ppr_vaccination_round {hold}'
+        'tag="KID-LAST" bucket=FEMALE_KIDS programme="PPR" first_dose=2026-04-06 '
+        f'age_months=12 round="December 2026" series=ppr_vaccination_round {hold}'
     ) in rows
 
     # main() counts the section-2 lines and says what to do with them.

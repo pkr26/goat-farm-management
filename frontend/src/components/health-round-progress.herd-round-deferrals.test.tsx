@@ -263,6 +263,32 @@ describe("leaving a goat out, by kind", () => {
   });
 });
 
+// herd-vaccines-01-cadence verification round 1 (HV-R1-F4): choosing 'Not
+// eligible' says how long the decision holds and which record a possible
+// pregnancy or a wrong age needs instead; no other kind shows it.
+describe("the 'Not eligible' hint", () => {
+  it.each(["en", "te"] as const)("shows only while 'Not eligible' is chosen (%s)", async (language) => {
+    const user = userEvent.setup();
+    renderPanel(round(), { language });
+    await user.click(await roundTick("BUCK-6"));
+    expect(screen.queryByTestId("round-exclusion-not-eligible-hint")).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByTestId("round-exclusion-kind-select"), "NOT_ELIGIBLE");
+    const catalog: Readonly<Partial<Record<string, string>>> = language === "en" ? en : te;
+    const hint = catalog["health.round.exclusionKindNotEligibleHint"] ?? "";
+    expect(hint).not.toBe("");
+    expect(screen.getByTestId("round-exclusion-not-eligible-hint")).toHaveTextContent(hint);
+    await user.selectOptions(screen.getByTestId("round-exclusion-kind-select"), "OTHER");
+    expect(screen.queryByTestId("round-exclusion-not-eligible-hint")).not.toBeInTheDocument();
+  });
+
+  it("names the 15 December round, the pregnancy record and the birth-date correction", () => {
+    const hint = en["health.round.exclusionKindNotEligibleHint"];
+    expect(hint).toContain("on a farm's first PPR or goat pox round, that is the 15 December round");
+    expect(hint).toContain("have her pregnancy recorded instead (from an estimated service date)");
+    expect(hint).toContain("correct her birth date");
+  });
+});
+
 describe("a dose a decision on another list ended (verification round 3, RI12)", () => {
   // Verification round 3 replaced repair 1's refusal (an ending kind was
   // refused while an owed list asked her, and the redirect left the other

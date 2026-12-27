@@ -1152,6 +1152,11 @@ async def test_o_corrections_each_later_fact_that_ends_a_reason_lists_her_at_the
     is listed at the first session after her reason ends: B and S on
     15 Nov, H and Q on 1 Dec; none twice.
 
+    herd-vaccines-01-cadence re-baseline: the Goat Pox herd round comes on
+    15 December, so the 1 Nov 2026 round is this farm's first Goat Pox round
+    (goat_pox_first_round, the first session of a farm with no 15 December
+    round yet); the one deferral rule and the owed sessions are the same.
+
     matrix: HRDS-O-CORRECTIONS, HRDS-O-CORRECTIONS-HOLD, HRDS-O-CORRECTIONS-ABORTION
     matrix: HRDS-O-CORRECTIONS-SCAN, HRDS-O-CORRECTIONS-RESTING
     """
@@ -1172,7 +1177,7 @@ async def test_o_corrections_each_later_fact_that_ends_a_reason_lists_her_at_the
     )
     await hold_action(farm_id, held, "PLACED", date(2026, 10, 25), held=True)
     await sweep_on(monkeypatch, farm_id, date(2026, 11, 1))
-    pox = await latest_round(farm_id, "goat_pox_round")
+    pox = await latest_round(farm_id, "goat_pox_first_round")
     rows = await rows_of(pox.id)
     assert {key: row.reason for key, row in rows.items()} == {
         (breeding, GOAT_POX): "LIVE_VACCINE_POSSIBLE_PREGNANCY",
@@ -2919,9 +2924,12 @@ def test_r2_the_owed_list_and_quarantine_procedures_carry_the_approved_crew_line
     text = (BACKEND_DIR.parent / "docs" / "field-workflows.md").read_text()
     owed = _guide_section(text, "Working an Owed doses list")
     quarantine = _guide_section(text, "A pregnant doe in quarantine")
+    # herd-vaccines-01-cadence re-baseline (pa-23 part 1): the handling of
+    # PPR and goat pox in one handling, on opposite sides of the neck, has one
+    # wording, in 'Before you vaccinate' step 5; P2 points to its steps 2 to 7.
     missing = [
         phrase
-        for phrase in ("opposite sides of the neck", "leave it open", "own boots and tools")
+        for phrase in ("steps 2 to 7", "leave it open", "own boots and tools")
         if phrase not in owed
     ]
     if "skip" not in owed.lower():

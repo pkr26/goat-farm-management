@@ -450,19 +450,25 @@ async def test_purchased_animal_gets_the_booster_its_quarantine_fmd_dose_needs(
 async def test_herd_rounds_exclude_kids_below_component_age(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The November Goat Pox round leaves out a 3-month kid (Goat Pox is first
-    given at 4 months since health-07). The May ET+HS round is gated at the
-    oldest first-dose age of its programmes, HS's 4 months (ET's is 2): a
-    5-month kid is in it (ET as its first dose, plus HS) and no young-stock
-    ET round asks it again; a kid under 4 months is left out and gets ET
-    from the course's 2-month ET round."""
+    """The 15 December Goat Pox round leaves out a 3-month kid (Goat Pox is
+    first given at 4 months since health-07), and so does the PPR round.
+
+    herd-vaccines-01-cadence re-baseline: the Goat Pox round moved from
+    November to 15 December (so the kid is born 1 September, not 1 August,
+    to be 3 months old on it), and the May round asks ET only, gated at ET's
+    2 months: a 5-month kid with no ET dose and a kid under 4 months are
+    both left to the course (next month's 2-month ET round could still take
+    them), so May's 2-month ET round lists both and the herd round neither.
+    Before, the ET + HS round's 4-month gate (HS) took the 5-month kid (ET
+    as its first dose, plus HS) and left only the younger one to the
+    course."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 1, 1))
     adult = await make_animal(client, headers, "ADULT-1")
-    young = await make_kid(client, headers, "KID-3M", sex="M", born=date(2025, 8, 1))
+    young = await make_kid(client, headers, "KID-3M", sex="M", born=date(2025, 9, 1))
 
-    freeze_business_date(monkeypatch, date(2025, 11, 3))
+    freeze_business_date(monkeypatch, date(2025, 12, 15))
     await run_ensure(farm_id)
     (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
     assert await round_target_ids(goat_pox.id) == [adult["id"]]
@@ -474,20 +480,20 @@ async def test_herd_rounds_exclude_kids_below_component_age(
     under_four = await make_kid(client, headers, "KID-UNDER-4M", sex="M", born=date(2026, 1, 10))
     freeze_business_date(monkeypatch, date(2026, 5, 4))
     await run_ensure(farm_id)
-    (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    targets = await round_target_ids(et_hs.id)
-    assert five_month["id"] in targets
+    (et_round,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
+    assert et_round.title_args["components"] == [ET]
+    targets = await round_target_ids(et_round.id)
     assert adult["id"] in targets
+    assert five_month["id"] not in targets
     assert under_four["id"] not in targets
-    # The 5-month kid's ET comes from the ET + HS round, so no young-stock ET
-    # round asks it as well; the kid under 4 months (2 months on 10 Mar) gets
-    # its ET from May's 2-month ET round.
+    # Both kids get their first ET from May's 2-month ET round (the course
+    # then asks the booster), so the herd round asks neither.
     (may_et,) = [
         task
         for task in await first_dose_rounds(farm_id, [ET])
         if task.title_args.get("month") == "May"
     ]
-    assert five_month["id"] not in await round_target_ids(may_et.id)
+    assert five_month["id"] in await round_target_ids(may_et.id)
     assert under_four["id"] in await round_target_ids(may_et.id)
 
 

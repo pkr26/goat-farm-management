@@ -617,7 +617,9 @@ def test_the_timing_sentence_is_written_once_and_repeated_word_for_word() -> Non
     assert TIMING_SENTENCE in steps[4]
     assert "under the skin high on the neck" in items[10]
     assert "injection lumps" in items[10] and "start the no-vaccine weeks earlier" in items[10]
-    assert "opposite sides of the neck" in items[5] and "deep into the neck muscle" in items[5]
+    # herd-vaccines-01-cadence re-baseline (pa-23 part 1): item 5 points to
+    # 'Before you vaccinate' step 5, the one wording of the injection sites.
+    assert "(#before-you-vaccinate) step 5" in items[5] and "deep into the neck muscle" in items[5]
     assert 'Leave "Next due" empty unless the vet wrote a date.' in steps[2]
     assert TIMING_SENTENCE in _squashed(guide) and _squashed(guide).count(TIMING_SENTENCE) == 2
 

@@ -202,7 +202,6 @@ from app.services.cadence import (  # noqa: E402
     _CALENDAR_ROUNDS,
     _MONTH_NAMES,
     _PPR_TITLE_KEY,
-    _PPR_TITLE_TEMPLATE,
 )
 from app.services.health import _booster_interval, template_names_for_task  # noqa: E402
 from app.services.health_rounds import (  # noqa: E402
@@ -277,17 +276,27 @@ _LISTED_ANIMALS_SHORT = "— listed animals only"
 _MAX_INT4 = 2**31 - 1
 
 
+# herd-vaccines-01-cadence deleted the anniversary PPR round: a
+# ppr_vaccination_round row it issued carries a year but no month, and keeps
+# this title (frozen here: the cadence no longer has it). The 15 December
+# PPR round's rows carry their month and take the calendar's title.
+ANNIVERSARY_PPR_TITLE = (
+    "PPR annual vaccination round ({year}) — listed animals only "
+    "(young kids get it in the kids' rounds)"
+)
+
+
 def _current_title_templates() -> dict[tuple[str, str], dict[int, str]]:
     """The cadence's current title templates: (title key, category) -> month -> template.
 
     A key with one template (FMD's March and September rounds share theirs)
     is formatted from its args' month and year; a key with several picks the
-    one of its args' month. The PPR round has no month (0).
+    one of its args' month. A month-less legacy PPR round keeps
+    ANNIVERSARY_PPR_TITLE (_keyed_title).
     """
     templates: dict[tuple[str, str], dict[int, str]] = defaultdict(dict)
     for round_month, category, title_key, template in _CALENDAR_ROUNDS:
         templates[(title_key, category.value)][round_month] = template
-    templates[(_PPR_TITLE_KEY, TaskCategory.VACCINE.value)][0] = _PPR_TITLE_TEMPLATE
     return dict(templates)
 
 
@@ -950,7 +959,8 @@ async def _plan_round(
 
 
 def _keyed_title(task: Task) -> str | None:
-    """The current cadence title of a calendar or PPR round, from its args."""
+    """The current cadence title of a calendar round, from its args (a
+    month-less legacy PPR round: ANNIVERSARY_PPR_TITLE)."""
     if task.title_key is None:
         return None
     by_month = _CURRENT_TITLES.get((task.title_key, task.category))
@@ -960,8 +970,8 @@ def _keyed_title(task: Task) -> str | None:
         return None
     if not 1 <= year <= 9999:
         return None
-    if task.title_key == _PPR_TITLE_KEY:
-        return _PPR_TITLE_TEMPLATE.format(year=year)
+    if task.title_key == _PPR_TITLE_KEY and "month" not in args:
+        return ANNIVERSARY_PPR_TITLE.format(year=year)
     month = args.get("month")
     if not isinstance(month, str) or month not in _MONTH_NAMES:
         return None
@@ -1005,6 +1015,21 @@ def _listed_animals_qualifier(cohort: RoundCohort) -> str | None:
     return LISTED_ANIMALS_GATED_BY.format(vaccines=vaccines)
 
 
+def _qualified_title(task: Task, cohort: RoundCohort) -> str | None:
+    """The stored title with its "— all animals" replaced by who the round
+    lists (_listed_animals_qualifier), shortened to "— listed animals only"
+    past the column; None when nothing gates it or it says no such thing."""
+    if LEGACY_ALL_ANIMALS not in task.title or not cohort.min_age_months:
+        return None
+    qualifier = _listed_animals_qualifier(cohort)
+    if qualifier is None:
+        return None
+    title = task.title.replace(LEGACY_ALL_ANIMALS, qualifier)
+    if len(title) > MAX_TASK_TITLE_LENGTH:
+        title = task.title.replace(LEGACY_ALL_ANIMALS, _LISTED_ANIMALS_SHORT)
+    return title
+
+
 def _repaired_title(task: Task, cohort: RoundCohort) -> str | None:
     """The title the fixed code gives this open round, or None to keep it (pass 6).
 
@@ -1018,18 +1043,20 @@ def _repaired_title(task: Task, cohort: RoundCohort) -> str | None:
     probe still finds it. A round no course programme gates (CCPP, HS,
     deworming) keeps its words: the kids' rounds do not give those. The new
     title must fit the column and map to the same programmes the old one did.
+
+    herd-vaccines-01-cadence: a keyed round whose key's current template
+    names other programmes (an ET + HS round from before the 1 May round
+    asked ET only) has its "— all animals" replaced in the same way instead,
+    so it keeps its programmes.
     """
     if task.title_key is not None:
         title = _keyed_title(task)
-    elif LEGACY_ALL_ANIMALS in task.title and cohort.min_age_months:
-        qualifier = _listed_animals_qualifier(cohort)
-        if qualifier is None:
-            return None
-        title = task.title.replace(LEGACY_ALL_ANIMALS, qualifier)
-        if len(title) > MAX_TASK_TITLE_LENGTH:
-            title = task.title.replace(LEGACY_ALL_ANIMALS, _LISTED_ANIMALS_SHORT)
+        if title is not None and template_names_for_task(
+            title, task.category
+        ) != template_names_for_task(task.title, task.category):
+            title = _qualified_title(task, cohort)
     else:
-        return None
+        title = _qualified_title(task, cohort)
     if title is None or title == task.title or len(title) > MAX_TASK_TITLE_LENGTH:
         return None
     if template_names_for_task(title, task.category) != template_names_for_task(
