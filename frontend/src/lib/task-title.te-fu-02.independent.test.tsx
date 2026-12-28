@@ -35,23 +35,25 @@ describe("deworming duty titles in Telugu (te-fu-02, independent)", () => {
     expect(resolveTaskTitle(duty, "en")).toBe(duty.title);
   });
 
-  it("titles the quarantine day-4 dose and the day-13 check behind the batch label", () => {
+  it("titles the quarantine day-4 drench and the day-18 counts behind the batch label", () => {
+    // quarantine-v2 re-baseline: the four-drug quarantine drench by mouth,
+    // and the day-18 dung counts (the day-13 fecal exam is gone).
     const deworm = {
-      title: "[Batch #7] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+      title: "[Batch #7] Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel",
       title_key: "quarantine_deworm",
       title_args: { batch_id: 7 },
     };
-    expect(resolveTaskTitle(deworm, "te")).toBe(
-      `[బ్యాచ్ #7] రోజు 4: ${DEWORM} — ఆల్బెండజోల్/క్లోసాంటెల్ నోటి ద్వారా + ఇవెర్మెక్టిన్ ఇంజెక్షన్ చర్మం కింద`,
+    expect(resolveTaskTitle(deworm, "te").startsWith(`[బ్యాచ్ #7] రోజు 4: క్వారంటైన్ ${DEWORM}`)).toBe(true);
+    expect(resolveTaskTitle(deworm, "en")).toBe(
+      "[Batch #7] Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)",
     );
-    expect(resolveTaskTitle(deworm, "en")).toBe(deworm.title);
-    const fecal = {
-      title: "[Batch #7] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
-      title_key: "quarantine_fecal_exam",
+    const counts = {
+      title: "[Batch #7] Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count",
+      title_key: "quarantine_dung_counts",
       title_args: { batch_id: 7 },
     };
-    expect(resolveTaskTitle(fecal, "te")).toContain(`రోజు 4 ${DEWORM} పనిచేసిందా`);
-    expect(resolveTaskTitle(fecal, "en")).toBe(fecal.title);
+    expect(resolveTaskTitle(counts, "te")).toContain(`నులిపురుగుల మందు వేసిన ప్రతి మేక పేడ నమూనా`);
+    expect(resolveTaskTitle(counts, "en")).toBe(counts.title);
   });
 
   it("keeps the weaning-day worm check a check, dosing only the kids the results or the vet call for", () => {

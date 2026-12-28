@@ -12,7 +12,9 @@ tablet (``view=worker``) and the purchase batch dialog's schedule
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -23,19 +25,35 @@ from app.utils import today
 from .conftest import owner_with_farm
 from .test_tasks_extended import worker_headers
 
-# frontend/src/lib/task-title.ts BATCH_DUTY_KEYS: the keys the renderer labels.
-FRONTEND_BATCH_DUTY_KEYS = frozenset(
+# frontend/src/lib/task-title.ts BATCH_DUTY_KEYS: the keys the renderer labels
+# (quarantine-v2 re-baseline: every step of QUARANTINE_STEPS, read from the
+# renderer itself).
+_TASK_TITLE_TS = (
+    Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "task-title.ts"
+).read_text(encoding="utf-8")
+_BLOCK = re.search(
+    r"export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set\(\[(.*?)\]\);",
+    _TASK_TITLE_TS,
+    re.DOTALL,
+)
+assert _BLOCK is not None
+FRONTEND_BATCH_DUTY_KEYS = frozenset(re.findall(r'"([a-z0-9_]+)"', _BLOCK.group(1)))
+# The scheduled steps a batch of females without HS gets (quarantine-v2).
+SCHEDULED_KEYS = frozenset(
     {
         "quarantine_arrival_inspection",
+        "quarantine_dung_sample",
         "quarantine_rest",
         "quarantine_deworm",
+        "quarantine_et_dose1",
         "quarantine_liver_tonic",
         "quarantine_ppr_vaccine",
-        "quarantine_fecal_exam",
-        "quarantine_et_tetanus_vaccine",
         "quarantine_goat_pox_vaccine",
-        "quarantine_prerelease_review",
         "quarantine_fmd_vaccine",
+        "quarantine_dung_counts",
+        "quarantine_et_booster",
+        "quarantine_vet_visit",
+        "quarantine_fmd_booster",
         "quarantine_release",
     }
 )
@@ -75,8 +93,9 @@ def _assert_names_its_batch(task: dict[str, Any], batch_id: int) -> None:
 def test_the_frontend_labels_exactly_the_backend_protocol_keys() -> None:
     batch = PurchaseBatch(id=5, date=date(2030, 1, 1))
     schedule = quarantine_schedule(batch)
-    assert {item["title_key"] for item in schedule} == FRONTEND_BATCH_DUTY_KEYS
-    assert len(schedule) == len(FRONTEND_BATCH_DUTY_KEYS)
+    assert {item["title_key"] for item in schedule} == SCHEDULED_KEYS
+    assert SCHEDULED_KEYS <= FRONTEND_BATCH_DUTY_KEYS
+    assert len(schedule) == len(SCHEDULED_KEYS)
     for item in schedule:
         assert item["title_args"]["batch_id"] == 5
         assert item["title"].startswith("[Batch #5] ")
@@ -86,9 +105,9 @@ async def test_overlapping_batches_carry_their_own_batch_id_on_every_duty(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
-    # The finding's scenario on today's calendar: #A on its day 10, #B and #C
-    # (bought the same day) on their day 4.
-    first = await _buy(client, owner, today() - timedelta(days=9), "Kurnool shandy")
+    # The finding's scenario on today's calendar (quarantine-v2 re-baseline):
+    # #A on its day 11, #B and #C (bought the same day) on their day 4.
+    first = await _buy(client, owner, today() - timedelta(days=10), "Kurnool shandy")
     second = await _buy(client, owner, today() - timedelta(days=3), "Nizamabad market")
     third = await _buy(client, owner, today() - timedelta(days=3), "Bodhan market")
     batches = {first, second, third}
@@ -101,19 +120,24 @@ async def test_overlapping_batches_carry_their_own_batch_id_on_every_duty(
     assert {t["purchase_batch_id"] for t in batch_tasks} == batches
     for batch_id in batches:
         own = [t for t in batch_tasks if t["purchase_batch_id"] == batch_id]
-        assert {t["title_key"] for t in own} == FRONTEND_BATCH_DUTY_KEYS
-        assert len(own) == len(FRONTEND_BATCH_DUTY_KEYS)
+        assert {t["title_key"] for t in own} == SCHEDULED_KEYS
+        assert len(own) == len(SCHEDULED_KEYS)
         for task in own:
             _assert_names_its_batch(task, batch_id)
 
-    # Today: one PPR (first) and two deworms (second, third); the text alone
-    # cannot tell the deworms apart, the batch id can.
+    # Today: the first batch's day-11 PPR, goat pox and FMD, and the two
+    # others' day-4 drench and ET + TT; the text alone cannot tell the
+    # drenches apart, the batch id can.
     due_today = [t for t in batch_tasks if t["due_date"] == today().isoformat()]
     assert sorted((t["purchase_batch_id"], t["title_key"]) for t in due_today) == sorted(
         [
             (first, "quarantine_ppr_vaccine"),
+            (first, "quarantine_goat_pox_vaccine"),
+            (first, "quarantine_fmd_vaccine"),
             (second, "quarantine_deworm"),
+            (second, "quarantine_et_dose1"),
             (third, "quarantine_deworm"),
+            (third, "quarantine_et_dose1"),
         ]
     )
     deworms = [t for t in due_today if t["title_key"] == "quarantine_deworm"]
@@ -136,7 +160,7 @@ async def test_the_batch_dialog_schedule_names_its_batch_in_title_args(
         detail = await client.get(f"/api/purchases/{batch_id}", headers=owner)
         assert detail.status_code == 200, detail.text
         rows = detail.json()["tasks"]
-        assert len(rows) == len(FRONTEND_BATCH_DUTY_KEYS)
+        assert len(rows) == len(SCHEDULED_KEYS)
         for row in rows:
             _assert_names_its_batch(row, batch_id)
             # Schedule rows may omit the batch link; if present it must agree.
@@ -147,7 +171,8 @@ async def test_the_worker_tablet_view_carries_the_batch_id(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
-    first = await _buy(client, owner, today() - timedelta(days=9), "Kurnool shandy")
+    # quarantine-v2 re-baseline: the first batch on its day 11.
+    first = await _buy(client, owner, today() - timedelta(days=10), "Kurnool shandy")
     second = await _buy(client, owner, today() - timedelta(days=3), "Nizamabad market")
     vet, _ = await worker_headers(client, owner, "VET", "vet@farm.in", "Vet")
 

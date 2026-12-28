@@ -33,7 +33,14 @@ from ..models import (
     TransactionCategory,
     TransactionType,
     VaccineTemplate,
+    counted_dose_clause,
     live_health_event,
+    seller_unverified,
+)
+from ..models.helpers import (
+    QUARANTINE_ET_FOLLOW_UP_TITLE,
+    QUARANTINE_GOAT_LIST_PHRASES,
+    QUARANTINE_TT_FOLLOW_UP_TITLE,
 )
 from ..models.medicine_reference import RESERVE_CODES
 from ..seed import VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
@@ -108,6 +115,10 @@ KID_EARLY_ET_NEXT_DUE_AUTHORITY = "Farm protocol: dam not protected"
 # phrase names neither tetanus nor HS: the year and the display text after
 # it are never scanned.
 PREMONSOON_ET_ROUND_TITLE = "ET pre-monsoon round"
+# quarantine-v2: the goat-list steps' phrases (models/helpers
+# QUARANTINE_GOAT_LIST_PHRASES), each followed by ": " and the tags it lists,
+# which protocol_phrase_of drops, so a tag naming a disease ("PPR-01") never
+# decides the step's programme.
 _FIXED_PHRASE_TITLES = (
     PRE_KIDDING_VACCINE_TITLE,
     KID_EARLY_ET_BOOSTER_TITLE,
@@ -115,6 +126,7 @@ _FIXED_PHRASE_TITLES = (
     POST_KIDDING_ET_TT_TITLE,
     POST_KIDDING_TT_TITLE,
     PREMONSOON_ET_ROUND_TITLE,
+    *QUARANTINE_GOAT_LIST_PHRASES,
 )
 
 # Herd-level VACCINE rounds whose programme items are server-owned data, not
@@ -272,9 +284,9 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
     if _has_alias(words, "ccpp", "contagious caprine pleuropneumonia"):
         return ("CCPP",)
     if et_matches and tt_matches:
-        # The combined ET + Tetanus vial is recorded against ET (the day-20
-        # duty; kidding-litter-and-colostrum: the ET + TT a dam owes after
-        # kidding).
+        # The combined ET + Tetanus vial is recorded against ET (the
+        # quarantine ET + TT steps; kidding-litter-and-colostrum: the ET + TT
+        # a dam owes after kidding).
         return ("Enterotoxaemia (ET)",)
     # kidding-litter-and-colostrum: the kidding's single-vaccine duties, by
     # their fixed phrase only (any other title naming ET or tetanus alone
@@ -289,6 +301,12 @@ def template_names_for_task(title: str, category: str) -> tuple[str, ...]:
         return (ET_TEMPLATE,)
     if phrase == POST_KIDDING_TT_TITLE:
         return (TETANUS_TEMPLATE,)
+    # quarantine-v2 (H06-PARTIAL, R24): the follow-up of a one-vaccine ET + TT
+    # record gives its one missing vaccine.
+    if phrase == QUARANTINE_TT_FOLLOW_UP_TITLE:
+        return (TETANUS_TEMPLATE,)
+    if phrase == QUARANTINE_ET_FOLLOW_UP_TITLE:
+        return (ET_TEMPLATE,)
     return ()
 
 
@@ -297,8 +315,9 @@ def combined_product_components(title: str, category: str) -> tuple[str, ...]:
     (health-06): what its record must name or confirm to close the duty.
 
     A VACCINE duty whose protocol phrase names both ET and tetanus is one
-    combined vial: the quarantine's day-20 "ET + Tetanus" duty and the
-    pre-kidding "ET+TT" duty and its booster administer (Enterotoxaemia
+    combined vial: the quarantine's ET + TT steps (dose 1 on day 4, the
+    day-25 booster and their catch-ups) and the pre-kidding "ET+TT" duty and
+    its booster administer (Enterotoxaemia
     (ET), Tetanus (TT)). Its record must name both (target_matches_task) or
     confirm both (``schedule_components``): ET alone, or a target the server
     cannot read, never closes it, and there is no partial close (one vaccine
@@ -307,8 +326,8 @@ def combined_product_components(title: str, category: str) -> tuple[str, ...]:
     this way (its components are its round's).
 
     This is not what the record counts for. That is programmes_given_by_task
-    (record_programme_names), which follows the record's link: the day-20
-    dose, linked to ET, counts for ET and TT; a pre-kidding dose counts for
+    (record_programme_names), which follows the record's link: a quarantine
+    ET + TT dose, linked to ET, counts for ET and TT; a pre-kidding dose counts for
     its course and, since hfu-08 (register Q4), for ET and TT as well, so the
     doe's ET and Tetanus schedule rows show it, and dose_gives_et reads it as
     an ET dose. docs/field-workflows.md and docs/domain.md say so per duty,
@@ -326,7 +345,7 @@ def combined_product_components(title: str, category: str) -> tuple[str, ...]:
 
 def title_gives_tetanus(title: str) -> bool:
     """The duty's protocol phrase also names tetanus: an ET + Tetanus product
-    (the quarantine protocol's day-20 "ET + Tetanus" duty).
+    (the quarantine protocol's ET + TT steps).
 
     template_names_for_task records such a duty against Enterotoxaemia (ET)
     alone, so a herd round's ET dose matches it by template, yet that dose
@@ -337,7 +356,7 @@ def title_gives_tetanus(title: str) -> bool:
 
 
 # health-fu-03: the seeded programmes whose dose gives enterotoxaemia (ET)
-# toxoid: the herd's ET (the quarantine's day-20 ET + Tetanus duty, the May
+# toxoid: the herd's ET (the quarantine's ET + TT steps, the May
 # ET round, the kids' 4-month course) and the pre-kidding ET + TT.
 ET_TEMPLATE = "Enterotoxaemia (ET)"
 TETANUS_TEMPLATE = "Tetanus (TT)"
@@ -366,14 +385,14 @@ def dose_template_names(name: str) -> frozenset[str]:
 # ET booster comes 18 or more days after the first dose (young_stock) and the
 # pre-kidding booster is scheduled 15 days after the first (services/breeding
 # PRE_KIDDING_BOOSTER_GAP_DAYS). A pregnant arrival's pre-kidding ET + TT can
-# fall within days of her batch's day-20 ET + Tetanus, so the recording guard
+# fall within days of her batch's ET + TT steps, so the recording guard
 # (api/health.py ET_REPEAT_DETAIL), the batch review's PRE_KIDDING_ET mark and
 # the pre-kidding duty's clause use this window. A warning window pending the
 # vet's word (docs/clinical-signoff.md Q14), not a label interval.
 ET_REPEAT_WINDOW_DAYS = 14
 # The pre-kidding booster duty keeps its date when the first dose is given
 # late (the record route refuses a linked dose before its due date, so the
-# first dose is only ever late), and the batch's day-20 ET + Tetanus can be
+# first dose is only ever late), and the batch's day-4 ET + TT dose 1 can be
 # given in place of the first dose. A dose recorded from the booster duty is
 # her course's second dose, not a repeat, when the course's only ET dose came
 # at least this many days before it: a first dose up to 5 days late leaves
@@ -475,6 +494,7 @@ async def et_dose_dates(
     animal_ids: Sequence[int],
     start: date,
     end: date,
+    include_seller: bool = True,
 ) -> dict[int, list[date]]:
     """Each animal's ET-giving VACCINE dose dates (dose_gives_et) from
     ``start`` through ``end``, newest first, one entry per dose (health-fu-03).
@@ -504,6 +524,11 @@ async def et_dose_dates(
             HealthEvent.date >= start,
             HealthEvent.date <= end,
             live_health_event(),
+            # quarantine-v2 (R9 (3)): a seller's uncarded vaccine is history
+            # only; a carded one is a dose (a batch duty's refusal ignores
+            # every seller dose: include_seller False).
+            counted_dose_clause(),
+            HealthEvent.given_before_purchase.is_(False) if not include_seller else true(),
         )
         .order_by(HealthEvent.animal_id, HealthEvent.date.desc(), HealthEvent.id.desc())
     )
@@ -954,8 +979,13 @@ async def record_health_event(
     reserve_justification_kind: str | None = None,
     reserve_justification: str | None = None,
     deferral_reasons: Mapping[int, Sequence[str]] | None = None,
+    given_before_purchase: bool = False,
+    seller_card_seen: bool = False,
 ) -> list[HealthEvent]:
     """Create one HealthEvent row per animal; total cost divided in paise.
+
+    ``given_before_purchase`` and ``seller_card_seen`` (quarantine-v2, R9): a
+    seller's dose, from the seller's card, written once with the record.
 
     Shares are exact and non-negative even when the total is smaller than the
     animal count; an explicit ₹0 cost is stored as 0.00, not NULL.
@@ -1033,6 +1063,8 @@ async def record_health_event(
             certificate_number=certificate_number or None,
             official_tag_number=official_tag_number or None,
             administered_by=administered_by or None,
+            given_before_purchase=given_before_purchase,
+            seller_card_seen=seller_card_seen,
             withdrawal_until=(
                 medicine.withdrawal_until if medicine is not None else withdrawal_until
             ),
@@ -1349,8 +1381,16 @@ def record_programme_names(
     product_name: str | None,
     disease_target: str | None,
     programmes: Sequence[ProgrammeSpec],
+    seller_unverified: bool,
 ) -> tuple[str, ...]:
     """The programmes a VACCINE, DEWORMING or TREATMENT record is a dose of (hfu-09).
+
+    quarantine-v2 (R9 (3), pa-41 (6)): ``seller_unverified`` is required, so
+    every reader decides it (models.seller_unverified of the record): a
+    seller's VACCINE record with no certificate number and no 'card seen'
+    tick is history only and counts for no programme (no course, reach
+    credit, booster round, owed dose or adult PPR dose). Its SQL twin is
+    models.counted_dose_clause. A seller's drench is never history only.
 
     The one definition every dose reader that reads a record's text shares:
     the schedule page (load_dose_evidence), a void's evidence and its
@@ -1367,7 +1407,7 @@ def record_programme_names(
       product and target never stand for a dose.
     * A record linked to a schedule programme (``linked``) counts for it and
       for every schedule programme its product or target names (text_named):
-      the day-20 ET-linked "Enterotoxaemia (ET) + Tetanus (TT)" dose gave
+      a quarantine ET-linked "Enterotoxaemia (ET) + Tetanus (TT)" dose gave
       tetanus too, and a TT-linked "ET + TT" gave ET.
     * A record linked to a programme off the schedule counts for that
       programme. A pre-kidding ET + TT record (linked to the course or naming
@@ -1384,6 +1424,8 @@ def record_programme_names(
     a round records it (target_matches_template), so a record that covers a
     round's component always counts for it here too.
     """
+    if seller_unverified and event_type == HealthEventType.VACCINE.value:
+        return ()
     return _with_pre_kidding_parts(
         _record_programme_names(
             linked=linked,
@@ -1492,6 +1534,16 @@ def record_programmes(event: HealthEvent, templates: Sequence[VaccineTemplate]) 
         product_name=event.product_name,
         disease_target=event.disease_target,
         programmes=templates,
+        seller_unverified=event_seller_unverified(event),
+    )
+
+
+def event_seller_unverified(event: HealthEvent) -> bool:
+    """models.seller_unverified of a stored record (quarantine-v2, R9 (3))."""
+    return seller_unverified(
+        given_before_purchase=bool(event.given_before_purchase),
+        certificate_number=event.certificate_number,
+        seller_card_seen=bool(event.seller_card_seen),
     )
 
 
@@ -1500,8 +1552,8 @@ def programmes_given_by_task(title: str, category: str) -> tuple[str, ...]:
 
     The duty's dose is recorded against its template (template_name_for_task)
     with its canonical target (canonical_target_for_task), so it gives what
-    record_programme_names reads in that record: the day-20 ET + Tetanus
-    duty gives ET and TT, a pre-kidding duty its course, ET and TT (hfu-08).
+    record_programme_names reads in that record: a quarantine ET + TT step
+    gives ET and TT, a pre-kidding duty its course, ET and TT (hfu-08).
     """
     linked = template_name_for_task(title, category)
     if linked is None:
@@ -1513,6 +1565,8 @@ def programmes_given_by_task(title: str, category: str) -> tuple[str, ...]:
         product_name=None,
         disease_target=canonical_target_for_task(title, category) or "",
         programmes=SEEDED_PROGRAMMES,
+        # A duty's dose is the farm's own, never a seller's.
+        seller_unverified=False,
     )
 
 
@@ -1574,6 +1628,76 @@ SCHEDULE_COMPONENTS_TEMPLATE_DETAIL = (
     "The schedule template must be the vaccine schedule_components names (Enterotoxaemia (ET) "
     "for a combined ET + Tetanus vial)"
 )
+# quarantine-v2 (H06-PARTIAL, R24 (1)): a one-vaccine record on a quarantine
+# ET + TT step whose vaccine product gives or names another vaccine (the
+# combined ET + TT vial gives both). Byte-pinned by
+# tests/test_quarantine_v2_repair3.py; the health page maps it
+# (server-error-phrases.ts), since its form meets it when the combined vial
+# is picked with one vaccine ticked.
+SCHEDULE_COMPONENTS_PRODUCT_DETAIL = (
+    "The vaccine product gives other vaccines than schedule_components: confirm every vaccine "
+    "it gives (the combined ET + TT vial gives both), or record the product of the one vaccine "
+    "given"
+)
+
+
+def one_vaccine_record_refusal(
+    component: str,
+    *,
+    disease_target: str | None,
+    product_name: str | None,
+    product_programmes: Collection[str],
+    programmes: Sequence[ProgrammeSpec],
+) -> str | None:
+    """The refusal detail of a one-vaccine record of ``component`` on a
+    quarantine ET + TT step that would count for another vaccine too, or
+    None (quarantine-v2, H06-PARTIAL, R24 (1)).
+
+    Such a record counts for the one vaccine its ticks confirm and for no
+    other (register H06-PARTIAL: 'a dose counts for what it contained'; 'TT
+    only: it counts only as tetanus'). ET is the release condition: a
+    tetanus-only dose credited as ET would close the batch's ET follow-up
+    'given since' and complete the course with one real ET dose. Every dose
+    reader credits a record with what record_programme_names reads in its
+    link, product and target, so it is refused, before any write, when
+
+    * its product gives another vaccine (SCHEDULE_COMPONENTS_PRODUCT_DETAIL):
+      a registered vaccine declaring another programme
+      (``product_programmes``; a pre-kidding ET + TT product gives ET and
+      Tetanus, PRE_KIDDING_COUNTS_AS), or a product name naming one. The
+      combined ET + TT vial gives both, so the crew confirms both, or records
+      the product of the one vaccine given;
+    * its disease target names another vaccine
+      (SCHEDULE_COMPONENTS_TARGET_DETAIL, as the herd rounds refuse it).
+
+    The product is judged first: a blank target takes a registered vaccine's
+    programmes (medicines.resolve_record_medicines), so a target the product
+    filled is never blamed on the crew. Neither the product nor the target
+    is rewritten to fit the ticks: the product is what the medicine register,
+    the lot and the withdrawal read.
+    """
+
+    def others(*, product: str | None, target: str | None) -> set[str]:
+        return set(
+            record_programme_names(
+                linked=component,
+                event_type=HealthEventType.VACCINE.value,
+                schedule_template_name=component,
+                product_name=product,
+                disease_target=target,
+                programmes=programmes,
+                seller_unverified=False,
+            )
+        ) - {component}
+
+    declared = set(product_programmes)
+    if PRE_KIDDING_ET_TEMPLATE in declared:
+        declared |= PRE_KIDDING_COUNTS_AS
+    if declared - {component} or others(product=product_name, target=None):
+        return SCHEDULE_COMPONENTS_PRODUCT_DETAIL
+    if others(product=None, target=disease_target):
+        return SCHEDULE_COMPONENTS_TARGET_DETAIL
+    return None
 
 
 def round_components_target(components: Sequence[str]) -> str | None:
@@ -1737,6 +1861,9 @@ async def load_dose_evidence(
                 HealthEvent.type.in_(SCHEDULE_EVENT_TYPES),
                 HealthEvent.date <= upto,
                 live_health_event(),
+                # quarantine-v2 (R9 (3)): a seller's uncarded vaccine is
+                # history only.
+                counted_dose_clause(),
             )
             .order_by(*ordering)
             .limit(1 if primary else 2)
@@ -1779,6 +1906,9 @@ async def load_dose_evidence(
             HealthEvent.schedule_template_name.label("schedule_template_name"),
             HealthEvent.product_name.label("product_name"),
             HealthEvent.disease_target.label("disease_target"),
+            HealthEvent.given_before_purchase.label("given_before_purchase"),
+            HealthEvent.certificate_number.label("certificate_number"),
+            HealthEvent.seller_card_seen.label("seller_card_seen"),
         )
         .where(
             HealthEvent.farm_id == farm_id,
@@ -1812,6 +1942,11 @@ async def load_dose_evidence(
             product_name=row.product_name,
             disease_target=row.disease_target,
             programmes=every_programme,
+            seller_unverified=seller_unverified(
+                given_before_purchase=bool(row.given_before_purchase),
+                certificate_number=row.certificate_number,
+                seller_card_seen=bool(row.seller_card_seen),
+            ),
         )
         if not names:
             continue
@@ -2813,6 +2948,7 @@ async def et_protocol_next_dues(
     product_name: str,
     disease_target: str,
     given_next_due: date | None,
+    seller_unverified: bool = False,
 ) -> dict[int, ProtocolStamp]:
     """The protocol dates a record about to be written stores (register
     KNOWN-GAP; dated-repeats-and-young-stock-guards), ``{animal id:
@@ -2833,7 +2969,14 @@ async def et_protocol_next_dues(
     new one gives a date. The date is the 1st of a month; the authority
     names the group (ET_FINISHER_NEXT_DUE_AUTHORITY,
     ET_GROWER_NEXT_DUE_AUTHORITY)."""
-    if event_type != HealthEventType.VACCINE.value or given_next_due is not None or not animals:
+    if (
+        event_type != HealthEventType.VACCINE.value
+        or given_next_due is not None
+        or not animals
+        # quarantine-v2 (R9 (3)): a seller's uncarded dose is history only and
+        # dates no farm protocol repeat.
+        or seller_unverified
+    ):
         return {}
     every = list((await db.execute(select(VaccineTemplate))).scalars())
     et = next((row for row in every if row.name == ET_TEMPLATE), None)
@@ -2852,6 +2995,7 @@ async def et_protocol_next_dues(
             product_name=product_name or None,
             disease_target=disease_target or None,
             programmes=every,
+            seller_unverified=seller_unverified,
         )
         if ET_TEMPLATE not in names or PRE_KIDDING_ET_TEMPLATE in names:
             return {}

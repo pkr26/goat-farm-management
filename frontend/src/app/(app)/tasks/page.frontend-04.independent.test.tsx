@@ -72,9 +72,12 @@ function duty(
 }
 
 const LIVER = "Days 5–9: liver tonic in water + Vitamin AD3E injection";
-const FECAL =
-  "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)";
-const REVIEW = "Day 30: fecal recheck + clinical review before release";
+// quarantine-v2 re-baseline: the day-13 fecal exam and the day-30 review
+// became the day-18 dung counts and the day-30 vet visit.
+const COUNTS =
+  "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count";
+const REVIEW =
+  "Day 30: vet visit — brucellosis blood test of every female 6 months+ and breeding male; scan every female 3 months+; eyelid and body score; check the males are still penned apart";
 
 let payload: Record<string, unknown>;
 
@@ -136,7 +139,7 @@ describe("Duties page batch labels on every title surface (frontend-04, independ
       today: [
         duty(81, 20, "quarantine_liver_tonic", 5, LIVER, "QUARANTINE"),
         duty(82, 21, "quarantine_liver_tonic", 5, LIVER, "QUARANTINE"),
-        duty(83, 22, "quarantine_fecal_exam", 13, FECAL, "QUARANTINE"),
+        duty(83, 22, "quarantine_dung_counts", 18, COUNTS, "QUARANTINE"),
       ],
     });
     renderPage("te");
@@ -148,7 +151,7 @@ describe("Duties page batch labels on every title surface (frontend-04, independ
       expect(new Set(list).size).toBe(3);
       expect(list.filter((title) => title.startsWith("[బ్యాచ్ #20] రోజులు 5–9: "))).toHaveLength(1);
       expect(list.filter((title) => title.startsWith("[బ్యాచ్ #21] రోజులు 5–9: "))).toHaveLength(1);
-      expect(list.filter((title) => title.startsWith("[బ్యాచ్ #22] రోజు 13: "))).toHaveLength(1);
+      expect(list.filter((title) => title.startsWith("[బ్యాచ్ #22] రోజు 18: "))).toHaveLength(1);
       for (const title of list) expect(title).not.toMatch(/Batch|Day \d/);
     }
     // Phone card and table row say the same thing for each duty.
@@ -160,11 +163,11 @@ describe("Duties page batch labels on every title surface (frontend-04, independ
     const done = { status: "VERIFIED", completed_at: "2030-01-01T05:00:00Z", verified_at: "2030-01-01T06:00:00Z" };
     payload = tabs({
       completed: [
-        duty(91, 30, "quarantine_prerelease_review", 30, REVIEW, "QUARANTINE", {
+        duty(91, 30, "quarantine_vet_visit", 30, REVIEW, "QUARANTINE", {
           ...done,
           due_date: addDays(TODAY, -2),
         } as Partial<TaskOut>),
-        duty(92, 31, "quarantine_prerelease_review", 30, REVIEW, "QUARANTINE", {
+        duty(92, 31, "quarantine_vet_visit", 30, REVIEW, "QUARANTINE", {
           status: "SKIPPED",
           skipped_at: "2030-01-01T05:00:00Z",
           skip_reason: "Vet visit moved",

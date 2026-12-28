@@ -58,7 +58,8 @@ const batchDuty: RoundAskOut = {
   task_id: 701,
   title_key: "quarantine_deworm",
   title_args: { batch_id: 9, day: 4, due_date: "2027-01-04" },
-  title: "[Batch #9] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+  // quarantine-v2 re-baseline: the protocol v2's four-drug quarantine drench.
+  title: "[Batch #9] Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel",
   component: "Deworming",
   kind: "batch",
   due_date: "2027-01-04",
@@ -178,7 +179,7 @@ describe("the deworming round panel in Telugu (te-fu-02 D2)", () => {
     expect(resolveTaskTitle(otherRound, "te")).toContain(DEWORM);
     const batch = screen.getByTestId("round-target-also-asked-6");
     expect(batch.textContent ?? "").toContain(`కూడా ${DEWORM} వేస్తుంది`);
-    expect(batch.textContent ?? "").toContain(`రోజు 4: ${DEWORM}`);
+    expect(batch.textContent ?? "").toContain(`రోజు 4: క్వారంటైన్ ${DEWORM}`);
     expect(batch.textContent ?? "").not.toMatch(/Deworming|deworm/i);
   });
 

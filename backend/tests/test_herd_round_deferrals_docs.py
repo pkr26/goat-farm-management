@@ -34,6 +34,10 @@ REASON_BULLETS = (
     "earlyPregnancy",
     "bakridLot",
     "spacing",
+    # quarantine-v2 re-baseline: the quarantine drench spacing and the
+    # release day (R11, R32).
+    "quarantineDrench",
+    "releasedToday",
     "marketReady",
     "secondDoseSeason",
     "notFit",
@@ -81,7 +85,7 @@ def test_the_field_guide_holds_before_you_vaccinate_word_for_word() -> None:
     assert items == expected
     # One bullet per crew-facing reason group: each persisted reason has one
     # (the frontend's REASON_BULLET maps them, vaccine-deferrals.test.ts).
-    assert len(REASON_BULLETS) == 9 and len(DeferralReason) == 13
+    assert len(REASON_BULLETS) == 11 and len(DeferralReason) == 15  # quarantine-v2: two new
 
 
 def test_p2_p3_and_p4_point_to_before_you_vaccinate() -> None:
@@ -275,7 +279,9 @@ def test_the_crew_procedures_p2_p3_and_p4_are_written_as_approved() -> None:
     p2 = _numbered_steps(section(guide, "## Working an Owed doses list"))
     p3 = _numbered_steps(section(guide, "## When the vet is asked to examine a goat"))
     p4 = _numbered_steps(section(guide, "## A pregnant doe in quarantine"))
-    assert [len(p2), len(p3), len(p4)] == [5, 4, 4], (p2, p3, p4)
+    # quarantine-v2 re-baseline: P4 gains the catch-ups and the drench and
+    # release-day facts (five facts).
+    assert [len(p2), len(p3), len(p4)] == [5, 4, 5], (p2, p3, p4)
     approved_p2 = (
         (
             "1. Open it from its duty on the 1st or 15th, or on the Bakrid catch-up day.",
@@ -329,16 +335,22 @@ def test_the_crew_procedures_p2_p3_and_p4_are_written_as_approved() -> None:
             "out, and the release waits for her clearance.",
         ),
         (
-            '2. The goats left out come back on the herd\'s "Owed doses" lists on the 1st or '
-            "15th after their release, once their reason has passed. They are never listed in "
-            "the quarantine pen.",
+            "2. A goat left out of a quarantine dose gets it on a catch-up list for the batch "
+            "on a later handling day (day 11, 18, 25, 30, 32, 39 or 53, then every 7 days)",
+            "A goat left out for a pregnancy rule, her quiet period or the Bakrid lot gets no "
+            'catch-up: her dose is owed after her release, on the herd\'s "Owed doses" lists',
         ),
         (
             "3. A fever or illness mark on a quarantine dose day lasts 1 week, so she is "
-            "checked again at the next dose day; any other sign lasts 2 weeks.",
+            "checked again at the next handling day; any other sign lasts 2 weeks, then 1 "
+            "week after each later failed check on a live vaccine (days 11 → 25 → 32 → 39).",
         ),
         (
-            "4. A goat still in the quarantine pen is worked last, with that pen's own boots "
+            "4. No vaccine but ET + TT while a goat's quarantine drench is owed, nor within a "
+            "week before or after it; no vaccine on the day she leaves quarantine.",
+        ),
+        (
+            "5. A goat still in the quarantine pen is worked last, with that pen's own boots "
             "and tools.",
         ),
     )

@@ -228,8 +228,10 @@ def test_feeding_math_matches_seeded_rates_and_shift_split() -> None:
 
 
 def test_quarantine_protocol_days_and_release() -> None:
-    """Arrival on day 1: protocol steps on days 1 (×2)/4/5/10/13/20/30 (×2)/40
-    and release on day 45; dry roughage for the first three days in the bucket."""
+    """Arrival on day 1: protocol steps (quarantine-v2 re-baseline: the
+    protocol v2's scheduled steps without HS) on days 1 (×3)/4 (×2)/5/11
+    (×3)/18/25/30/39 and release on day 45; dry roughage for the first three
+    days in the bucket."""
     payload = DailyOpsInput(
         start_date=date(2026, 9, 3),
         horizon_days=46,
@@ -252,16 +254,19 @@ def test_quarantine_protocol_days_and_release() -> None:
                 "BUCKET_MOVE",
             ) and task.animals == ["Q1"]:
                 protocol_days.setdefault(record.day, []).append(task.headline)
-    assert sorted(protocol_days) == [1, 4, 5, 10, 13, 20, 30, 40, 45]
-    # Day 1 carries two duties (arrival inspection + rest), day 30 two
-    # (Goat Pox + fecal recheck) — the step-keyed dedupe fires both.
-    assert len(protocol_days[1]) == 2
-    assert len(protocol_days[30]) == 2
-    assert any("arrival inspection" in h.lower() for h in protocol_days[1])
-    assert any("fecal" in h.lower() for h in protocol_days[13])
-    assert any("fecal" in h.lower() for h in protocol_days[30])
-    assert "deworm" in protocol_days[4][0]
-    assert any("PPR" in h for h in protocol_days[10])
+    assert sorted(protocol_days) == [1, 4, 5, 11, 18, 25, 30, 39, 45]
+    # Day 1 carries three duties (arrival check, dung sample, rest), day 4 two
+    # (the drench and ET + TT dose 1), day 11 three (PPR, goat pox, FMD) —
+    # the step-keyed dedupe fires every one.
+    assert len(protocol_days[1]) == 3
+    assert len(protocol_days[4]) == 2
+    assert len(protocol_days[11]) == 3
+    assert any("temperature, weight" in h for h in protocol_days[1])
+    assert any("dung sample" in h for h in protocol_days[1])
+    assert any("worm egg count" in h for h in protocol_days[18])
+    assert any("vet visit" in h for h in protocol_days[30])
+    assert "quarantine drench" in protocol_days[4][0]
+    assert any("PPR" in h for h in protocol_days[11])
     assert any("Release Q1 to FOUNDATION" in h for h in protocol_days[45])
     # Released at 14 months with a buck standing: bred the same day.
     assert _moves_of(result, "Q1") == [
@@ -282,8 +287,9 @@ def test_quarantine_protocol_days_and_release() -> None:
 
 def test_quarantine_mid_stay_input_catches_up() -> None:
     """Arrived 10 days before the sim (arrival day index -9, so protocol
-    day = run day + 10): next steps are protocol day 20 (run day 10) and the
-    day-45 release (run day 35)."""
+    day = run day + 10): quarantine-v2 re-baseline: next steps are protocol
+    day 11 (run day 1), day 25 (run day 15) and the day-45 release (run day
+    35)."""
     payload = DailyOpsInput(
         start_date=date(2026, 9, 3),
         horizon_days=36,
@@ -302,7 +308,8 @@ def test_quarantine_mid_stay_input_catches_up() -> None:
         record.day: [t.headline for t in record.tasks if "Q1" in t.animals]
         for record in result.days
     }
-    assert any("Day 20" in h for h in headlines_by_day[10])
+    assert any("Day 11" in h for h in headlines_by_day[1])
+    assert any("Day 25" in h for h in headlines_by_day[15])
 
 
 # ---------------------------------------------------------------------------

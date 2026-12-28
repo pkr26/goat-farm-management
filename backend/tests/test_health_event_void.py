@@ -35,9 +35,10 @@ import httpx
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, select, text
+from sqlalchemy import Connection, func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.api.health import QUARANTINE_PEN_VACCINE_DETAIL
 from app.db import get_engine, get_sessionmaker
 from app.models import (
     Farm,
@@ -59,6 +60,7 @@ from app.utils import add_months, today
 
 from .conftest import BACKEND_DIR, owner_with_farm
 from .herd_round_deferrals_helpers import post_vaccine_answering
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import (
     age_farm_creation,
     farm_tasks,
@@ -1037,19 +1039,23 @@ async def record_batch_duty(
 async def test_v07_an_arrivals_voided_ppr_waits_for_her_pending_day_10_duty(
     client: httpx.AsyncClient,
 ) -> None:
-    """V07, round 3: no catch-up and no line while the day-10 duty will dose
-    her; its review lists her again."""
+    """V07, round 3: no catch-up and no line while the day-11 step will dose
+    her; its review lists her again. quarantine-v2 round A, repair 1
+    re-baseline (S1, S2): the step's day, a week after the day-4 drench."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    batch_id = await purchase_batch(client, owner, ago(3), count=3)
+    # quarantine-v2 round A, repair 1 re-baseline (S1, S2): bought 10 days
+    # ago, so today is the PPR step's day 11, a week after the day-4 drench.
+    batch_id = await purchase_batch(client, owner, ago(10), count=3)
     arrivals = await batch_animals(batch_id)
+    await seed_quarantine_drench(batch_id)
     # The wrong entry was given anyway: a bought adult doe with no adult PPR
     # dose and no service may be in kid (PPR_PREGNANCY_DAY_UNKNOWN).
     wrong = await vaccine(
         client,
         owner,
         arrivals[1],
-        ago(1),
+        ago(0),
         target="PPR",
         template="PPR",
         given_anyway={arrivals[1]: {"PPR_PREGNANCY_DAY_UNKNOWN"}},
@@ -1057,6 +1063,7 @@ async def test_v07_an_arrivals_voided_ppr_waits_for_her_pending_day_10_duty(
     body = await voided_ok(client, owner, wrong)
     assert body["catch_ups"] == [] and body["unasked"] == []
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
+    assert duty.due_date == ago(0)
     review = await client.post(
         "/api/health/events/preview",
         json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
@@ -1074,22 +1081,40 @@ async def test_v07_a_wrong_pen_ppr_entry_on_quarantine_asks_nothing_for_any_arri
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(3), count=3)
     arrivals = await batch_animals(batch_id)
-    # The wrong pen entry was given anyway: each bought adult doe with no
-    # adult PPR dose and no service may be in kid (PPR_PREGNANCY_DAY_UNKNOWN).
-    rows = await record_pen(
-        client,
-        owner,
-        "QUARANTINE",
-        given_anyway={goat: {"PPR_PREGNANCY_DAY_UNKNOWN"} for goat in arrivals},
-        type="VACCINE",
-        disease_target="PPR",
-        schedule_template_name="PPR",
-        product_name="Raksha PPR",
-        date=ago(1).isoformat(),
+    # quarantine-v2 round A, repair 1 re-baseline (S4): a pen entry of a
+    # vaccine on QUARANTINE is refused while batch goats are there (their
+    # vaccines come from their steps), so no wrong entry is saved to void and
+    # nothing is asked for any arrival.
+    previewed = await client.post(
+        "/api/health/events/preview",
+        json={"scope": "bucket", "bucket": "QUARANTINE"},
+        headers=owner,
     )
-    body = await voided_ok(client, owner, json_int(rows[0]["id"]), scope="entry")
-    assert len(body["voided"]) == 3
-    assert body["catch_ups"] == [] and body["unasked"] == []
+    assert previewed.status_code == 200, previewed.text
+    refused = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "bucket",
+            "bucket": "QUARANTINE",
+            "expected_animal_ids": previewed.json()["target_animal_ids"],
+            "type": "VACCINE",
+            "disease_target": "PPR",
+            "schedule_template_name": "PPR",
+            "product_name": "Raksha PPR",
+            "date": ago(1).isoformat(),
+        },
+        headers=owner,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == QUARANTINE_PEN_VACCINE_DETAIL
+    async with get_sessionmaker()() as db:
+        assert (
+            await db.execute(
+                select(func.count())
+                .select_from(HealthEvent)
+                .where(HealthEvent.animal_id.in_(arrivals))
+            )
+        ).scalar_one() == 0
     assert await catch_up_rounds(farm_id) == []
     del batch_id
 
@@ -1101,6 +1126,8 @@ async def test_v07_a_voided_protocol_dose_is_asked_again_once_its_duty_is_done(
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(12), count=2)
     arrivals = await batch_animals(batch_id)
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench first.
+    await seed_quarantine_drench(batch_id)
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
     rows = await record_batch_duty(client, owner, batch_id, duty, duty.due_date)
     assert (await task_row(duty.id)).status == "DONE"
@@ -1113,8 +1140,10 @@ async def test_v11_an_arrivals_et_tt_voids_wait_for_her_day_20_duty(
     client: httpx.AsyncClient,
 ) -> None:
     """V11, round 6: an arrival's unlinked 'ET + TT' or linked Tetanus record
-    voided on day 3 asks nothing (the day-20 duty gives ET and TT); a wrong
-    'ET + TT' pen entry on QUARANTINE voided whole asks nothing either."""
+    voided on day 3 asks nothing (the batch's ET + TT dose 1 step gives ET
+    and TT). quarantine-v2 round A, repair 1 re-baseline (S1, S4): the step is
+    the day-4 dose 1, and a pen entry of a vaccine on QUARANTINE is refused
+    while batch goats are there, so no wrong pen entry is saved to void."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(3), count=2)
@@ -1125,31 +1154,43 @@ async def test_v11_an_arrivals_et_tt_voids_wait_for_her_day_20_duty(
     tetanus = await vaccine(client, owner, arrivals[1], ago(1), target="Tetanus", template=TT)
     body = await voided_ok(client, owner, tetanus)
     assert body["catch_ups"] == [] and body["unasked"] == []
-    rows = await record_pen(
-        client,
-        owner,
-        "QUARANTINE",
-        type="VACCINE",
-        disease_target="ET + TT",
-        product_name="Combined vial",
-        date=ago(1).isoformat(),
-        et_repeat_acknowledged=True,
+    previewed = await client.post(
+        "/api/health/events/preview",
+        json={"scope": "bucket", "bucket": "QUARANTINE"},
+        headers=owner,
     )
-    body = await voided_ok(client, owner, json_int(rows[0]["id"]), scope="entry")
-    assert body["catch_ups"] == [] and body["unasked"] == []
+    assert previewed.status_code == 200, previewed.text
+    refused = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "bucket",
+            "bucket": "QUARANTINE",
+            "expected_animal_ids": previewed.json()["target_animal_ids"],
+            "type": "VACCINE",
+            "disease_target": "ET + TT",
+            "product_name": "Combined vial",
+            "date": ago(1).isoformat(),
+            "et_repeat_acknowledged": True,
+        },
+        headers=owner,
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == QUARANTINE_PEN_VACCINE_DETAIL
     assert await catch_up_rounds(farm_id) == []
 
 
 async def test_v11_after_day_20_a_wrong_et_tt_asks_nothing_and_the_schedule_shows_tt(
     client: httpx.AsyncClient,
 ) -> None:
-    """V11 done-duty case and V14: the day-20 ET-linked record counts for ET
-    and TT (record_programme_names), on the schedule and for the void."""
+    """V11 done-duty case and V14: the batch's ET-linked ET + TT record counts
+    for ET and TT (record_programme_names), on the schedule and for the void.
+    quarantine-v2 round A, repair 1 re-baseline (S1): the day-4 ET + TT dose 1
+    step (the day-25 booster, still pending, asks her ET + TT again)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(25), count=1)
     (arrival,) = await batch_animals(batch_id)
-    duty = await batch_duty(farm_id, batch_id, "quarantine_et_tetanus_vaccine")
+    duty = await batch_duty(farm_id, batch_id, "quarantine_et_dose1")
     await record_batch_duty(client, owner, batch_id, duty, duty.due_date)
     assert (await schedule_row(client, owner, arrival, TT))["status"] == "DONE"
     assert (await schedule_row(client, owner, arrival, TT))["last_done"] == (
@@ -1210,9 +1251,11 @@ async def test_v28_an_arrival_left_out_of_her_fmd_duty_is_caught_up(
     client: httpx.AsyncClient,
 ) -> None:
     """V28 (critique #4): an arrival dosed with FMD on day 5 (the vet's
-    order) is left out of her day-40 FMD duty (hfu-17). A wrong FMD on day 33
-    voided on day 35: the duty is not counted as asking her, and her lone
-    day-5 dose, booster passed, is caught up today."""
+    order) is left out of her day-11 FMD dose 1 step (hfu-17). A wrong FMD on
+    day 33 voided on day 35. quarantine-v2 round A, repair 1 re-baseline (S9):
+    her lone day-5 dose is boosted in quarantine by the day-39 FMD booster
+    step, which lists her (her first dose 21 or more days old), so the void
+    asks nothing for her (v1 caught her up today)."""
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id = await purchase_batch(client, owner, ago(34), count=2)
@@ -1220,7 +1263,18 @@ async def test_v28_an_arrival_left_out_of_her_fmd_duty_is_caught_up(
     await seed_dose(farm_id, arrivals[0], "FMD", ago(30))
     wrong = await seed_dose(farm_id, arrivals[0], "FMD", ago(2))
     body = await voided_ok(client, owner, wrong)
-    assert catch_up_sets(body) == [(["FMD"], [], [arrivals[0]])]
+    assert catch_up_sets(body) == []
+    booster = await batch_duty(farm_id, batch_id, "quarantine_fmd_booster")
+    booster_review = await client.post(
+        "/api/health/events/preview",
+        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": booster.id},
+        headers=owner,
+    )
+    assert booster_review.status_code == 200, booster_review.text
+    listed = set(booster_review.json()["target_animal_ids"]) | {
+        item["animal_id"] for item in booster_review.json()["deferred"]
+    }
+    assert arrivals[0] in listed
     # The control arrival with no FMD since purchase: her duty asks her.
     # herd-round-deferrals-and-spacing re-baseline: her day-20 ET + Tetanus
     # duty is still pending, so the one deferral rule holds her FMD until 7
@@ -2780,10 +2834,14 @@ async def test_r08_a_voided_herd_dose_puts_the_arrival_back_on_her_batch_duty(
 ) -> None:
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
-    batch_id = await purchase_batch(client, owner, ago(3), count=2)
+    # quarantine-v2 round A, repair 1 re-baseline (S1, S2): bought 10 days
+    # ago, so today is the PPR step's day 11, a week after the day-4 drench.
+    batch_id = await purchase_batch(client, owner, ago(10), count=2)
     arrivals = await batch_animals(batch_id)
+    await seed_quarantine_drench(batch_id)
     given = await seed_dose(farm_id, arrivals[0], "PPR", ago(1))
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
+    assert duty.due_date == ago(0)
 
     async def reviewed() -> list[int]:
         review = await client.post(

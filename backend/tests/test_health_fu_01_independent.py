@@ -50,6 +50,7 @@ from app.models import HealthEvent, HealthRound, HealthRoundExclusion, Task, Use
 from app.services.health_rounds import add_released_animals_to_open_rounds
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, purchase_batch, run_ensure
 from .test_hfu_02_release_rounds import (
     CCPP_TITLE,
@@ -406,8 +407,11 @@ async def test_a_stale_second_record_through_the_other_duty_is_refused(
         if first == "catch_up"
         else (seasons.last_year, catch_up.id)
     )
-    calendar.day = RELEASE_DAY
-    await dose_listed(client, seasons.headers, first_id, seasons.arrivals, "CCPP", RELEASE_DAY)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): no
+    # vaccine on the release day; the crews dose the next day.
+    dose_day = RELEASE_DAY + timedelta(days=1)
+    calendar.day = dose_day
+    await dose_listed(client, seasons.headers, first_id, seasons.arrivals, "CCPP", dose_day)
     stale = await client.post(
         "/api/health/events",
         json={
@@ -418,7 +422,7 @@ async def test_a_stale_second_record_through_the_other_duty_is_refused(
             "disease_target": "CCPP",
             "product_name": "Round dose",
             "task_id": second_id,
-            "date": RELEASE_DAY.isoformat(),
+            "date": dose_day.isoformat(),
         },
         headers=seasons.headers,
     )
@@ -439,6 +443,9 @@ async def test_arrivals_the_vet_dosed_in_quarantine_get_a_catch_up_that_closes_a
     credited, and the catch-up it now issues is credited with the same
     doses and closes at once: no PENDING duty asks them for CCPP again."""
     seasons = await last_years_ccpp_round_still_open(client, calendar, BOUGHT)
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the camp dose comes
+    # after the batch's day-4 drench.
+    await seed_quarantine_drench(seasons.batch_id)
     calendar.day = date(2027, 1, 20)
     vet = {
         animal_id: await dose(client, seasons.headers, animal_id, "CCPP", date(2027, 1, 20))

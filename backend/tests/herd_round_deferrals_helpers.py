@@ -927,8 +927,15 @@ def farm_today() -> date:
 async def batch_with_duties(
     client: httpx.AsyncClient, headers: dict[str, str], farm_id: int, *, count: int = 3
 ) -> tuple[int, list[int], dict[str, Task]]:
+    """A batch bought ARRIVED_DAYS_AGO with its protocol duties.
+    quarantine-v2 round A, repair 1 re-baseline (S2): its day-4 drench is in
+    the log (its step left as it was), so the batch's vaccines reviewed today
+    are not held by QUARANTINE_DRENCH_SPACING."""
+    from .quarantine_v2_legacy import seed_quarantine_drench
+
     arrived = farm_today() - timedelta(days=ARRIVED_DAYS_AGO)
     batch_id = await purchase_batch(client, headers, arrived, count=count)
+    await seed_quarantine_drench(batch_id)
     async with get_sessionmaker()() as db:
         animals = list(
             (

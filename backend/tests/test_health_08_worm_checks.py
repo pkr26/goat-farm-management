@@ -1254,11 +1254,14 @@ async def test_a_pen_set_drench_review_and_a_one_goat_record_are_checked_too(
     assert other == {"applies": False, "drench_vaccine_gaps": []}
 
 
-async def test_the_quarantine_day_10_ppr_review_marks_the_day_4_drench(
+async def test_the_quarantine_day_11_ppr_review_shows_no_drench_gap(
     client: httpx.AsyncClient, farm_day: FarmCalendar
 ) -> None:
-    """Protocol v1 gives PPR 6 days after the day-4 drench: the batch duty's
-    review says so (quarantine-v2 moves PPR to day 11, 7 days after it)."""
+    """quarantine-v2 round A, repair 1 re-baseline (S1, H08-GAP): protocol v2
+    gives PPR on day 11, 7 days after the day-4 drench, so the step's review
+    lists both goats and marks no drench gap (v1 gave it on day 10, 6 days
+    after, and the review warned; this test was
+    test_the_quarantine_day_10_ppr_review_marks_the_day_4_drench)."""
     headers, farm_id = await stocked_farm(client, date(2026, 12, 1))
     arrival = date(2027, 1, 1)
     farm_day.day = arrival
@@ -1313,12 +1316,11 @@ async def test_the_quarantine_day_10_ppr_review_marks_the_day_4_drench(
     )
     assert vaccine_review.status_code == 200, vaccine_review.text
     body = json_object(vaccine_review.json())
-    gaps = gaps_of(body)
-    assert set(gaps) == {json_int(animal_id) for animal_id in json_objects_or_ids(body)}
-    assert set(gaps.values()) == {
-        (deworm.due_date.isoformat(), "DRENCH", "Fenbendazole + Ivermectin")
-    }
-    assert (ppr.due_date - deworm.due_date).days == DEWORM_VACCINE_WARN_DAYS - 1
+    assert sorted(json_int(animal_id) for animal_id in json_objects_or_ids(body)) == sorted(
+        json_int(animal_id) for animal_id in reviewed.json()["target_animal_ids"]
+    )
+    assert gaps_of(body) == {}
+    assert (ppr.due_date - deworm.due_date).days == DEWORM_VACCINE_WARN_DAYS
 
 
 def json_objects_or_ids(body: dict[str, object]) -> list[object]:

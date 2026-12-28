@@ -38,6 +38,7 @@ import {
   HealthEventInRoute,
   HealthEventInType,
   type AlreadyDosedOut,
+  type BatchDutyNotListedOut,
   type DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,
   type EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   type HealthBulkTargetIn,
@@ -72,7 +73,7 @@ import {
   HealthPurchaseBatchPicker,
 } from "@/components/health-target-pickers";
 import { enumLabel } from "@/lib/enum-labels";
-import { translate, useLanguage, useT, type TFn } from "@/lib/i18n";
+import { translate, useLanguage, useT, type Language, type MessageKey, type TFn } from "@/lib/i18n";
 import { programmeNote } from "@/lib/programme-notes";
 import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 import { nextDueAuthorityLabel } from "@/lib/next-due-authority";
@@ -176,6 +177,9 @@ import {
 
 import {
   COMBINED_ET_TT_COMPONENTS,
+  QUARANTINE_BOOSTER_STEP_KEYS,
+  QUARANTINE_DRENCH_STEP_KEYS,
+  QUARANTINE_PARTIAL_ET_TT_KEYS,
   TARGET_AS_ENTERED_PREFIX,
   combinedDutyComponents,
   componentSlug,
@@ -284,6 +288,26 @@ function everyComponentTicked(
   return components.every((name) => (ticked ?? []).includes(name));
 }
 
+/** quarantine-v2 (H06-PARTIAL, R24): a quarantine ET + TT step takes a record
+ *  of either vaccine alone; at least one is ticked. */
+function componentsTickedEnough(
+  components: readonly string[],
+  ticked: readonly string[] | undefined,
+  partialAllowed: boolean,
+): boolean {
+  return partialAllowed
+    ? components.some((name) => (ticked ?? []).includes(name))
+    : everyComponentTicked(components, ticked);
+}
+
+/** quarantine-v2: the linked duty's key, when it is one of these keys. */
+function linkedKeyIn(
+  task: { title_key?: string | null } | undefined,
+  keys: ReadonlySet<string>,
+): boolean {
+  return task?.title_key != null && keys.has(task.title_key);
+}
+
 /** The record's target as plain text (the void dialog names it, hfu-09). */
 function eventTargetText(event: HealthEventOut, t: TFn): string {
   if (event.animal_tag) return event.animal_tag;
@@ -355,6 +379,8 @@ function buildEventSchema(t: TFn) {
     include_same_day_repeats: z.boolean().optional(),
     // hfu-16: a dose the seller gave before the animal was bought.
     given_before_purchase: z.boolean().optional(),
+    // quarantine-v2 (R9 (3)): the seller's vaccination card was seen.
+    seller_card_seen: z.boolean().optional(),
     authority_notified_at: z.string().optional(),
     isolation_started_at: z.string().optional(),
     notes: z
@@ -567,6 +593,7 @@ function eventDefaults(): EventValues {
     suspected_scheduled_disease: false,
     include_same_day_repeats: false,
     given_before_purchase: false,
+    seller_card_seen: false,
     authority_notified_at: "",
     isolation_started_at: "",
     notes: "",
@@ -635,17 +662,93 @@ function samePenRepeatReview(a: PenRepeatReview | null, b: PenRepeatReview | nul
   );
 }
 
-/** hfu-17: a batch duty's review that lists nobody because every animal of
- *  the batch already had the duty's vaccine (each left out). Confirming it
- *  sends the empty set, which closes the duty without a new record. */
-function closesDutyAlreadyDosed(preview: HealthBulkTargetPreviewOut): boolean {
+/** The derivation an older server's review implied (it sends no
+ *  closes_without_dose): hfu-17, every animal of the batch already had the
+ *  duty's vaccine; herd-round-deferrals-and-spacing (R14), every goat left is
+ *  deferred; quarantine-v2, the step's list leaves the goats out. */
+function legacyClosesWithoutDose(preview: HealthBulkTargetPreviewOut): boolean {
   return (
     preview.target_animal_ids.length === 0
     && ((preview.already_dosed ?? []).some((dose) => dose.left_out)
-      // herd-round-deferrals-and-spacing (R14): a batch duty whose goats are
-      // all dosed or left out by the one deferral rule closes with no dose.
-      || (preview.scope === "batch" && preview.task_id != null && (preview.deferred ?? []).length > 0))
+      || (preview.scope === "batch" && preview.task_id != null
+        && ((preview.deferred ?? []).length > 0 || (preview.not_listed ?? []).length > 0)))
   );
+}
+
+/** quarantine-v2 round A, repair 1 (INV2): a linked batch step's review whose
+ *  empty set closes it with no dose. The server's one predicate decides
+ *  (closes_without_dose: nobody left on the step's list once deferred goats
+ *  are out, some goat left out, on or after its due date); an older server
+ *  that sends none falls back to the derivation it implied. Confirming it
+ *  sends the empty set, which closes the duty without a new record. */
+function closesDutyWithoutDose(preview: HealthBulkTargetPreviewOut): boolean {
+  if (typeof preview.closes_without_dose === "boolean") return preview.closes_without_dose;
+  return legacyClosesWithoutDose(preview);
+}
+
+/** The toast after an empty close: every goat left out already had the dose,
+ *  some were deferred (owed later), or nobody on the list needed it today. */
+function dutyClosedToastKey(preview: HealthBulkTargetPreviewOut): MessageKey {
+  if ((preview.deferred ?? []).length > 0) return "health.toast.dutyClosedDeferred";
+  const notListed = preview.not_listed ?? [];
+  const legacyDosed = (preview.already_dosed ?? []).some((dose) => dose.left_out);
+  if (
+    (notListed.length > 0 && notListed.every((row) => row.reason === "ALREADY_DOSED"))
+    || (notListed.length === 0 && legacyDosed)
+  ) {
+    return "health.toast.dutyClosedAlreadyDosed";
+  }
+  return "health.toast.dutyClosedNobodyDue";
+}
+
+/** quarantine-v2 (I3): why a quarantine step's list leaves a goat of its
+ *  batch out, in the worker's language. A reason this client does not know
+ *  reads as the generic line. */
+function notListedText(row: BatchDutyNotListedOut, t: TFn, language: Language): string {
+  const component = row.component ? programmeLabel(row.component, language) : "";
+  const date = row.date ? formatDate(row.date, language) : "";
+  switch (row.reason) {
+    case "BELOW_AGE":
+      return t("health.review.notListedBelowAge", { tag: row.animal_tag, component, date });
+    case "NOT_APPLICABLE":
+      return t("health.review.notListedNotApplicable", { tag: row.animal_tag, component, date });
+    case "BELOW_DRENCH_AGE":
+      return t("health.review.notListedBelowDrenchAge", { tag: row.animal_tag, date });
+    case "FULL_COMBINATION":
+      return t("health.review.notListedFullDrench", { tag: row.animal_tag, date });
+    case "BOOSTER_NOT_DUE":
+      return row.date
+        ? t("health.review.notListedBoosterNotDue", { tag: row.animal_tag, component, date })
+        : t("health.review.notListedNoFirstDose", { tag: row.animal_tag, component });
+    case "COURSE_COMPLETE":
+      return t("health.review.notListedCourseComplete", { tag: row.animal_tag, component, date });
+    default:
+      return t("health.review.notListedOther", { tag: row.animal_tag });
+  }
+}
+
+/** A kept goat's earlier dose (hfu-17's shape): quarantine-v2 an earlier
+ *  drench since arrival (with its product), or on a booster step a dose of
+ *  her course from another list; otherwise hfu-17's ET on an ET + TT step. */
+function markedDoseText(dose: AlreadyDosedOut, boosterStep: boolean, t: TFn, language: Language): string {
+  const date = formatDate(dose.date, language);
+  if (dose.component === "Deworming") {
+    return dose.product_name
+      ? t("health.review.drenchMarkedProduct", { tag: dose.animal_tag, product: dose.product_name, date })
+      : t("health.review.drenchMarked", { tag: dose.animal_tag, date });
+  }
+  if (boosterStep) {
+    return t("health.review.boosterMarked", {
+      tag: dose.animal_tag,
+      component: programmeLabel(dose.component, language),
+      date,
+    });
+  }
+  return t("health.form.alreadyDosedMarked", {
+    tag: dose.animal_tag,
+    component: programmeLabel(dose.component, language),
+    date,
+  });
 }
 
 /** health-fu-03: the seeded pre-kidding ET + TT programme (backend
@@ -798,9 +901,10 @@ function beforePurchaseApplies(
 
 /** health-fu-04: the seller's-dose box is offered: a record it applies to
  *  (beforePurchaseApplies), for a bought animal (its purchase date, from
- *  GET /api/health/animals), dated (or, blank, today) before that purchase.
+ *  GET /api/health/animals), dated (or, blank, today) on or before that
+ *  purchase (quarantine-v2, R9 (1): a seller's dose on the purchase day too).
  *  The record route refuses the flag anywhere else: a farm-born animal has
- *  no seller, and a dose on or after the purchase day is the farm's own. An
+ *  no seller, and a dose after the purchase day is the farm's own. An
  *  unknown purchase date (still loading, or the lookup failed) offers no box. */
 function beforePurchaseShownFor(
   values: Pick<EventValues, "scope" | "type" | "task_id" | "date">,
@@ -809,7 +913,7 @@ function beforePurchaseShownFor(
   return (
     beforePurchaseApplies(values) &&
     purchaseDate !== null &&
-    (values.date || farmToday()) < purchaseDate
+    (values.date || farmToday()) <= purchaseDate
   );
 }
 
@@ -1134,6 +1238,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     return task !== undefined && isCombinedProductDuty(task);
   })();
   const linkedCombinedComponents = linkedIsCombined ? COMBINED_ET_TT_COMPONENTS : null;
+  /** quarantine-v2 (H06-PARTIAL, R24): the linked duty is a quarantine ET + TT
+   *  step, which a record of one of its two vaccines may close. */
+  const linkedPartialAllowed = (() => {
+    if (!wTaskId || wTaskId === NONE) return false;
+    return linkedKeyIn(
+      linkableHealthTasks.find((t) => String(t.id) === wTaskId),
+      QUARANTINE_PARTIAL_ET_TT_KEYS,
+    );
+  })();
   const wScheduleComponents = useWatch({ control, name: "schedule_components" });
   const roundEditBlocking = roundPanelShown && roundEditPending;
   const wType = useWatch({ control, name: "type" });
@@ -1203,6 +1316,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       setValue("given_before_purchase", false);
     }
   }, [beforePurchaseShown, getValues, setValue]);
+  /** quarantine-v2 (R9 (3)): the 'card seen' tick is offered on a seller's
+   *  vaccine dose only, and never outlives it. */
+  const sellerCardShown = beforePurchaseShown && wGivenBeforePurchase === true && wType === "VACCINE";
+  useEffect(() => {
+    if (!sellerCardShown && getValues("seller_card_seen") === true) {
+      setValue("seller_card_seen", false);
+    }
+  }, [sellerCardShown, getValues, setValue]);
   const suspectedScheduledDisease = useWatch({
     control,
     name: "suspected_scheduled_disease",
@@ -1214,6 +1335,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  form opens from the duty, before anyone doses. The typed fields settle
    *  for a moment first; a failed check leaves the record route to decide. */
   const etCheckAnimalId = positiveIdString(wAnimalId);
+  /** quarantine-v2 (R10): a quarantine drench step's listed goats ticked 'Not
+   *  drinking: drench later', for the review they were ticked on. */
+  const [drenchLaterFor, setDrenchLaterFor] = useState<{
+    preview: HealthBulkTargetPreviewOut | null;
+    ids: number[];
+  }>({ preview: null, ids: [] });
   /** medicine-register (repair I23): what the medicine answers answer. The
    *  goat of a one-goat record, or a pen or batch's reviewed goats. */
   const medicineQuestion: MedicineQuestion = {
@@ -1235,7 +1362,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ? [Number(etCheckAnimalId)]
           : []
         : bulkPreview !== null
-          ? bulkPreview.target_animal_ids
+          ? bulkPreview.target_animal_ids.filter(
+              // quarantine-v2 (R10): a goat ticked 'drench later' is not
+              // drenched today: nothing of hers to check.
+              (id) => !(drenchLaterFor.preview === bulkPreview && drenchLaterFor.ids.includes(id)),
+            )
           : [],
     // medicine-fu-01: the pen or batch a tick question is about, and the
     // prescribing vet.
@@ -2019,7 +2150,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // health-fu-03: closing a batch duty every animal already had writes no
     // record, so its next-due date is not sent (nor asked about).
     const closingWithoutRecord =
-      values.scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview);
+      values.scope !== "animal" && bulkPreview !== null && closesDutyWithoutDose(bulkPreview);
     const nextDueConfirmNeeded =
       !closingWithoutRecord &&
       nextDue !== null &&
@@ -2030,12 +2161,19 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     /** herd-round-deferrals-and-spacing (R15): the left-out goats ticked
      *  'Vaccinated anyway' on this review (recorded, with their reasons). */
     let givenAnywayIds: number[] = [];
+    /** quarantine-v2 (R10): the drench step's goats not drinking today. */
+    let drenchLaterIds: number[] = [];
     /** The reviewed set is one part of a herd round's pen (health-05), or of
      *  an unlinked pen treatment (hfu-10). */
     let moreToReview = false;
     /** hfu-17: the reviewed set is empty because every animal of the batch
-     *  already had the duty's vaccine: the record closes the duty. */
+     *  already had the duty's vaccine: the record closes the duty. Repair 1
+     *  (INV2): any empty set the server's predicate says closes the step. */
     let closesAlreadyDosed = false;
+    /** The toast an empty close shows (why nobody was dosed). */
+    let closedToastKey: MessageKey | null = null;
+    /** quarantine-v2 (R10): the tags of the goats ticked 'drench later'. */
+    let drenchLaterTags: string[] = [];
     /** hfu-10: the unlinked pen treatment this event is (null otherwise). */
     const repeat = penRepeatReview(
       values,
@@ -2059,12 +2197,23 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // records the whole dose.
     const combinedComponents =
       linkedDuty !== undefined ? combinedDutyComponents(linkedDuty) : null;
+    // quarantine-v2 (H06-PARTIAL, R24): a quarantine ET + TT step takes either
+    // vaccine alone; the record then names the one given.
+    const partialAllowed = linkedKeyIn(linkedDuty, QUARANTINE_PARTIAL_ET_TT_KEYS);
     if (
       combinedComponents !== null &&
-      !everyComponentTicked(combinedComponents, values.schedule_components)
+      !componentsTickedEnough(combinedComponents, values.schedule_components, partialAllowed)
     ) {
       return;
     }
+    const givenComponents =
+      combinedComponents === null
+        ? null
+        : partialAllowed
+          ? combinedComponents.filter((name) => (values.schedule_components ?? []).includes(name))
+          : [...combinedComponents];
+    const partialTarget =
+      partialAllowed && givenComponents !== null && givenComponents.length === 1 ? givenComponents[0] : null;
     if (values.scope !== "animal") {
       const selectedBatchId = values.purchase_batch_id
         ? Number(values.purchase_batch_id)
@@ -2278,8 +2427,16 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       }
       reviewedAnimalIds = bulkPreview.target_animal_ids;
       givenAnywayIds = givenAnywayFor.preview === bulkPreview ? givenAnywayFor.ids : [];
+      drenchLaterIds =
+        linkedKeyIn(linkedDuty, QUARANTINE_DRENCH_STEP_KEYS) && drenchLaterFor.preview === bulkPreview
+          ? drenchLaterFor.ids.filter((id) => bulkPreview.target_animal_ids.includes(id))
+          : [];
       moreToReview = (herdRoundDutyLinked || repeat !== null) && bulkPreview.has_more === true;
-      closesAlreadyDosed = closesDutyAlreadyDosed(bulkPreview) && givenAnywayIds.length === 0;
+      closesAlreadyDosed = closesDutyWithoutDose(bulkPreview) && givenAnywayIds.length === 0;
+      closedToastKey = closesAlreadyDosed ? dutyClosedToastKey(bulkPreview) : null;
+      drenchLaterTags = bulkPreview.target_animals
+        .filter((animal) => drenchLaterIds.includes(animal.id))
+        .map((animal) => animal.tag_number);
       // health-fu-02: an empty review (every animal of the pen already has
       // it recorded) has nothing to record; the button waits too. Only a
       // batch duty whose animals all had its vaccine closes with an empty set.
@@ -2333,7 +2490,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       date: values.date || repeat?.date || null,
       type: eventType,
       product_name: values.product_name?.trim() || null,
-      disease_target: values.disease_target?.trim() || null,
+      disease_target: partialTarget ?? (values.disease_target?.trim() || null),
       dose: values.dose?.trim() || null,
       route: values.route && values.route !== NONE ? (values.route as HealthEventInRoute) : null,
       vet_name: values.vet_name?.trim() || null,
@@ -2361,13 +2518,21 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       notes: closesAlreadyDosed ? null : values.notes?.trim() || null,
       task_id: values.task_id && values.task_id !== NONE ? Number(values.task_id) : null,
       // health-06: the combined duty's vaccines, ticked as given.
-      ...(combinedComponents !== null ? { schedule_components: [...combinedComponents] } : {}),
+      ...(givenComponents !== null ? { schedule_components: givenComponents } : {}),
       // medicine-register: a goat answered 'Not given: leave out' is not on
       // the record.
       expected_animal_ids:
         reviewedAnimalIds === undefined
           ? undefined
-          : [...reviewedAnimalIds.filter((id) => !medicineCurrent.leftOut.includes(id)), ...givenAnywayIds],
+          : [
+              ...reviewedAnimalIds.filter(
+                (id) => !medicineCurrent.leftOut.includes(id) && !drenchLaterIds.includes(id),
+              ),
+              ...givenAnywayIds,
+            ],
+      // quarantine-v2 (R10): the drench step's goats not drinking today are
+      // left out and listed on tomorrow's drench catch-up.
+      ...(drenchLaterIds.length > 0 ? { drench_later_ids: drenchLaterIds } : {}),
       // herd-round-deferrals-and-spacing (R15): the goats the one deferral
       // rule left out that were vaccinated anyway (a camp team, the vet's
       // order); each is saved with the reasons it overrode.
@@ -2397,7 +2562,11 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       // linked duty; health-fu-04: a bought animal, dated before its purchase).
       ...(beforePurchaseShownFor(values, purchaseDateOf(values.animal_id)) &&
       values.given_before_purchase === true
-        ? { given_before_purchase: true }
+        ? {
+            given_before_purchase: true,
+            // quarantine-v2 (R9 (3)): the seller's card was seen (a vaccine).
+            ...(values.type === "VACCINE" && values.seller_card_seen === true ? { seller_card_seen: true } : {}),
+          }
         : {}),
     };
     setRecordError(null);
@@ -2424,7 +2593,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         // A herd round's set says its list still has animals needing the
         // dose; a pen treatment's set (hfu-10) says so in the dialog's note.
         closesAlreadyDosed && recordedCount === 0
-          ? t("health.toast.dutyClosedAlreadyDosed")
+          ? t(closedToastKey ?? "health.toast.dutyClosedAlreadyDosed")
+          : drenchLaterTags.length > 0 && recordedCount === 0
+          ? t("health.toast.drenchLaterOnly", { tags: drenchLaterTags.join(", ") })
           : moreToReview && repeat === null
           ? t("health.toast.chunkRecorded", { count: recordedCount })
           : values.scope === "animal"
@@ -2684,8 +2855,22 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (dose.left_out) continue;
     markedDoses.set(dose.animal_id, [...(markedDoses.get(dose.animal_id) ?? []), dose]);
   }
-  const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyAlreadyDosed(bulkPreview)
+  const closingAlreadyDosed = scope !== "animal" && bulkPreview !== null && closesDutyWithoutDose(bulkPreview)
     && !(givenAnywayFor.preview === bulkPreview && givenAnywayFor.ids.length > 0);
+  /** quarantine-v2: the reviewed duty when it is a quarantine step: a drench
+   *  step ticks the goats not drinking today (R10), and a booster step's
+   *  marks say her earlier dose came from another list. */
+  const reviewLinkedTask =
+    scope !== "animal" && bulkPreview !== null && bulkPreview.task_id != null
+      ? linkableHealthTasks.find((task) => task.id === bulkPreview.task_id)
+      : undefined;
+  const reviewDrenchStep = linkedKeyIn(reviewLinkedTask, QUARANTINE_DRENCH_STEP_KEYS);
+  const reviewBoosterStep = linkedKeyIn(reviewLinkedTask, QUARANTINE_BOOSTER_STEP_KEYS);
+  const drenchLater = drenchLaterFor.preview === bulkPreview ? drenchLaterFor.ids : [];
+  /** quarantine-v2: the batch's goats this step's list leaves out and why
+   *  (ALREADY_DOSED is hfu-17's left-out line above). */
+  const notListed = (scope !== "animal" && bulkPreview !== null ? bulkPreview.not_listed ?? [] : [])
+    .filter((row) => row.reason !== "ALREADY_DOSED");
   /** herd-round-deferrals-and-spacing: the goats this review left out, and
    *  those ticked 'Vaccinated anyway' on it. */
   const reviewDeferred = scope !== "animal" && bulkPreview !== null ? bulkPreview.deferred ?? [] : [];
@@ -2839,7 +3024,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     Boolean(wNextDueDate) &&
     linkedFormTask?.title_key === "young_stock_first_dose_round";
   const closeNotDue =
-    closingAlreadyDosed &&
+    scope !== "animal" &&
+    bulkPreview !== null &&
+    (closingAlreadyDosed || legacyClosesWithoutDose(bulkPreview)) &&
     linkedFormTask !== undefined &&
     linkedFormTask.due_date > (wDate || farmToday());
   /** health-08-worm-checks round 3: the linked duty is a worm check, whose
@@ -2853,7 +3040,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
    *  vaccines ticked as given; the button waits too. */
   const componentsBlocking =
     linkedCombinedComponents !== null &&
-    !everyComponentTicked(linkedCombinedComponents, wScheduleComponents);
+    !(linkedPartialAllowed
+      ? linkedCombinedComponents.some((name) => (wScheduleComponents ?? []).includes(name))
+      : everyComponentTicked(linkedCombinedComponents, wScheduleComponents));
   /** hfu-10: the unlinked pen treatment on screen now (null otherwise). */
   const currentRepeat = penRepeatReview(
     { scope, task_id: wTaskId, type: wType, date: wDate, product_name: wProductName },
@@ -3776,6 +3965,20 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     ))}
                   </div>
                 ) : null}
+                {notListed.length > 0 ? (
+                  // quarantine-v2 (I3): who the step's list leaves out and
+                  // why: an age not yet reached, a full quarantine drench
+                  // already given, a booster not yet due, a course complete.
+                  <div data-testid="health-not-listed" className="mt-1 space-y-0.5">
+                    <p className="font-medium">{t("health.review.notListedHeading")}</p>
+                    {notListed.map((row) => (
+                      <p key={row.animal_id} data-testid={`reviewed-not-listed-${row.animal_id}`}
+                        data-reason={row.reason}>
+                        {notListedText(row, t, language)}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
                 {drenchGaps.length > 0 ? (
                   // health-08-worm-checks (H08-GAP): some listed goats had a
                   // drench and a PPR, Goat Pox, FMD, HS or CCPP dose less
@@ -4011,13 +4214,24 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                                 ? t("health.review.hadPreKiddingEt", {
                                     date: formatDate(dose.date, language),
                                   })
-                                : t("health.form.alreadyDosedMarked", {
-                                    tag: dose.animal_tag,
-                                    component: programmeLabel(dose.component, language),
-                                    date: formatDate(dose.date, language),
-                                  })}
+                                : markedDoseText(dose, reviewBoosterStep, t, language)}
                             </span>
                           ))}
+                          {reviewDrenchStep ? (
+                            // quarantine-v2 (R10): a goat not drinking today is
+                            // left out and listed on tomorrow's drench catch-up.
+                            <label className="mt-0.5 flex items-center gap-2">
+                              <input type="checkbox" data-testid={`reviewed-drench-later-${animal.id}`}
+                                checked={drenchLater.includes(animal.id)}
+                                onChange={(event) => setDrenchLaterFor({
+                                  preview: bulkPreview,
+                                  ids: event.target.checked
+                                    ? [...drenchLater, animal.id]
+                                    : drenchLater.filter((id) => id !== animal.id),
+                                })} />
+                              {t("health.review.drenchLater")}
+                            </label>
+                          ) : null}
                           {pregnancyNotes.map((note) => {
                             const text = pregnancyNoteText(note, t, language);
                             return text === null ? null : (
@@ -4204,6 +4418,37 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                     id="given-before-purchase-error"
                     message={errors.given_before_purchase?.message}
                   />
+                  {sellerCardShown ? (
+                    // quarantine-v2 (R9 (3)): a seller's vaccine with no
+                    // certificate number and no card seen is history only.
+                    <div className="space-y-1 pt-1">
+                      <div className="flex items-start gap-2">
+                        <Controller
+                          control={control}
+                          name="seller_card_seen"
+                          render={({ field }) => (
+                            <Checkbox
+                              id="seller_card_seen"
+                              data-testid="health-seller-card-seen"
+                              checked={field.value === true}
+                              aria-describedby="seller-card-seen-hint"
+                              onCheckedChange={(checked) => {
+                                setRecordError(null);
+                                field.onChange(checked === true);
+                              }}
+                            />
+                          )}
+                        />
+                        <Label htmlFor="seller_card_seen" className="font-normal">
+                          {t("health.form.sellerCardSeen")}
+                        </Label>
+                      </div>
+                      <p id="seller-card-seen-hint" data-testid="health-seller-history-only"
+                        className="text-xs text-muted-foreground">
+                        {t("health.form.sellerHistoryOnly")}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               {wType !== "" && productKindFor(wType) !== null ? (
@@ -4271,7 +4516,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 >
                   <legend className="text-sm font-medium">{t("health.form.componentsLabel")}</legend>
                   <p id="schedule-components-hint" className="text-xs text-muted-foreground">
-                    {t("health.form.componentsHint")}
+                    {t(linkedPartialAllowed ? "health.form.componentsPartialHint" : "health.form.componentsHint")}
                   </p>
                   <div className="flex flex-wrap gap-x-6 gap-y-2">
                     {linkedCombinedComponents.map((name) => {
@@ -4308,7 +4553,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                       role="alert"
                       className="text-sm text-destructive"
                     >
-                      {t("health.validation.componentsBoth")}
+                      {t(linkedPartialAllowed ? "health.validation.componentsOne" : "health.validation.componentsBoth")}
                     </p>
                   ) : null}
                 </fieldset>

@@ -360,6 +360,27 @@ new note stands), then refuses, changing nothing, if a note is still longer than
 narrows the column back to varchar(255). Offline (`--sql`) emits the same statements without
 counts or the refusal check.
 
+## Quarantine protocol v2, round A: the protocol anchor, seller doses and own ages (`e7a9c1d3f5b8`)
+
+quarantine-v2, round A (the owner's research register of 18 December 2026: H08-QUARANTINE, Q7,
+Q14, Q18, H06-PARTIAL, H08-GAP; OD-18). Protocol v2 (`QUARANTINE_STEPS` in
+`backend/app/models/helpers.py`) replaces the v1 45-day table outright, so there is no
+protocol-version column and no data step (no farm holds goats yet).
+`purchase_batches.protocol_anchor_date` (day 4 and later count from it; null: the purchase date;
+`ck_purchase_batches_protocol_anchor` keeps it from the purchase date to 3 days after it) and
+`purchase_batches.hs_in_protocol` (HS on days 18 and 39, fixed at purchase) are added, with
+`health_events.given_before_purchase` and `seller_card_seen` (a seller's dose and whether its card
+was seen: `ck_health_events_given_before_purchase` keeps the flag on one animal's VACCINE or
+DEWORMING record with no batch scope and no cost, `ck_health_events_seller_card_seen` keeps 'card
+seen' on such a dose, and `trg_health_events_seller_dose_fixed` refuses an update that changes
+either) and `animals.own_age_recorded_on` (the day a bought goat's own age was recorded). The
+deferral reason CHECKs (`vaccine_deferrals.reason`, `health_events.deferral_reasons`) widen to
+QUARANTINE_DRENCH_SPACING and RELEASED_TODAY; each is swapped NOT VALID and validated in the run's
+transaction. Rolling back logs and deletes the deferral rows of the two reasons (the append-only
+trigger is set aside for that one DELETE), drops them from every record's given-anyway reasons (the
+doses stay), restores the narrower CHECKs, logs the seller doses and recorded ages that lose their
+flag, and drops the trigger, the CHECKs and the five columns.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

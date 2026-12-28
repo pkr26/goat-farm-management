@@ -23,13 +23,14 @@ lines it completes. In the answers, EKD is a doe's expected kidding date, and A,
 are the farm's three kidding windows: A from 15 February, B from 15 June and C from 15
 October (their joinings start about 18 September, on 16 January and about 18 May).
 
-The values in the eleven checked tables are compared with the code by
-`backend/tests/test_clinical_signoff_doc.py`: when a constant, a seeded template value,
+The values in the twelve checked tables are compared with the code by
+`backend/tests/test_clinical_signoff_doc.py` (the quarantine protocol's by
+`backend/tests/test_quarantine_v2_docs.py`): when a constant, a seeded template value,
 a round's age gate or pens, a worm check's pen limits, a pre-kidding duty's date, a seeded
 ration's calcium:phosphorus, a bucket's intake figures, a medicine's goat withdrawal, dose
 or weighing, a goat withdrawal floor, an antibiotic's category or a medicine's
-prescription need, or a vaccine deferral's vaccines, lists or owed-from day change, that
-test fails until this page says the same.
+prescription need, a vaccine deferral's vaccines, lists or owed-from day, or a quarantine
+protocol step change, that test fails until this page says the same.
 
 A deadline is the first round the decision changes. The cadence sweep that puts rounds on
 the board (`_cadence_materialization_loop` in `backend/app/main.py`) runs every 300
@@ -513,8 +514,8 @@ overrode.
 | --- | --- | --- | --- |
 | `DISEASE_HOLD` | every vaccine, an unnamed one included | every list | the first session on or after the hold is cleared |
 | `QUIET_PERIOD` | every vaccine | every list except a triggered one | the first session on or after kidding + 14 (abortion + 14) |
-| `BAKRID_FMD` | FMD and an unnamed vaccine | every list except a triggered one | the Bakrid catch-up day (Bakrid + 7) |
-| `BAKRID_VACCINE` | every named vaccine but FMD | every list except a triggered one | the Bakrid catch-up day (Bakrid + 7) |
+| `BAKRID_FMD` | FMD and an unnamed vaccine | every list except a triggered one (a purchase batch's only when its day 45 is on or before Bakrid + 6) | the Bakrid catch-up day (Bakrid + 7) |
+| `BAKRID_VACCINE` | every named vaccine but FMD | every list except a triggered one (a purchase batch's only when its day 45 is on or before Bakrid + 6) | the Bakrid catch-up day (Bakrid + 7) |
 | `MARKET_READY_FMD` | FMD | the herd, kids', booster and owed lists | 60 days after the first list since his last FMD dose that left him out (with none, on an owed list: 60 days after he first became market-ready in the male kids pen) |
 | `PPR_LATE_PREGNANCY` | PPR and an unnamed vaccine | every list except a triggered one | the first session on or after kidding + 14 |
 | `PPR_POSSIBLE_PREGNANCY` | PPR and an unnamed vaccine | every list except a triggered one | kidding or abortion + 14, a not-pregnant scan, or a move out of the breeding and pregnancy pens |
@@ -522,9 +523,55 @@ overrode.
 | `PPR_PREGNANCY_DAY_UNKNOWN` | PPR and an unnamed vaccine | the herd, kids', booster, owed and record lists | her service, scan or kidding recorded |
 | `EARLY_PREGNANCY` | every vaccine | the herd, kids', booster, owed and record lists | service + 42 |
 | `FMD_CLOSTRIDIAL_SPACING` | FMD and an unnamed vaccine; for a Bakrid sale male in the week before his 60 days without FMD, also ET, ET + TT, tetanus and Black Quarter (a wound tetanus on a record excepted) | every list except a goat's own duty and a triggered one | 7 days after the ET, ET + TT, tetanus or Black Quarter dose (on the kids' and booster lists, once per FMD dose: one that month, or listed, holds FMD to next month's kids' round day, never past a Bakrid sale male's 60 days without FMD); for a Bakrid sale male's ET, ET + TT, tetanus or Black Quarter in that week, 7 days after his FMD dose or after the day his FMD is due |
-| `FITNESS` | every vaccine (a killed one waits for a fever or illness only) | every list except a triggered one | 14 days after the mark (7 for a fever or illness on a batch dose) |
+| `QUARANTINE_DRENCH_SPACING` | PPR, Goat Pox, FMD, HS, CCPP and an unnamed vaccine, for a goat in batch quarantine | every list except a triggered one | 7 days after her drench (before a drench listing her in the next 6 days: 7 days after its due date; while her quarantine drench is owed: once it is given) |
+| `RELEASED_TODAY` | every vaccine, an unnamed one included | every list except a triggered one | the day after she left the quarantine pen |
+| `FITNESS` | every vaccine (a killed one waits for a fever or illness only) | every list except a triggered one | 14 days after the mark (7 on a batch dose for a fever or illness, or after an earlier failed check of hers on a live batch dose) |
 | `JUVENILE_SECOND_DOSE_SEASON` | PPR, Goat Pox and an unnamed vaccine, for a goat whose every valid dose of it was given under 6 months (her second dose) | the herd (not a round a person declared), kids', booster, owed and record lists | 10 October |
 <!-- /checked:deferrals -->
+
+**Quarantine protocol.** Built by quarantine-v2 (round A): every purchase batch's protocol
+is one step table (`QUARANTINE_STEPS` in `backend/app/models/helpers.py`), in this order. A
+scheduled step's day counts days 1 to 3 from the purchase date and day 4 on from the
+batch's protocol anchor (day N due on that date plus N − 1 days); a conditional step is
+created by a result and a goat-list step by the catch-up planner or the record route, for
+the goats it names (day none). Scope says whom a step lists: the batch's goats in
+QUARANTINE (BATCH), the goats it names (GOATS), the batch for the day-30 vet visit
+(COHORT), or the goats whose course is due that booster. Close HEALTH_RECORD is a linked
+batch record; enabled_by HS is the farm's HS switch at purchase (`hs_in_protocol`); only_for
+FEMALES_OR_SIRES is a batch holding females, or bought as breeding sires.
+
+<!-- checked:quarantine-protocol -->
+| Key | Day | Category | Kind | Scope | Close | Enabled by | Only for | Booster of |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `quarantine_arrival_inspection` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_dung_sample` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_rest` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_deworm` | `4` | `DEWORMING` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_et_dose1` | `4` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_liver_tonic` | `5` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_ppr_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_goat_pox_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_fmd_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_dung_counts` | `18` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_hs_vaccine` | `18` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | `HS` | none | none |
+| `quarantine_et_booster` | `25` | `VACCINE` | `SCHEDULED` | `ET_BOOSTER_DUE` | `HEALTH_RECORD` | none | none | `Enterotoxaemia (ET)` |
+| `quarantine_vet_visit` | `30` | `QUARANTINE` | `SCHEDULED` | `COHORT` | `DONE` | none | `FEMALES_OR_SIRES` | none |
+| `quarantine_fmd_booster` | `39` | `VACCINE` | `SCHEDULED` | `FMD_BOOSTER_DUE` | `HEALTH_RECORD` | none | none | `FMD` |
+| `quarantine_hs_booster` | `39` | `VACCINE` | `SCHEDULED` | `HS_BOOSTER_DUE` | `HEALTH_RECORD` | `HS` | none | `Haemorrhagic Septicaemia (HS)` |
+| `quarantine_release` | `45` | `BUCKET_MOVE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_fluke_drench` | none | `DEWORMING` | `CONDITIONAL` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_redrench` | none | `DEWORMING` | `CONDITIONAL` | `BATCH` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_drench_catch_up` | none | `DEWORMING` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_catch_up_ppr` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_catch_up_goat_pox` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_catch_up_fmd` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_catch_up_fmd_booster` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | `FMD` |
+| `quarantine_catch_up_et` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_catch_up_et_booster` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | `Enterotoxaemia (ET)` |
+| `quarantine_catch_up_hs` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | `HS` | none | none |
+| `quarantine_tt_follow_up` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_et_follow_up` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+<!-- /checked:quarantine-protocol -->
 
 ## Decisions
 
@@ -756,8 +803,11 @@ schedule page (`vaccination_schedule_for_animal` in `backend/app/services/health
 shows no booster and the next dose 36 months on. A dose counts from 3 months 23 days (the
 live vaccines' 7-day tolerance, `VALID_DOSE_EARLY_DAYS_LIVE`). Before health-07 a monthly
 Goat Pox booster round listed farm-born kids after their 3-month dose, released purchases
-after their day-30 quarantine dose (about day 55), and the adults of Q2, 25 days after
-each lone dose.
+after their quarantine dose (then on day 30, about day 55), and the adults of Q2, 25 days
+after each lone dose. Since quarantine-v2 (round A) a bought goat's one Goat Pox dose comes
+on day 11 of her batch's protocol, with PPR (`QUARANTINE_STEPS` in
+`backend/app/models/helpers.py`), or on a catch-up on a later handling day; a doe that is
+or may be in kid waits (CAL-GOAT-POX), and no step boosts it.
 
 **Options.**
 
@@ -800,7 +850,8 @@ dose everywhere (`record_programme_names` and `dose_template_names` in
 `backend/app/services/health.py`): on the doe's schedule page, in the herd rounds' credit
 (`precredit_recent_coverage` in `backend/app/services/health_rounds.py`) and in the kid
 course and its booster rounds (`_valid_dose` in `backend/app/services/young_stock.py`), as
-the quarantine day-20 ET + TT dose, recorded as ET, always did. Before hfu-08 the herd
+the quarantine ET + TT doses (dose 1 on day 4 and the booster on day 25), recorded as ET,
+always did. Before hfu-08 the herd
 rounds and the kid course counted only the Enterotoxaemia (ET) template.
 
 Example: a doe expected to kid on 20 May 2027 gets her two pre-kidding doses on 10 and
@@ -861,8 +912,10 @@ leaves her NOT_BOOSTED. Her tetanus status follows the same rule over her tetanu
 dam whose ET course is not complete at kidding (`course_complete_at_kidding`: not primed on
 EKD-44 and no course of two doses 14 days apart completed since) owes one ET + TT dose ("ET
 + TT after kidding") at the first 1st or 15th of a month on or after kidding + 14
-(`next_vaccination_session`); a dam still in her purchase quarantine whose batch's day-20
-ET + Tetanus is still to come gets it from that duty instead. A primed doe that missed her
+(`next_vaccination_session`); a dam still in her purchase quarantine gets it instead from
+her batch's ET + TT step (dose 1 on day 4, the day-25 booster or a catch-up) when one will
+still dose her: it lists her and the one deferral rule leaves her on it, on its dose day
+(`steps_listing` in `backend/app/services/quarantine_steps.py`). A primed doe that missed her
 window dose owes nothing: her next ET + TT comes with the herd's rounds.
 
 **Options.**
@@ -1130,17 +1183,23 @@ Confidence: medium. Full record:
 
 ### Q7. CCPP and HS for released purchase batches
 
-**Current behaviour.** A purchase batch's animals still in QUARANTINE are left out of every
-herd round (`round_eligibility_clause` in `backend/app/services/health_rounds.py`). Their
-45-day protocol (`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`) gives
-deworming (day 4), PPR (day 10), ET + TT (day 20), Goat Pox (day 30) and FMD (day 40), but
-no CCPP or HS. Release on day 45 (`complete_task` in `backend/app/services/tasks.py`,
-which calls `add_released_animals_to_open_rounds` in `backend/app/services/health_rounds.py`)
-adds the animals to every open whole-herd round its rule admits them to. For a whole-herd
-round that ran while they were on the farm and closed DONE before the release, it puts one
-catch-up round on the board on release day for what the protocol does not give (CCPP, HS),
-listing only the batch's animals past that round's age gate (hfu-02, the first option
-below). Ran while they were on the farm means declared (farm-local snapshot date) on or
+**Current behaviour.** Built by quarantine-v2 (round A). A purchase batch's animals still
+in QUARANTINE are left out of every herd round (`round_eligibility_clause` in
+`backend/app/services/health_rounds.py`). Their 45-day protocol (`QUARANTINE_STEPS` in
+`backend/app/models/helpers.py`) gives the drench and ET + TT dose 1 (day 4), PPR, Goat Pox
+and FMD dose 1 (day 11), the ET + TT booster (day 25) and the FMD booster (day 39), and HS
+on days 18 and 39 only to a batch bought with the farm's HS switch on (`hs_in_protocol`),
+but no CCPP. Release on day 45 (`complete_task` in `backend/app/services/tasks.py`, which
+calls `add_released_animals_to_open_rounds` in `backend/app/services/health_rounds.py`)
+adds the animals to every open whole-herd round its rule admits them to. No vaccine is
+given on the release day: the one deferral rule leaves a goat out of every list that day
+(RELEASED_TODAY, judged when a list is read and never stored), so the rounds she joins ask
+her from the next day. For a whole-herd round that ran while they were on the farm and
+closed DONE before the release, it puts one catch-up round on the board on release day for
+what the batch's protocol did not give (CCPP, and HS for a batch bought without it:
+`quarantine_protocol_programmes` in `backend/app/services/health_rounds.py`), listing only
+the batch's animals past that round's age gate (hfu-02, the first option below); it too
+asks them from the next day. Ran while they were on the farm means declared (farm-local snapshot date) on or
 after their arrival, or declared earlier and still open on the arrival day, closing on or
 after it (hfu-13). Closed means the day the round's last dose was recorded in the app (or
 the last animal it still asked was excluded), so a round dosed before the arrival but
@@ -1152,12 +1211,17 @@ both. The cadence issues no CCPP or HS round (cadence-jan27 removed the January 
 round, and since herd-vaccines-01-cadence the 1 May round asks ET only, which the protocol
 gives), so no cadence round leaves a released batch a catch-up: only a round the farm
 declares itself for HS or CCPP does. Example: the farm declares an HS round on 1 May; a
-batch bought on 20 April sits it out; if that round is still open on 3 June the release
-lists the batch in it, and if it closed on 10 May the release puts an HS catch-up round on
-the board on 3 June, 5 days after the day-40 FMD dose. Worked example for a batch bought
-while the round is open: the farm's HS round is declared on 1 May 2027, a batch is bought on
-5 May, the herd's last dose closes the round on 10 May, and the batch is released on
-19 June: the release puts an HS catch-up round on the board on 19 June.
+batch bought on 20 April sits it out (bought with the farm's HS switch off, its protocol
+gives no HS); if that round is still open on 3 June (day 45) the release lists the batch in
+it, and if it closed on 10 May the release puts an
+HS catch-up round on the board on 3 June, which asks the batch from 4 June, 7 days after
+the day-39 FMD booster (28 May). Worked example for a batch bought while the round is
+open: the farm's HS round is declared on 1 May 2027, a batch is bought on 5 May, the
+herd's last dose closes the round on 10 May, and the batch is released on 19 June: the
+release puts an HS catch-up round on the board on 19 June, and it doses the batch from
+20 June. Rounds B to E of quarantine-v2 add the protocol's results and their chains, the
+release, ward and batch holds, the pre-purchase checks and the Q14 gate, and the abortion
+and crew items; they leave these joins and catch-ups as they are.
 
 **Options.**
 
@@ -1179,6 +1243,9 @@ and 40. FMD is given inside quarantine (days 11 and 40). Sources: WOAH CCPP card
 clusters: herd-vaccines-02-conditional, quarantine-v2; recorded here by signoff-answers.
 Confidence: medium. Full record: [Clinical decisions,
 Q7](clinical-decisions-2026-12.md#q7).
+
+Amended 22 December 2026 (OD-18, section 3.2): day 40 becomes day 39 for the routine FMD
+booster and for HS dose 2 where HS is enabled; the protocol has no day 40.
 
 ### Q8. Herd deworming rounds and young kids
 
@@ -1456,32 +1523,38 @@ She gets the scan path's pre-kidding duties (`_schedule_pregnancy_duties` in
 - A confirmation must come at least 25 days after the estimated service
   (`MIN_CONFIRMATION_GESTATION_DAYS` in `backend/app/services/breeding.py`).
 
-A doe still in quarantine also follows her purchase batch's 45-day protocol
-(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): the day-4 deworming
-(albendazole), the day-10 PPR and day-30 Goat Pox live vaccines, and the day-20 ET + Tetanus
-dose, which can fall within days of her pre-kidding ET + TT (recorded on arrival at about
-gestation day 77 to 121). Since herd-round-deferrals-and-spacing a batch duty leaves out the
+Built by quarantine-v2 (round A). A doe still in quarantine also follows her purchase
+batch's 45-day protocol (`QUARANTINE_STEPS` in `backend/app/models/helpers.py`): the day-4
+drench (fenbendazole, levamisole, ivermectin by mouth and closantel, never albendazole),
+ET + TT dose 1 on day 4 and its booster on day 25, and the day-11 PPR and Goat Pox live
+vaccines with FMD dose 1. The day-4 ET + TT dose can fall within days of her pre-kidding
+ET + TT (recorded on arrival at about gestation day 93 to 133; later, her quiet period
+holds the day-4 dose). Since herd-round-deferrals-and-spacing a batch duty leaves out the
 goats the one deferral rule defers on its dose day (`deferral_for` in
 `backend/app/services/vaccine_deferrals.py`, `batch_duty_deferrals` in
 `backend/app/services/health_rounds.py`), and its review lists them with the reason and the
 day the dose is owed: a doe recorded pregnant gets no goat pox, no PPR from gestation day 90
-and no vaccine from EKD-14 to kidding + 14, and a doe bought at 6 months or older (or of
+and no vaccine from EKD-14 to kidding + 14, and a doe bought at 3 months or older (or of
 unknown age) may be in kid for 213 days after her purchase unless a scan from quarantine day
 30 finds her open, so she gets no goat pox either. Those doses are owed after her release,
 on an owed-dose round. For the rest the duty's review marks her (health-fu-03,
 `pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet decides:
 
-- On the day-4 deworming, and on every herd deworming round, a doe below gestation day 45
-  on the dose day is marked "no albendazole for this doe: fenbendazole in its place, with
-  the farm's second dewormer" (`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY`); since health-07 a
-  herd deworming round marks every female of 6 months or older in BREEDING the same way.
-- On the day-10 PPR and day-30 Goat Pox no mark is shown any more: the deferral rule above
-  leaves her out of the live vaccine instead, and the review lists why.
-- On the day-20 ET + Tetanus, a doe whose pre-kidding ET + TT is pending and due within 14
-  days of the dose day, or overdue, is marked with its date: give one ET dose and record it
-  once. A herd round's ET (the May ET round, an ET booster and repeat round) marks her the same way.
+- On the day-4 drench, its catch-up and the re-drench, and on every herd deworming round,
+  a doe below gestation day 45 on the dose day is marked "no albendazole for this doe:
+  fenbendazole in its place, with the farm's second dewormer"
+  (`NO_ALBENDAZOLE_BEFORE_GESTATION_DAY`); the fluke drench (triclabendazole) carries no
+  such mark; since health-07 a herd deworming round marks every female of 6 months or older
+  in BREEDING the same way.
+- On the day-11 PPR and Goat Pox no mark is shown any more: the deferral rule above leaves
+  her out of the live vaccine instead, and the review lists why.
+- On the day-4 ET + TT dose 1 and the day-25 booster, a doe whose pre-kidding ET + TT is
+  pending and due within 14 days of the dose day, or overdue, is marked with its date: give
+  one ET dose and record it once. A herd round's ET (the May ET round, an ET booster and repeat round) marks her the same way.
   Her pre-kidding duty names an ET dose she had within 14 days of the day it can next be
-  given, or else the batch's ET + Tetanus date when the two fall within 14 days of each other
+  given, or else the date of a batch ET + TT step that will dose her (one that lists her
+  and that the one deferral rule leaves her on, on its dose day: `steps_listing` in
+  `backend/app/services/quarantine_steps.py`) when the two fall within 14 days of each other
   (`_pre_kidding_et_overlap` in `backend/app/services/breeding.py`). The clause is written
   when the duty is scheduled and again whenever an ET dose is recorded for her
   (`refresh_pre_kidding_et_clauses`), so a herd round's or the batch's ET dose given since
@@ -1499,9 +1572,11 @@ on an owed-dose round. For the rest the duty's review marks her (health-fu-03,
   its date does not move when the first dose is given late, so it is saved without the box
   when the only ET dose of her course came at least 10 days before it
   (`ET_COURSE_BOOSTER_MIN_GAP_DAYS` in `backend/app/services/health.py`). That is a first
-  dose given up to 5 days late, or the batch's day-20 ET + Tetanus given in place of the
-  first dose. A booster closer than that, or one that would be her third ET dose, still
-  needs the box.
+  dose given up to 5 days late, or the batch's day-4 ET + TT given in place of the first
+  dose. A booster closer than that, or one that would be her third ET dose, still needs the
+  box. The quarantine ET + TT booster (day 25, or its catch-up) is read the same way since
+  quarantine-v2 (round A): it is the second dose of her batch course, saved without the box
+  when her course's only ET dose came at least 10 days before it.
 
 In quarantine, a doe from gestation day 100, or nursing kids born there, is fed
 LACTATING_60_40 after the dry-stover days 1–3, and a kid born there gets the creep ramp
@@ -1685,7 +1760,7 @@ round), and until a farm has its first 15 December round its first PPR rounds co
 not hold (a skipped one puts its goats off to the next session, but never a goat a person
 left out as "Not eligible" or "No dose owed"). Each round leaves out kids under 4 months and kids the kids' rounds will dose
 (the checked gates table), and credits a PPR dose inside Q1's credit window (the reach rule since hfu-08):
-the day-10 dose of the quarantine protocol, or a camp dose recorded on the animal (a dose
+the day-11 dose of the quarantine protocol, or a camp dose recorded on the animal (a dose
 given under 6 months only while the animal is under 7 months). PPR is a live vaccine with
 no booster; the kids' course gives the first dose at 4 months (Q6). Before health-07 the domain model's
 list of core vaccines called the annual round the app default, to be confirmed with the
@@ -1697,8 +1772,8 @@ the kids' rounds and the goats no earlier round dosed.
 Since herd-round-deferrals-and-spacing the one deferral rule (`deferral_for` in
 `backend/app/services/vaccine_deferrals.py`) leaves out of a PPR list a doe from gestation
 day `LIVE_VACCINE_LATEST_GESTATION_DAY` (90), a doe that may be in kid (6 months or older in
-the breeding or pregnancy pens, with a recorded service still open, or bought within 213
-days) who already had an adult PPR dose, and, on the herd, kids', booster, owed and record
+the breeding or pregnancy pens, with a recorded service still open, or bought at 3 months
+or older, or of unknown age, within 213 days) who already had an adult PPR dose, and, on the herd, kids', booster, owed and record
 lists, a doe that may be in kid with no service on record; no vaccine is given from EKD-14 to
 kidding + 14, nor within `HERD_VACCINE_EARLY_PREGNANCY_DAYS` (42) of a service on those
 lists. A goat the crew marks "Not fit today" (eyelid score 4-5, bottle jaw, body score under
@@ -1759,53 +1834,32 @@ Q17](clinical-decisions-2026-12.md#q17).
 
 ### Q18. Quarantine protocol duties and doses given since arrival (hfu-17)
 
-**Current behaviour.** A purchase batch's 45-day protocol (`_QUARANTINE_PROTOCOL` in
-`backend/app/models/helpers.py`; day N is due on the purchase date plus N − 1 days) has
-five dosing duties. Four give one programme each (`batch_duty_programmes` in
-`backend/app/services/health_rounds.py`): the day-4 deworming
-("Albendazole/Closantel oral + Ivermectin SC", recorded against the Deworming template),
-the day-10 PPR, the day-30 Goat Pox and the day-40 FMD. Each of these leaves out a batch
-animal that already has a dose of its programme dated from the purchase day, that day
-included, to the day the duty is recorded (`batch_duty_doses` in
-`backend/app/services/health_rounds.py`). The duty's review names her ("already had … on
-…: left out of this record"), and the record route refuses a set that still includes her.
-Any dose counts: one the vet ordered through a herd round (hfu-04), a department-camp
-dose, or one recorded for her alone or for her pen. Every deworming record is linked to
-the Deworming template whatever its product (`inferred_schedule_template` in
-`backend/app/services/health.py`), so any single drench counts for the day-4 duty. The
-day-20 ET + Tetanus duty is the exception: it keeps such an animal listed and marks her,
-because the herd's ET dose gave no tetanus, and the vet decides. Three consequences need
-the vet's word:
+**Current behaviour.** Built by quarantine-v2 (round A), as answered below. A purchase
+batch's 45-day protocol (`QUARANTINE_STEPS` in `backend/app/models/helpers.py`; days 1 to 3
+count from the purchase date and day 4 on from the batch's protocol anchor, day N due on
+that date plus N − 1 days) lists each step's goats by one rule, the review and the writer
+alike, judged on the record's dose day (`batch_duty_list` in
+`backend/app/services/quarantine_steps.py`); the review names every goat of the batch it
+leaves out and why (`not_listed`).
 
-- (1) The day-4 combination drench after a single-drug drench. The day-4 duty gives bought
-  stock two drug classes at once, a barrier against bringing drench-resistant worms onto
-  the farm. One drench since arrival leaves an animal out of it: albendazole given to a
-  sick arrival on day 2, or a herd deworming round's dose the vet ordered for her. She
-  then never gets the protocol's combination. Giving it anyway has its own risk: closantel
-  again within days of a closantel dose can be toxic.
-- (2) The purchase day. A dose dated on the purchase day counts as given since arrival. A
-  seller's dose given that day is recorded without "Given before this animal was bought"
-  (the record route refuses the box for a dose dated on or after the purchase date), so it
-  leaves the animal out of the protocol's dose of that programme, as the farm's own dose
-  that day would. A dose dated the day before is the seller's and never does.
-- (3) FMD and Goat Pox boosters after a herd-round dose early in quarantine. A batch is
-  bought on 25 February 2027, so its day 5 is 1 March, the day the FMD round is declared.
-  The vet orders the batch into the round and the animals are dosed that day. The day-40
-  FMD duty, due on 5 April (35 days after that dose), then leaves them out, so the round
-  dose stays their only one. Its booster date, 29 March, falls while they are still in
-  quarantine, when no booster round lists them (`round_eligibility_clause` in
-  `backend/app/services/health_rounds.py`). The release on day 45 (10 April, 40 days after
-  the dose) adds them to open whole-herd rounds only (`add_released_animals_to_open_rounds`
-  in `backend/app/services/health_rounds.py`), and the sweep issues each month's booster
-  round once. If April's FMD booster round was already on the board (from 1 April, for the
-  herd's own first doses from the March round, say), they wait for May's: the booster
-  comes on 1 May, 61 days after the first dose, unless someone adds them to April's round
-  by hand. If not, the first sweep after the release issues April's with them, 40 days
-  after it. So a round dose on day 5 is boosted about 40 to 70 days later, where the
-  day-40 duty would have given the second dose 35 days after it. Goat Pox has no booster
-  since health-07 (Q3): a 15 December Goat Pox round dose on day 5 is the animal's whole
-  course, and the day-30 duty, which would have given it 25 days after that dose, leaves it
-  out.
+- (1) The day-4 quarantine drench keeps an animal with an earlier single or partial drench
+  since arrival listed and marks her with that drench's product and date: albendazole given
+  to a sick arrival on day 2 no longer keeps her from the protocol's combination. Only a
+  live farm drench that gave every class the duty gives leaves her out (`FULL_COMBINATION`),
+  and that record counts as her protocol drench.
+- (2) The purchase day. A seller's dose is recorded with "Given before this animal was
+  bought" on or before the purchase date (`given_before_purchase`, written once and never
+  changed). It never counts toward a protocol step or the release, so it leaves no animal
+  out of a step; a farm dose that day counts as the farm's own.
+- (3) Boosters after a herd-round dose early in quarantine. A step's vaccine given since
+  arrival leaves an animal out of that step (`ALREADY_DOSED`), except the day-4 ET + TT dose
+  1, which keeps and marks her. The day-25 ET + TT and day-39 FMD booster steps list her
+  once her first dose, from any list, is old enough (14 days for ET, 21 for FMD) and mark a
+  dose from another list, so a round dose on day 5 is boosted in quarantine, on the booster
+  step or a catch-up on a later handling day. No vaccine but ET + TT is given within 7 days
+  either side of her quarantine drench, or while it is owed (`QUARANTINE_DRENCH_SPACING`),
+  and a herd-round addition of hers then is refused. Goat Pox has no booster since health-07
+  (Q3): one valid dose, the day-11 step's or a dose since arrival, is her course.
 
 Since medicine-register a salicylanilide (`SALICYLANILIDES`) less than
 `SALICYLANILIDE_REPEAT_MIN_DAYS` from another on the same goat, a seller's dose included,
@@ -1815,8 +1869,15 @@ leaves closantel out for her (`omitted_products`: her row links it with given fa
 holds only by what she got), or she is recorded on her own first, or the caution is
 answered 'Given anyway'. A goat left out of one medicine keeps the record's dewormer (on the
 anti-coccidial drench, its coccidiosis medicine), and a vaccination never leaves a vaccine
-out for one goat. The v1 day-4 duty's text names albendazole or closantel as
-alternatives, so a record typed from it is saved only once it says which was given.
+out for one goat.
+
+The record route, the review and the release read the same lists. A goat not drinking on
+day 4 is ticked off the drench and listed on the next day's drench catch-up. A step whose
+list is empty on its dose day (every goat left out, or deferred by the one deferral rule)
+closes with an empty linked record that saves no dose (`closes_without_dose` in
+`backend/app/services/quarantine_steps.py`), and a goat-list step closes itself once every
+goat it names has left the quarantine pen or had its dose since (`settle_goat_list_steps`
+in `backend/app/services/quarantine_steps.py`).
 
 **Options.**
 
@@ -1850,6 +1911,9 @@ purchase; day-40 FMD kept after a herd-round dose 21+ days earlier. Sources: Hen
 caution and leaving one drug out for one goat built by medicine-register. Confidence:
 medium. Full record: [Clinical decisions,
 Q18](clinical-decisions-2026-12.md#q18).
+
+Amended 22 December 2026 (OD-18, section 3.2): day 40 becomes day 39 for the routine FMD
+booster and for HS dose 2 where HS is enabled; the protocol has no day 40.
 
 ### Known gap. A vet-set next-due date on an already primed animal
 
@@ -2064,11 +2128,32 @@ LITTER-CHECKS](clinical-decisions-2026-12.md#litter-checks).
 
 ### H06-PARTIAL. One vaccine of a combined ET and TT dose
 
-**Current behaviour.** The day-20 ET + Tetanus duty and the pre-kidding ET + TT duties
+**Current behaviour.** Built by quarantine-v2 (round A). The pre-kidding ET + TT duties
 close only with a dose of both vaccines: a record linked to one of them with only one
 vaccine ticked is refused (`confirmed_schedule_components` in
 `backend/app/services/health.py`). A dose of one vaccine is recorded on its own, unlinked,
-and the duty stays open (the field guide's "Only one of the two vaccines was given").
+and the duty stays open (the field guide's "Only one of the two vaccines was given"). A
+quarantine ET + TT step (dose 1 on day 4, the day-25 booster and their catch-ups) takes a
+record of one of the two: the record confirms that one alone, closes the step, and lists
+the goats it recorded on a follow-up for the other from the next day
+(`quarantine_tt_follow_up` or `quarantine_et_follow_up`). It counts for that vaccine and no
+other: a record of one vaccine whose product gives or names the other (the combined
+ET + TT vial) or whose disease target names it is refused before any write
+(`one_vaccine_record_refusal` in `backend/app/services/health.py`), so a tetanus-only dose
+never counts as ET dose 1 and never closes the ET follow-up. A follow-up closes itself once
+every goat it lists has had its vaccine since, or has left the quarantine pen
+(`settle_goat_list_steps` in `backend/app/services/quarantine_steps.py`), and the release
+closes a tetanus follow-up still open. The ET follow-up is the only duty for the ET dose
+the record left out, her dose 1 or, once her first ET dose since arrival is 14 or more
+days old, her booster (`et_follow_up_item` in `backend/app/services/quarantine_plan.py`):
+no ET + TT catch-up lists her for it, so a tetanus-only booster is never followed by a
+second tetanus dose. FMD waits 7 days after an ET, ET + TT, tetanus or
+Black Quarter dose, and for an ET-containing dose listed for her (an ET follow-up, or an
+ET + TT step still owed), but never for a tetanus follow-up (`FMD_SPACING_EXEMPT_STEP_KEYS`
+in `backend/app/models/helpers.py`): with tetanus out of stock the batch still gets FMD
+dose 1 on day 11. While an ET-containing dose of hers is overdue no FMD catch-up is
+booked; when her quiet period or the Bakrid guard comes before any day her FMD could be
+given in quarantine, her FMD is owed after release.
 Since kidding-litter-and-colostrum a kidding stores the dam's ET and tetanus status
 (`dam_vaccine_facts` in `backend/app/services/kidding.py`), and when a pre-kidding ET + TT
 duty was still open at kidding while an ET-only dose boosted her ET in her window but no
@@ -2166,15 +2251,27 @@ H07-VALUES](clinical-decisions-2026-12.md#h07-values).
 
 ### H08-QUARANTINE. The quarantine protocol
 
-**Current behaviour.** Every purchase batch follows one 45-day protocol
-(`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`): an arrival inspection and
-three rest days on dry roughage, the day-4 drench (albendazole or closantel by mouth with
-ivermectin by injection), liver tonic, PPR on day 10, a dung exam on day 13, ET + Tetanus
-on day 20, Goat Pox and a pre-release review on day 30, FMD on day 40 and the release of
-the whole batch on day 45. A movement restriction or disease hold on an animal still in
-quarantine blocks the release (`_guard_quarantine_release` in
-`backend/app/services/tasks.py`); the batch as a whole has no hold, and no duty tests for
-brucellosis or scans for pregnancy.
+**Current behaviour.** Built by quarantine-v2 (round A). Every purchase batch follows
+one 45-day protocol, v2 (`QUARANTINE_STEPS` in `backend/app/models/helpers.py`, the checked
+quarantine-protocol table above): an arrival check of every goat, one pooled dung sample
+and three rest days on stover on day 1; the four-drug drench by mouth (fenbendazole,
+levamisole, ivermectin and closantel, one after another) and ET + TT dose 1 on day 4; liver
+tonic on days 5 to 9; PPR, Goat Pox and FMD dose 1 on day 11; each drenched goat's own dung
+count on day 18; the ET + TT booster on day 25; a vet visit on day 30 for a batch holding
+females or bought as breeding sires; the FMD booster on day 39; HS on days 18 and 39 only
+for a batch bought with the farm's HS switch on; and the release of the whole batch on day
+45, after a footbath. Days 1 to 3 count from the purchase date and day 4 on from the batch's
+protocol anchor (`protocol_anchor_date`, up to 3 days later for a late load). A goat a step
+leaves out (not drinking, not fit, too young, or deferred by the one deferral rule) is
+booked on a catch-up step on a later handling day (`QUARANTINE_HANDLING_DAYS` in
+`backend/app/models/helpers.py`: days 11, 18, 25, 30, 32, 39 and 53, then every 7 days) by
+`ensure_catch_ups` in `backend/app/services/quarantine_plan.py`, and a dose no handling day
+can give is put to the vet. A movement restriction or disease hold on an animal still in
+quarantine, or a step still open, blocks the release (`_guard_quarantine_release` in
+`backend/app/services/tasks.py`); the batch as a whole has no hold yet. Rounds B to E of
+quarantine-v2 add the results and their chains (the arrival, dung and count results, the
+fluke drench and re-drench, the day-30 brucellosis test and scan), the release, ward and
+batch holds, the pre-purchase checks and the Q14 gate, and the abortion and crew items.
 
 **Answer.** Decided 2026-12-18: Protocol v2 for new batches (day list in
 quarantine_protocol): day-30 RBPT for females 6 months+ and breeding males with iELISA
@@ -2191,7 +2288,8 @@ decisions, H08-QUARANTINE](clinical-decisions-2026-12.md#h08-quarantine).
 
 ### H08-GAP. Drench to vaccine spacing
 
-**Current behaviour.** Since health-08-worm-checks a review warns, and never refuses, when
+**Current behaviour.** Built by quarantine-v2 (round A) for the quarantine pen (below).
+Since health-08-worm-checks a review warns, and never refuses, when
 a drench and a PPR, Goat Pox, FMD, HS or CCPP dose of the same goat are less than
 `DEWORM_VACCINE_WARN_DAYS` (7) days apart, in either order (`drench_vaccine_gaps` in
 `backend/app/services/health_rounds.py`): a herd round's, a batch duty's or a pen-set
@@ -2201,8 +2299,12 @@ is saved. A drench is any DEWORMING record and a record of any type whose produc
 ivermectin, doramectin or moxidectin (a mange injection); ET, TT and the pre-kidding
 ET + TT are not spaced. The worm checks are drenched by the 5th (kid pens by the 3rd), at
 least `DEWORM_TO_VACCINE_PLAN_DAYS` (15) before the next whole-herd round of those
-vaccines. The quarantine protocol still gives PPR on day 10, 6 days after its day-4 drench,
-so that duty's review shows the warning until quarantine-v2 moves PPR to day 11. Since
+vaccines. In batch quarantine the 7 days are a rule, not a warning: the one deferral rule
+leaves a goat out of PPR, Goat Pox, FMD, HS and CCPP within 7 days either side of her
+quarantine drench, or while it is owed (QUARANTINE_DRENCH_SPACING: owed 7 days after the
+drench, before a drench that lists her in the next 6 days 7 days after its due date, and
+while it is owed once it is given), so the day-11 vaccines come 7 days after the day-4
+drench and a goat drenched late is vaccinated on a later handling day. Since
 dated-repeats-and-young-stock-guards the kids' rounds of FMD, PPR and Goat Pox (the 4-month,
 booster-and-repeat and second-dose steps) come on `KIDS_ROUND_GIVE_FROM_DAY` (the 10th) of
 a worm-check month (`KIDS_ROUND_GIVE_FROM_MONTHS`: February, June, August and October)
@@ -2324,17 +2426,21 @@ built by herd-vaccines-01-cadence. Confidence: medium. Full record:
 
 ### CAL-GOAT-POX. Goat Pox
 
-**Current behaviour.** Since herd-vaccines-01-cadence the Goat Pox round comes on
+**Current behaviour.** Built by quarantine-v2 (round A) for bought goats. Since
+herd-vaccines-01-cadence the Goat Pox round comes on
 15 December, with the PPR round (from the 15th; there is no November round), for animals
 from 4 months; until a farm has its first 15 December round its first Goat Pox rounds come
 at its 1st and 15th sessions (`_ensure_first_rounds` in `backend/app/services/cadence.py`);
 the template is 4 / none / 36 since health-07 (a first dose at 4 months, no booster, then
-every 3 years), and the quarantine protocol gives Goat Pox to every bought animal on day 30.
+every 3 years), and the quarantine protocol gives Goat Pox on day 11, with PPR, to every
+bought goat the one deferral rule leaves on its list: males, and females bought under 3
+months (`QUARANTINE_STEPS` in `backend/app/models/helpers.py`).
 Since herd-round-deferrals-and-spacing no round or duty doses a doe that may be in kid: the
 one deferral rule (`deferral_for` in `backend/app/services/vaccine_deferrals.py`) leaves her
 out (LIVE_VACCINE_POSSIBLE_PREGNANCY) while she is 6 months or older, or of unknown age, and
-in the breeding or pregnancy pens, has a recorded service still open, or was bought within
-`POSSIBLE_PREGNANCY_BOUND_DAYS` (213) with no not-pregnant scan from quarantine day 30. Her
+in the breeding or pregnancy pens, has a recorded service still open, or was bought at 3
+months or older, or of unknown age, within `POSSIBLE_PREGNANCY_BOUND_DAYS` (213) days with
+no not-pregnant scan from quarantine day 30. Her
 dose is owed after kidding or abortion + 14, a not-pregnant scan or a move out of those
 pens. Since dated-repeats-and-young-stock-guards a kid whose first Goat Pox (or PPR) dose
 was given under `JUVENILE_DOSE_MAX_AGE_MONTHS` (6) months is asked again at

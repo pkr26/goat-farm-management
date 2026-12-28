@@ -11,6 +11,7 @@ from app.models import Animal, HealthEvent, Task
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_health_extended import get_batch, make_animal, make_batch
 
 
@@ -181,6 +182,9 @@ async def test_linked_batch_scope_rejection_is_422_and_preserves_its_real_pendin
     second = await make_batch(
         client, owner, count=1, date=(today() - timedelta(days=50)).isoformat()
     )
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench is in
+    # the log, so the batch's PPR is not held by the drench spacing.
+    await seed_quarantine_drench(first["id"])
     first_detail = await get_batch(client, owner, first["id"])
     second_detail = await get_batch(client, owner, second["id"])
     duty = next(
@@ -205,7 +209,9 @@ async def test_linked_batch_scope_rejection_is_422_and_preserves_its_real_pendin
     async with get_sessionmaker()() as db:
         task = await db.get(Task, duty["id"])
         assert task is not None and task.status == "PENDING"
-        assert not list((await db.execute(select(HealthEvent))).scalars())
+        assert not list(
+            (await db.execute(select(HealthEvent).where(HealthEvent.type == "VACCINE"))).scalars()
+        )
     permitted = await client.post(
         "/api/health/events",
         headers=owner,

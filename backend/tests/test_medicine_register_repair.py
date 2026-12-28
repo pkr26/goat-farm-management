@@ -50,6 +50,7 @@ from .medicine_register_helpers import (
     register_product,
     stored,
 )
+from .quarantine_v2_legacy import seed_quarantine_drench
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
@@ -1605,8 +1606,10 @@ async def test_m_b39_a_linked_duty_counts_for_its_programme(client: httpx.AsyncC
         route="SC",
         programmes=["Tetanus (TT)"],
     )
-    # 2. The day-10 PPR duty, its target prefilled, given an ET vaccine.
+    # 2. The day-11 PPR duty, its target prefilled, given an ET vaccine
+    # (quarantine-v2 re-baseline: after the batch's day-4 drench, R11).
     batch_id, animals = await buy_batch(client, owner, today() - timedelta(days=12), count=2)
+    await seed_quarantine_drench(batch_id)
     ppr = await protocol_duty(owner, batch_id, "quarantine_ppr_vaccine")
     reviewed = await batch_review(client, owner, batch_id, ppr)
     body = {

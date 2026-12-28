@@ -35,6 +35,12 @@ export const DEFERRAL_REASONS = [
   // a juvenile one waits out June to September (repair 1: by the dose, on its
   // dose day, on every herd-type list).
   "JUVENILE_SECOND_DOSE_SEASON",
+  // quarantine-v2 (H08-GAP, R11): a goat in batch quarantine gets no PPR,
+  // goat pox, FMD, HS or CCPP within 7 days after a drench, while her
+  // quarantine drench is owed, or in the week before a drench step listing her.
+  "QUARANTINE_DRENCH_SPACING",
+  // quarantine-v2 (OD-18 3.3, R32): no vaccine on the day she leaves quarantine.
+  "RELEASED_TODAY",
 ] as const;
 export type DeferralReasonCode = (typeof DEFERRAL_REASONS)[number];
 
@@ -54,6 +60,8 @@ export const REASON_BULLET: Readonly<Record<DeferralReasonCode, MessageKey>> = {
   FMD_CLOSTRIDIAL_SPACING: "health.vaxGuide.reason.spacing",
   FITNESS: "health.vaxGuide.reason.notFit",
   JUVENILE_SECOND_DOSE_SEASON: "health.vaxGuide.reason.secondDoseSeason",
+  QUARANTINE_DRENCH_SPACING: "health.vaxGuide.reason.quarantineDrench",
+  RELEASED_TODAY: "health.vaxGuide.reason.releasedToday",
 };
 
 /** The step-1 bullets, in the procedure's order. */
@@ -64,6 +72,8 @@ export const REASON_BULLETS: readonly MessageKey[] = [
   "health.vaxGuide.reason.earlyPregnancy",
   "health.vaxGuide.reason.bakridLot",
   "health.vaxGuide.reason.spacing",
+  "health.vaxGuide.reason.quarantineDrench",
+  "health.vaxGuide.reason.releasedToday",
   "health.vaxGuide.reason.marketReady",
   "health.vaxGuide.reason.secondDoseSeason",
   "health.vaxGuide.reason.notFit",
@@ -229,6 +239,24 @@ export function deferralText(deferral: VaccineDeferralOut, t: TFn, language: Lan
         default:
           return t("health.deferral.unknown", { reason: deferral.reason });
       }
+    case "QUARANTINE_DRENCH_SPACING":
+      // quarantine-v2 (R11): after a drench (dose), before a drench step that
+      // lists her (listed), or while her quarantine drench is owed (owed). A
+      // variant this client does not know reads as the generic line.
+      switch (detailString(detail, "variant")) {
+        case undefined:
+          return t("health.deferral.quarantineDrench");
+        case "dose":
+          return t("health.deferral.quarantineDrenchDose", { on: date("on") });
+        case "listed":
+          return t("health.deferral.quarantineDrenchListed", { due: date("due") });
+        case "owed":
+          return t("health.deferral.quarantineDrenchOwed", { since: date("since") });
+        default:
+          return t("health.deferral.unknown", { reason: deferral.reason });
+      }
+    case "RELEASED_TODAY":
+      return t("health.deferral.releasedToday", { on: date("on") });
     case "FITNESS":
       return t("health.deferral.fitness", { marked_on: date("marked_on"), signs: signsText(detail, t) });
     case "JUVENILE_SECOND_DOSE_SEASON":

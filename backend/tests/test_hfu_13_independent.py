@@ -55,6 +55,7 @@ from app.utils import business_date
 from app.utils import today as real_today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, purchase_batch, run_ensure
 from .test_hfu_02_independent import set_birth_date
 from .test_hfu_02_release_rounds import (
@@ -463,17 +464,21 @@ async def test_two_batches_bought_before_and_during_the_open_round_each_get_thei
 async def test_a_batch_animal_the_vet_put_on_the_source_round_is_not_caught_up(
     client: httpx.AsyncClient, calendar: FarmCalendar
 ) -> None:
-    """Bought 5 Jan while the round is open; the vet lists one of the three
-    on the round on 6 Jan and then excludes it there (his decision stands).
-    The panel counts the other two, and the release catches up exactly
-    those two."""
+    """Bought 26 Dec, before the round is declared; the vet lists one of the
+    three on the round on 6 Jan and then excludes it there (his decision
+    stands). The panel counts the other two, and the release catches up
+    exactly those two. quarantine-v2 round A, repair 1 re-baseline (S3): a
+    herd-round addition of a quarantine goat comes a week or more after her
+    recorded day-4 drench (29 Dec), so the batch is bought before the round
+    (v1: bought 5 Jan, added on its day 2)."""
     headers, farm_id = await new_farm(client, calendar)
     adults = await herd(client, headers, count=2)
+    calendar.day = date(2026, 12, 26)
+    batch_id = await purchase_batch(client, headers, date(2026, 12, 26), count=3)
+    arrivals = await batch_animals(batch_id)
+    await seed_quarantine_drench(batch_id)
     calendar.day = DECLARED
     ccpp = await ccpp_round(farm_id)
-    calendar.day = date(2027, 1, 5)
-    batch_id = await purchase_batch(client, headers, date(2027, 1, 5), count=3)
-    arrivals = await batch_animals(batch_id)
     calendar.day = date(2027, 1, 6)
     await add_by_vet(client, headers, ccpp, [arrivals[0]])
     await exclude(client, headers, ccpp, [arrivals[0]])
@@ -588,11 +593,16 @@ async def test_an_open_round_the_vet_already_listed_the_batch_on_still_leaves_th
     arrivals = await batch_animals(batch_id)
     calendar.day = date(2027, 1, 8)
     await exclude(client, headers, this_year, [adults[2]])
-    await add_by_vet(client, headers, last_year, arrivals)
     calendar.day = CLOSED
     await record(client, headers, this_year, adults[:2], "CCPP", CLOSED, closing=ist(CLOSED, 17))
     assert (await task_row(this_year)).status == "DONE"
     assert (await task_row(last_year)).status == "PENDING"
+    # quarantine-v2 round A, repair 1 re-baseline (S3): the vet's addition to
+    # last year's open round comes on day 11 (15 Jan), a week after the
+    # batch's recorded day-4 drench (v1: on day 4).
+    await seed_quarantine_drench(batch_id)
+    calendar.day = date(2027, 1, 15)
+    await add_by_vet(client, headers, last_year, arrivals)
 
     await release_on(client, headers, calendar, farm_id, batch_id, date(2027, 2, 19))
 
@@ -671,7 +681,10 @@ async def test_an_open_et_hs_round_that_leaves_a_kid_out_leaves_hs_owed_and_one_
     assert catch_up.title_args["source_task_ids"] == [this_year]
     assert set(await targets(catch_up.id)) == set(older)
 
-    events = await record(client, headers, catch_up.id, older, HS, released_on)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): no
+    # vaccine on the release day; the catch-up doses them the next day.
+    calendar.day = released_on + timedelta(days=1)
+    events = await record(client, headers, catch_up.id, older, HS, calendar.day)
     assert len(events) == 2
     caught_up = await coverage(catch_up.id)
     last_years = await coverage(last_year)

@@ -49,12 +49,22 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.healthBeforePurchaseOther",
   // health-fu-04: the seller's box refused for a farm-born animal or a farm dose.
   "serverErrors.beforePurchaseNotBought",
+  // quarantine-v2: the seller's card, the drench-later ticks, the quarantine
+  // pen's vaccines and a quarantine goat's round addition near her drench.
+  "serverErrors.sellerCardScope",
+  "serverErrors.drenchLaterScope",
+  "serverErrors.drenchLaterNotListed",
+  "serverErrors.quarantinePenVaccine",
+  "serverErrors.quarantineAdditionNearDrench",
   // health-fu-03: a second ET dose within 14 days, saved only on the vet's tick.
   "serverErrors.etRepeat",
   "serverErrors.etRepeatMany",
   // health-06: a combined ET + Tetanus duty's dose whose disease target names
   // neither vaccine in a way the server reads, without both vaccines ticked.
   "serverErrors.combinedTargetUnreadable",
+  // quarantine-v2 (H06-PARTIAL), repair 3: a one-vaccine ET + TT record with a
+  // product that gives the other vaccine too (the combined vial).
+  "serverErrors.oneVaccineProduct",
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
@@ -172,6 +182,11 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.form.alreadyDosedAll",
   "health.form.closeDutyAlreadyDosed",
   "health.toast.dutyClosedAlreadyDosed",
+  // quarantine-v2 round A, repair 1: the other empty closes and a drench
+  // record that dosed nobody.
+  "health.toast.dutyClosedNobodyDue",
+  "health.toast.dutyClosedDeferred",
+  "health.toast.drenchLaterOnly",
   // health-fu-02: a pen set continued another day or retyped under another
   // name, a pen with nothing left, and the exam's name box.
   "health.form.recentDoseWarning",
@@ -1496,6 +1511,35 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.programmeNote.et_tt_pre_kidding",
   "health.programmeNote.deworming",
   "health.programmeNote.anti_coccidial_drench",
+  // quarantine-v2 (round A): a quarantine step's review (who its list leaves
+  // out, an earlier drench kept and marked, a booster's dose from another
+  // list, the 'not drinking' tick), the seller's card, a one-vaccine ET + TT
+  // record, the two new deferral reasons and their guide bullets. Before
+  // te-fu-03's block, whose place its own test pins.
+  "health.review.notListedHeading",
+  "health.review.notListedBelowAge",
+  "health.review.notListedNotApplicable",
+  "health.review.notListedBelowDrenchAge",
+  "health.review.notListedFullDrench",
+  "health.review.notListedBoosterNotDue",
+  "health.review.notListedNoFirstDose",
+  "health.review.notListedCourseComplete",
+  "health.review.notListedOther",
+  "health.review.drenchMarked",
+  "health.review.drenchMarkedProduct",
+  "health.review.boosterMarked",
+  "health.review.drenchLater",
+  "health.form.sellerCardSeen",
+  "health.form.sellerHistoryOnly",
+  "health.form.componentsPartialHint",
+  "health.validation.componentsOne",
+  "health.deferral.quarantineDrench",
+  "health.deferral.quarantineDrenchDose",
+  "health.deferral.quarantineDrenchListed",
+  "health.deferral.quarantineDrenchOwed",
+  "health.deferral.releasedToday",
+  "health.vaxGuide.reason.quarantineDrench",
+  "health.vaxGuide.reason.releasedToday",
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1557,6 +1601,24 @@ export const NEW_HV01 =
   "round, a farm's first PPR and goat pox rounds, 'Before you vaccinate' in the order of work " +
   "and each vaccine's timing note); no native speaker has read it.";
 export const CHANGED_HV01 = "Changed in herd-vaccines-01-cadence; no native speaker has read it.";
+/** quarantine-v2 (round A): the protocol core's duties, lists and catch-ups. */
+export const NEW_QV2 =
+  "New in quarantine-v2 round A (the quarantine protocol v2: its day-1 to day-45 steps, the " +
+  "goat lists and catch-ups, the drench spacing and the release day); no native speaker has read it.";
+export const CHANGED_QV2 = "Changed in quarantine-v2 round A (the quarantine protocol v2); no native speaker has read it.";
+/** quarantine-v2 round A, repair 1: the empty-close toasts and the levamisole
+ *  rider of the four-drug drench titles. */
+export const NEW_QV2_REPAIR =
+  "New in quarantine-v2 round A's repair (a step's empty close, a drench nobody drank); no " +
+  "native speaker has read it.";
+/** quarantine-v2 round A, repair 3: a one-vaccine ET + TT record refused for
+ *  a product that gives the other vaccine too. */
+export const NEW_QV2_REPAIR3 =
+  "New in quarantine-v2 round A's third repair (a one-vaccine ET + TT record with the " +
+  "combined vial picked); no native speaker has read it.";
+const LEVAMISOLE_RIDER =
+  " The repair adds 'పొదుగు నిండుతున్న మేకకు లెవామిసోల్ వద్దు' (no levamisole for a doe whose " +
+  "udder is filling, R7): check the crew's word for a filling udder.";
 const HV01_WORDS =
   "Check 'సూది' (needle), 'సూదుల డబ్బా' (the sharps box), 'ద్రావణం' (the diluent), " +
   "'గడ్డకట్టు' (freeze), 'ఐస్ ప్యాకులు', 'అత్యవసర మందుల పెట్టె' (the vet's reaction kit), " +
@@ -2595,8 +2657,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
       "infested ones and their pen-mates. 'పైరెథ్రాయిడ్ మందు' names the class (deltamethrin, " +
       "cypermethrin); 'ఉన్న చోట మాత్రమే రాయండి' is the spot treatment of a late-pregnant doe.",
   },
-  { key: "taskGen.quarantine_deworm", watch: `రోజు 4: ${deworm.word}`, note: CHANGED_DEWORM },
-  { key: "taskGen.quarantine_fecal_exam", watch: `రోజు 4 ${deworm.word}`, note: CHANGED_DEWORM },
+  { key: "taskGen.quarantine_deworm", watch: `క్వారంటైన్ ${deworm.word}`, note: CHANGED_DEWORM },
   {
     key: "taskGen.kid_weaning_parasite_check",
     watch: `ప్రతి పిల్లకు ${deworm.word}`,
@@ -2632,8 +2693,10 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "taskGen.quarantine_fmd_vaccine",
-    watch: "నిష్క్రియ రకం",
-    note: "'నిష్క్రియ రకం' for a killed (inactivated) vaccine is bookish; check what the vet and crew say.",
+    watch: "చంపిన టీకా",
+    note:
+      "Changed in quarantine-v2 from 'నిష్క్రియ రకం' (bookish) to 'చంపిన టీకా', the killed-vaccine " +
+      "word 'Before you vaccinate' uses (health.vaxGuide.step3); check what the vet and crew say.",
   },
   {
     key: "taskGen.quarantine_release",
@@ -2976,11 +3039,16 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   },
   {
     key: "health.form.givenBeforePurchaseHint",
-    watch: "చాలా చిన్న వయసులో వేసినా",
     note:
       `${CHANGED_HEALTH_FU_04} The second sentence replaces 'the rounds will not ask for it ` +
-      "again': a round still asks when the dose was given too young or is no longer recent. " +
-      "Check that the crew does not read it as 'the rounds never ask again'.",
+      "again': a round still asks when the dose was given too young or is no longer recent.",
+  },
+  {
+    key: "health.form.givenBeforePurchaseHint",
+    watch: "చరిత్రగా మాత్రమే",
+    note:
+      `${CHANGED_QV2} The second sentence now says a seller's vaccine counts only with its ` +
+      "certificate number or the card seen (else history only), and never for a quarantine duty.",
   },
   {
     key: "health.validation.beforePurchaseOnlyDose",
@@ -2995,6 +3063,37 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   { key: "health.form.alreadyDosedAll", note: NEW_HFU_17 },
   { key: "health.form.closeDutyAlreadyDosed", note: NEW_HFU_17 },
   { key: "health.toast.dutyClosedAlreadyDosed", note: NEW_HFU_17 },
+  {
+    key: "health.toast.dutyClosedNobodyDue",
+    watch: "ఏ మేకకూ",
+    note:
+      `${NEW_QV2_REPAIR} After a quarantine step closed with no dose because nobody on its list ` +
+      "needed it today (too young, not due its booster, already given the full drench).",
+  },
+  {
+    key: "health.toast.dutyClosedDeferred",
+    watch: "వదిలేసిన మేకలకు తర్వాత",
+    note:
+      `${NEW_QV2_REPAIR} After a quarantine step closed with no dose because every goat on it ` +
+      "waits for later (a fever, a pregnancy, the drench spacing): they get it on their catch-up " +
+      "day or after release. 'మిగిలిన టీకా రోజున' reuses the catch-ups' word.",
+  },
+  {
+    key: "health.toast.drenchLaterOnly",
+    watch: "నీళ్లు తాగడం లేదు",
+    note:
+      `${NEW_QV2_REPAIR} A drench record that dosed nobody: the goats ticked 'not drinking' ` +
+      "({tags}) are on tomorrow's drench catch-up.",
+  },
+  {
+    key: "serverErrors.oneVaccineProduct",
+    watch: "ఆ టీకా ఒక్కటే ఉన్న సీసాను",
+    note:
+      `${NEW_QV2_REPAIR3} Shown when a quarantine ET + TT duty is saved with one vaccine ticked ` +
+      "but the combined ET + TT vial chosen: the crew must take from it 'if you gave that vial, " +
+      "tick both; if you gave only one vaccine, pick the vial of that vaccine alone'. 'సీసా' is " +
+      "the vial, as in the vaccination guide.",
+  },
   {
     key: "health.form.recentDoseWarning",
     watch: "వేయమంటేనే",
@@ -3058,7 +3157,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "మేకల మశూచి",
     note: "Changed in te-fu-01 from 'మేక మచ్చలు' (goat spots) to the duty titles' మేకల మశూచి.",
   },
-  { key: "purchases.dialog.createAnimalsHint", watch: `→ ${deworm.word} →`, note: CHANGED_DEWORM },
+  { key: "purchases.dialog.createAnimalsHint", watch: `నాలుగు ${deworm.word}లు`, note: CHANGED_DEWORM },
   {
     key: "pagination.records",
     watch: "నమోదులు",
@@ -4016,7 +4115,7 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
   ...(
     ["health.round.quarantineAddWarning", "health.round.quarantineNote", "health.round.quarantineNoteOne"] as const
   ).map((key) => ({ key, watch: "ఇంకా తెరిచి ఉంటే", note: ROUND_STILL_OPEN })),
-  { key: "purchases.dialog.createAnimalsHint", watch: "→ ET+TT →", note: BARE_ACRONYMS },
+  { key: "purchases.dialog.createAnimalsHint", watch: "ET + TT →", note: BARE_ACRONYMS },
   ...(
     [
       "health.form.nextDueShortWarning",
@@ -7066,6 +7165,177 @@ export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
     watch: "మొదటి మేకల మశూచి",
     note: `${NEW_HV01} A farm's first goat pox round, the same as the first PPR round.`,
   },
+
+  // quarantine-v2 (round A): every new or changed Telugu string.
+  {
+    key: "taskGen.quarantine_arrival_inspection",
+    watch: "పళ్లను బట్టి వయసు",
+    note:
+      `${CHANGED_QV2} The day-1 check of every goat once rested: 'పళ్లను బట్టి వయసు' is the age ` +
+      "by her teeth, 'గోమార్లను చేతి తొడుగులతో తీయండి' pulls ticks with gloves, and the " +
+      "handled-last line is kept word for word.",
+  },
+  {
+    key: "taskGen.quarantine_arrival_long_hot_journey",
+    watch: "ఎండలో దూర ప్రయాణం",
+    note: `${NEW_QV2} After the arrival check's title, after a journey of over 6 hours in April to June: the vet checks the batch on days 4 and 11.`,
+  },
+  {
+    key: "taskGen.quarantine_dung_sample",
+    watch: "పేడ కలిపి ఒక నమూనా",
+    note: `${NEW_QV2} Day 1, before any drench: one pooled dung sample of 10 goats; 'వేరే కుప్పలో' puts quarantine dung on its own heap.`,
+  },
+  {
+    key: "taskGen.quarantine_rest",
+    watch: "మేత ప్రణాళికలో",
+    note:
+      `${CHANGED_QV2} The rest days no longer say 'no grain': the duty points to the feeding plan ` +
+      "(మేత ప్రణాళిక) and never contradicts it. 'ఎండు మేత (చొప్ప)' is stover to appetite: check " +
+      "the crew's word for it.",
+  },
+  {
+    key: "taskGen.quarantine_deworm",
+    watch: "మేత ఆపవద్దు",
+    note:
+      `${CHANGED_QV2} The four drugs by mouth, one after another, by each goat's own weight; 'no ` +
+      "fasting' is 'మేత ఆపవద్దు' (do not stop her feed). The last clause leaves out a drug the " +
+      "app marks for a goat." +
+      LEVAMISOLE_RIDER,
+  },
+  {
+    key: "taskGen.quarantine_et_dose1",
+    watch: "అదే సారి",
+    note: `${NEW_QV2} ET + TT dose 1 on day 4, in the same handling as the drench ('అదే సారి').`,
+  },
+  {
+    key: "taskGen.quarantine_ppr_vaccine",
+    watch: "పర్యవేక్షణలోనే",
+    note: `${CHANGED_QV2} Day 11 now (was day 10): the fitness check first, and the vet supervises a live vaccine.`,
+  },
+  {
+    key: "taskGen.quarantine_goat_pox_vaccine",
+    watch: "మెడకు అవతలి వైపు",
+    note: `${CHANGED_QV2} Day 11 now (was day 30), on the other side of the neck from PPR, for males and females under 3 months.`,
+  },
+  { key: "taskGen.quarantine_fmd_vaccine", note: `${CHANGED_QV2} Day 11 now (was day 40), deep in the neck muscle.` },
+  {
+    key: "taskGen.quarantine_dung_counts",
+    watch: "సొంత నంబరు వేసిన డబ్బాలో",
+    note: `${NEW_QV2} Day 18: each drenched goat's own dung sample, in her own numbered pot, for the lab's worm egg count.`,
+  },
+  { key: "taskGen.quarantine_hs_vaccine", watch: "గొంతువాపు (HS)", note: NEW_QV2 },
+  { key: "taskGen.quarantine_hs_booster", watch: "రెండో మోతాదు", note: NEW_QV2 },
+  { key: "taskGen.quarantine_et_booster", watch: "14 లేదా ఎక్కువ రోజులైంది", note: NEW_QV2 },
+  { key: "taskGen.quarantine_fmd_booster", watch: "21 లేదా ఎక్కువ రోజులైంది", note: NEW_QV2 },
+  {
+    key: "taskGen.quarantine_vet_visit",
+    watch: "బ్రూసెల్లోసిస్ రక్త పరీక్ష",
+    note: `${NEW_QV2} Day 30. 'బ్రూసెల్లోసిస్' and 'స్కాన్' are transliterations: check the vet's own words.`,
+  },
+  { key: "taskGen.quarantine_fluke_drench", watch: "ఫ్లూక్ (కాలేయపు జలగ)", note: NEW_QV2 },
+  {
+    key: "taskGen.quarantine_redrench",
+    watch: "మోక్సిడెక్టిన్",
+    note: NEW_QV2 + LEVAMISOLE_RIDER,
+  },
+  ...(
+    [
+      "taskGen.quarantine_drench_catch_up",
+      "taskGen.quarantine_catch_up_ppr",
+      "taskGen.quarantine_catch_up_goat_pox",
+      "taskGen.quarantine_catch_up_fmd",
+      "taskGen.quarantine_catch_up_fmd_booster",
+      "taskGen.quarantine_catch_up_et",
+      "taskGen.quarantine_catch_up_et_booster",
+      "taskGen.quarantine_catch_up_hs",
+    ] as const
+  ).map((key) => ({
+    key,
+    watch: "క్వారంటైన్‌లో మిగిలిన",
+    note:
+      `${NEW_QV2} A catch-up list of the goats a quarantine dose left out ({tags}). 'మిగిలిన' ` +
+      "(left over) is the release catch-up round's word too (taskGen.quarantine_release_catch_up_round)." +
+      (key === "taskGen.quarantine_drench_catch_up" ? LEVAMISOLE_RIDER : ""),
+  })),
+  { key: "taskGen.quarantine_tt_follow_up", watch: "ధనుర్వాతం (TT) టీకా మళ్లీ", note: NEW_QV2 },
+  { key: "taskGen.quarantine_et_follow_up", watch: "చిటుకు రోగం (ET) టీకా మళ్లీ", note: NEW_QV2 },
+  {
+    key: "taskGen.quarantine_not_drinking_vet",
+    watch: "జబ్బు మేకల దొడ్డిలో",
+    note: `${NEW_QV2} The vet's look at a goat not drinking on two drench days, a hospital-pen case.`,
+  },
+  {
+    key: "taskGen.quarantine_unplanned_dose_vet",
+    watch: "మేకలను పట్టే ఏ రోజునా",
+    note: `${NEW_QV2} 'A handling day' is 'a day the goats are caught' (మేకలను పట్టే రోజు) here and in the guide.`,
+  },
+  { key: "taskGen.programme.et_booster", watch: "బూస్టర్", note: NEW_QV2 },
+  { key: "taskGen.programme.fmd_booster", watch: "బూస్టర్", note: NEW_QV2 },
+  {
+    key: "purchases.dialog.createAnimalsHint",
+    watch: "11వ రోజు PPR",
+    note: `${CHANGED_QV2} The protocol v2 in order: PPR, goat pox and FMD on day 11; boosters on days 25 and 39.`,
+  },
+  ...(
+    [
+      "health.review.notListedHeading",
+      "health.review.notListedBelowAge",
+      "health.review.notListedNotApplicable",
+      "health.review.notListedBelowDrenchAge",
+      "health.review.notListedFullDrench",
+      "health.review.notListedBoosterNotDue",
+      "health.review.notListedNoFirstDose",
+      "health.review.notListedCourseComplete",
+      "health.review.notListedOther",
+      "health.review.drenchMarked",
+      "health.review.drenchMarkedProduct",
+      "health.review.boosterMarked",
+      "health.form.componentsPartialHint",
+      "health.validation.componentsOne",
+      "health.deferral.quarantineDrench",
+      "health.deferral.quarantineDrenchDose",
+      "health.deferral.quarantineDrenchListed",
+      "health.deferral.quarantineDrenchOwed",
+      "health.deferral.releasedToday",
+      "health.vaxGuide.reason.quarantineDrench",
+      "health.vaxGuide.reason.releasedToday",
+      "serverErrors.sellerCardScope",
+      "serverErrors.drenchLaterScope",
+      "serverErrors.drenchLaterNotListed",
+      "serverErrors.quarantinePenVaccine",
+      "serverErrors.quarantineAdditionNearDrench",
+    ] as const
+  ).map((key) => ({ key, note: NEW_QV2 })),
+  {
+    key: "health.review.drenchLater",
+    watch: "నీళ్లు తాగడం లేదు",
+    note: `${NEW_QV2} The tick beside a goat on a quarantine drench list that is not drinking today: she is drenched tomorrow.`,
+  },
+  {
+    key: "health.form.sellerCardSeen",
+    watch: "అమ్మకందారు టీకా కార్డు",
+    note: `${NEW_QV2} 'అమ్మకందారు' is the seller, as in health.form.givenBeforePurchase.`,
+  },
+  {
+    key: "health.form.sellerHistoryOnly",
+    watch: "చరిత్రగా మాత్రమే",
+    note: `${NEW_QV2} 'చరిత్రగా మాత్రమే' (as history only): the dose is kept but counts for nothing.`,
+  },
+  ...(
+    [
+      "health.vaxGuide.reason.notFit",
+      "health.vaxGuide.step4",
+      "health.vaxGuide.step5Live",
+      "health.vaxGuide.step6",
+      "health.vaxGuide.step8",
+      "serverErrors.beforePurchaseNotBought",
+    ] as const
+  ).map((key) => ({
+    key,
+    note:
+      `${CHANGED_QV2} Added the quarantine case (a catch-up list on a handling day, the live ` +
+      "vaccines under the registered vet, the seller's dose on the purchase day).",
+  })),
 ];
 
 /** One row of the packet. */

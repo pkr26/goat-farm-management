@@ -977,24 +977,30 @@ def _batch(
     return batch
 
 
-def test_quarantine_schedule_has_11_steps() -> None:
-    assert len(quarantine_schedule(_batch())) == 11
+def test_quarantine_schedule_has_14_steps() -> None:
+    # quarantine-v2 re-baseline: the protocol v2's scheduled steps for a
+    # batch of females without HS (day 30's vet visit included).
+    assert len(quarantine_schedule(_batch())) == 14
 
 
 @pytest.mark.parametrize(
     ("index", "day_offset", "category"),
     [
-        (0, 1, "QUARANTINE"),  # SPEC §45-Day Quarantine Protocol
-        (1, 1, "QUARANTINE"),
-        (2, 4, "DEWORMING"),
-        (3, 5, "QUARANTINE"),
-        (4, 10, "VACCINE"),
-        (5, 13, "QUARANTINE"),
-        (6, 20, "VACCINE"),
-        (7, 30, "VACCINE"),
-        (8, 30, "QUARANTINE"),
-        (9, 40, "VACCINE"),
-        (10, 45, "BUCKET_MOVE"),
+        # quarantine-v2 re-baseline: models/helpers.py QUARANTINE_STEPS.
+        (0, 1, "QUARANTINE"),  # arrival check
+        (1, 1, "QUARANTINE"),  # dung sample
+        (2, 1, "QUARANTINE"),  # rest
+        (3, 4, "DEWORMING"),
+        (4, 4, "VACCINE"),  # ET + TT dose 1
+        (5, 5, "QUARANTINE"),  # liver tonic
+        (6, 11, "VACCINE"),  # PPR
+        (7, 11, "VACCINE"),  # goat pox
+        (8, 11, "VACCINE"),  # FMD dose 1
+        (9, 18, "QUARANTINE"),  # dung counts
+        (10, 25, "VACCINE"),  # ET + TT booster
+        (11, 30, "QUARANTINE"),  # vet visit
+        (12, 39, "VACCINE"),  # FMD booster
+        (13, 45, "BUCKET_MOVE"),
     ],
 )
 def test_quarantine_schedule_protocol_steps(index: int, day_offset: int, category: str) -> None:

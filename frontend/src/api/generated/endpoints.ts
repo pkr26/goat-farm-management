@@ -16952,7 +16952,8 @@ export const getBatchDetailApiPurchasesBatchIdGetUrl = (batchId: number,
  * A batch may legitimately hold ``MAX_BATCH_COUNT`` animals, so its animals
  * are a bounded page like every other list in the API; the exact occupancy
  * stays available as the batch's ``animals_created``. The protocol schedule
- * needs no bound — ``QUARANTINE_PROTOCOL`` is 11 steps.
+ * (quarantine-v2: its scheduled steps and the conditional and goat-list
+ * steps work added) is bounded by MAX_PROTOCOL_ROWS, in due-date order.
  * @summary Batch Detail
  */
 export const batchDetailApiPurchasesBatchIdGet = async (batchId: number,

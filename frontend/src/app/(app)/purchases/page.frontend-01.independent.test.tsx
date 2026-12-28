@@ -41,31 +41,27 @@ const BATCH = {
   total_price: 90000,
   notes: null,
   animals_created: 0,
-  open_tasks: 11,
+  open_tasks: 16,
 };
 
-// models/helpers.py _QUARANTINE_PROTOCOL: (day, category, key, English title).
+// quarantine-v2 re-baseline: backend/app/models/helpers.py QUARANTINE_STEPS'
+// scheduled steps, HS included: (day, category, key, English title).
 const PROTOCOL: [number, string, string, string][] = [
-  [
-    1,
-    "QUARANTINE",
-    "quarantine_arrival_inspection",
-    "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
-  ],
-  [1, "QUARANTINE", "quarantine_rest", "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain"],
-  [4, "DEWORMING", "quarantine_deworm", "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC"],
+  [1, "QUARANTINE", "quarantine_arrival_inspection", "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and teeth of every goat; skin, mouth, lumps, feet; footbath"],
+  [1, "QUARANTINE", "quarantine_dung_sample", "Day 1: before any drench, one pooled dung sample from 10 goats (every goat if fewer; note the tags) for worm, fluke and coccidia eggs; quarantine dung goes to its own heap"],
+  [1, "QUARANTINE", "quarantine_rest", "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows"],
+  [4, "DEWORMING", "quarantine_deworm", "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel"],
+  [4, "VACCINE", "quarantine_et_dose1", "Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling as the drench"],
   [5, "QUARANTINE", "quarantine_liver_tonic", "Days 5–9: liver tonic in water + Vitamin AD3E injection"],
-  [10, "VACCINE", "quarantine_ppr_vaccine", "Day 10: vaccinate PPR (live viral, SC)"],
-  [
-    13,
-    "QUARANTINE",
-    "quarantine_fecal_exam",
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
-  ],
-  [20, "VACCINE", "quarantine_et_tetanus_vaccine", "Day 20: vaccinate ET + Tetanus (toxoid, SC)"],
-  [30, "VACCINE", "quarantine_goat_pox_vaccine", "Day 30: vaccinate Goat Pox (live viral, SC)"],
-  [30, "QUARANTINE", "quarantine_prerelease_review", "Day 30: fecal recheck + clinical review before release"],
-  [40, "VACCINE", "quarantine_fmd_vaccine", "Day 40: vaccinate FMD (killed, SC)"],
+  [11, "VACCINE", "quarantine_ppr_vaccine", "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises"],
+  [11, "VACCINE", "quarantine_goat_pox_vaccine", "Day 11: Goat Pox vaccine (live), 1 ml under the skin on the other side of the neck, for the goats listed: males and females under 3 months"],
+  [11, "VACCINE", "quarantine_fmd_vaccine", "Day 11: FMD dose 1 (killed), 1 ml deep in the neck muscle, for the goats listed — only a fever or a sick goat waits"],
+  [18, "QUARANTINE", "quarantine_dung_counts", "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count"],
+  [18, "VACCINE", "quarantine_hs_vaccine", "Day 18: HS dose 1 (killed), 1 ml under the skin, for the goats listed"],
+  [25, "VACCINE", "quarantine_et_booster", "Day 25: ET + TT booster, 2 ml under the skin, for the goats listed (their first dose is 14 or more days old)"],
+  [30, "QUARANTINE", "quarantine_vet_visit", "Day 30: vet visit — brucellosis blood test of every female 6 months+ and breeding male; scan every female 3 months+; eyelid and body score; check the males are still penned apart"],
+  [39, "VACCINE", "quarantine_fmd_booster", "Day 39: FMD booster, 1 ml deep in the neck muscle, for the goats listed (their first dose is 21 or more days old)"],
+  [39, "VACCINE", "quarantine_hs_booster", "Day 39: HS dose 2 (killed), 1 ml under the skin, for the goats listed"],
   [45, "BUCKET_MOVE", "quarantine_release", "Day 45: 10% zinc sulfate footbath → release to FOUNDATION"],
 ];
 
@@ -131,7 +127,7 @@ async function openSchedule(language: "en" | "te"): Promise<string[]> {
   const row = (await screen.findByText("#5")).closest("tr") as HTMLElement;
   await user.click(within(row).getByRole("button", { name: translate(language, "purchases.table.view") }));
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByText(translate(language, "purchases.detail.openTasks", { count: 11 }));
+  await within(dialog).findByText(translate(language, "purchases.detail.openTasks", { count: 16 }));
   const titleColumn = 1;
   return within(dialog)
     .getAllByRole("row")
@@ -143,32 +139,36 @@ async function openSchedule(language: "en" | "te"): Promise<string[]> {
 describe("purchase batch quarantine schedule (frontend-01, independent round 1)", () => {
   it("lists the corrected Telugu instructions with no Latin codes", async () => {
     const titles = await openSchedule("te");
-    expect(titles).toHaveLength(11);
+    // quarantine-v2 re-baseline: the protocol v2's 16 scheduled steps (HS
+    // included); the rest days point to the feeding plan (R6) and the day-13
+    // fecal exam is the day-18 dung counts.
+    expect(titles).toHaveLength(16);
     const joined = titles.join("\n");
-    expect(joined).toContain("ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి");
+    expect(joined).toContain("మేత ప్రణాళికలో చూపినదే పెట్టండి");
     expect(joined).toContain("క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి");
-    expect(joined).toContain("'మల పరీక్ష' ఆరోగ్య నమోదుగా");
+    expect(joined).toContain("పురుగుల గుడ్ల లెక్క కోసం ల్యాబ్‌కు");
     // animals-01-fu re-baseline: the release takes the pen word (దొడ్డికి),
     // never a loose 'కు' after the pen's name.
     expect(joined).toContain("రోజు 45: 10% జింక్ సల్ఫేట్ పాద స్నానం → ఫౌండేషన్ దొడ్డికి విడుదల");
-    // Every subcutaneous dose says so in Telugu.
-    expect(joined.match(/చర్మం కింద/g)).toHaveLength(5);
+    // Every subcutaneous dose says so in Telugu (ET + TT twice, PPR, goat pox,
+    // HS twice); FMD goes deep in the neck muscle.
+    expect(joined.match(/చర్మం కింద/g)).toHaveLength(6);
+    expect(joined.match(/మెడ కండరంలో లోతుగా/g)).toHaveLength(2);
     expect(joined).not.toMatch(/\bSC\b|FECAL_EXAM|FOUNDATION|దృఢమేత|కిల్డ్|చివరగా నడపండి/);
     for (const [, , , english] of PROTOCOL) expect(titles).not.toContain(english);
   });
 
-  it("names the release pen and the fecal-exam record by their labels in English", async () => {
+  it("names the release pen by its label in English", async () => {
     const titles = await openSchedule("en");
     // frontend-04: every protocol duty leads with its batch label.
     // animals-fu-01 (rider 5): one English pattern for the release keys.
     expect(titles).toContain(
       "[Batch #5] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     );
-    expect(titles).toContain(
-      "[Batch #5] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
-    );
     expect(titles.join("\n")).not.toMatch(/FECAL_EXAM|FOUNDATION/);
-    // The vets' route abbreviation stays in English.
-    expect(titles).toContain("[Batch #5] Day 10: vaccinate PPR (live viral, SC)");
+    // quarantine-v2 re-baseline: the English names the route in words too.
+    expect(titles).toContain(
+      "[Batch #5] Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises",
+    );
   });
 });

@@ -53,6 +53,7 @@ from app.models import (
     PurchaseBatch,
     Task,
     TaskStatus,
+    VaccineDeferral,
 )
 from app.services.cadence import ensure_cadence_tasks
 from app.services.health_rounds import round_counts
@@ -1483,7 +1484,20 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     the 15 December series rounds (no anniversary PPR round, no November
     Goat Pox round): the batch was in quarantine on 15 December, so the
     5 January sweep issues December 2025's rounds late (due 31 December),
-    each closed from the protocol doses; the May round asks ET only."""
+    each closed from the protocol doses; the May round asks ET only.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): protocol v2 gives
+    the drench and ET + TT dose 1 on day 4 (13 Nov), PPR, Goat Pox and FMD
+    dose 1 on day 11 (20 Nov), the ET + TT booster on day 25 (4 Dec) and the
+    FMD booster on day 39 (18 Dec), so the ET and FMD courses are complete in
+    quarantine: no young-stock booster round asks the released animals for a
+    booster. The March FMD round lists them (the 18 Dec booster reaches 18
+    Jun, short of the September round), but the March ET round asks the meat
+    males their first dated ET repeat (3 months after the day-25 booster,
+    stamped as before: RA-42) the same day, so the one deferral rule leaves
+    them out of the FMD round (FMD_CLOSTRIDIAL_SPACING, owed 7 days after the
+    ET ask) and it closes at once. Given on 4 March, that ET repeat is
+    credited by the May round, which closes from it."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 10, 1))
@@ -1500,22 +1514,20 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert await farm_tasks(farm_id, "WATER")
 
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
+    assert {key: await round_event_dates(ids) for key, ids in protocol.items()} == {
+        "quarantine_deworm": {date(2025, 11, 13)},
+        "quarantine_et_dose1": {date(2025, 11, 13)},
+        "quarantine_ppr_vaccine": {date(2025, 11, 20)},
+        "quarantine_goat_pox_vaccine": {date(2025, 11, 20)},
+        "quarantine_fmd_vaccine": {date(2025, 11, 20)},
+        "quarantine_et_booster": {date(2025, 12, 4)},
+        "quarantine_fmd_booster": {date(2025, 12, 18)},
+    }
 
     freeze_business_date(monkeypatch, date(2026, 1, 5))
     await run_ensure(farm_id)
     rounds = {task.title_key: task for task in await herd_health_rounds(farm_id)}
-    assert set(rounds) == {
-        "ppr_vaccination_round",
-        "goat_pox_round",
-        # health-03: the day-20 ET+TT dose (29 Nov) is a lone priming dose
-        # whose booster fell due on 27 Dec; the young-stock course's ET
-        # booster round asks the released animals for it.
-        "young_stock_booster_round",
-    }
-    et_booster = rounds["young_stock_booster_round"]
-    assert et_booster.title_args["components"] == ["Enterotoxaemia (ET)"]
-    assert et_booster.status == "PENDING"
-    assert await round_counts_for(et_booster.id) == (3, 0, 0, 3)
+    assert set(rounds) == {"ppr_vaccination_round", "goat_pox_round"}
     ppr = rounds["ppr_vaccination_round"]
     assert (ppr.due_date, ppr.status, ppr.completed_by_id) == (date(2025, 12, 31), "DONE", None)
     assert (ppr.title_args["month"], ppr.title_args["year"]) == ("December", 2025)
@@ -1523,11 +1535,9 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     assert {row.health_event_id for row in await round_coverage(ppr.id)} == set(
         protocol["quarantine_ppr_vaccine"]
     )
-    # The day-30 Goat Pox dose (9 Dec) is the whole course since health-07
+    # The day-11 Goat Pox dose (20 Nov) is the whole course since health-07
     # (live Goat Pox has no booster): the late December round credits it
     # and closes from that evidence.
-    goat_pox_dose = await round_event_dates(protocol["quarantine_goat_pox_vaccine"])
-    assert goat_pox_dose == {date(2025, 12, 9)}
     goat_pox = rounds["goat_pox_round"]
     assert (goat_pox.title, goat_pox.due_date, goat_pox.status) == (
         GOAT_POX_TITLE_TEMPLATE.format(month="December", year=2025),
@@ -1539,9 +1549,6 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
     )
     assert await round_counts_for(goat_pox.id) == (3, 0, 3, 0)
 
-    # The released animals' lone day-40 FMD (19 Dec) only primes FMD, and
-    # its booster fell due on 16 Jan: the March round gives them that overdue
-    # booster instead of closing on the priming dose.
     freeze_business_date(monkeypatch, date(2026, 3, 2))
     await run_ensure(farm_id)
     march = [
@@ -1549,26 +1556,45 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
         for task in await herd_rounds(farm_id, "fmd_vaccination_round")
         if task.title_args.get("month") == "March"
     ]
-    assert [(task.status, task.completed_by_id) for task in march] == [("PENDING", None)]
+    assert [(task.status, task.completed_by_id) for task in march] == [("DONE", None)]
     assert await round_coverage(march[0].id) == []
-    assert await round_counts_for(march[0].id) == (3, 0, 0, 3)
+    assert await round_counts_for(march[0].id) == (3, 0, 0, 0)
+    async with get_sessionmaker()() as db:
+        spaced = list(
+            (
+                await db.execute(
+                    select(VaccineDeferral).where(VaccineDeferral.task_id == march[0].id)
+                )
+            ).scalars()
+        )
+    assert {(row.programme, row.reason, row.give_from) for row in spaced} == {
+        ("FMD", "FMD_CLOSTRIDIAL_SPACING", date(2026, 3, 9))
+    }
+    assert len(spaced) == 3
+    (et_repeat,) = [
+        task
+        for task in await herd_rounds(farm_id, "young_stock_booster_round")
+        if task.title_args.get("month") == "March"
+    ]
+    assert et_repeat.title_args["components"] == ["Enterotoxaemia (ET)"]
+    assert et_repeat.status == "PENDING"
+    assert await round_counts_for(et_repeat.id) == (3, 0, 0, 3)
 
-    # health-03: the ET booster went on the board in January as its own
-    # round (before health-03 the May ET+HS round was the overdue booster).
-    # The farm gives it there. hfu-08 re-baseline (register Q1, the reach
-    # rule): that booster's repeat (6 Jan 2027) falls short of the next May
-    # round less 28 days (3 Apr 2027), so the May round credits nothing and
-    # asks the batch for ET, which puts it on the herd's cycle.
-    # herd-vaccines-01-cadence re-baseline: the May round asks ET only (one
-    # unit per animal; before, HS too).
+    # The farm gives that ET repeat on 4 March; the May round (ET only since
+    # herd-vaccines-01-cadence) credits it by its reach rule (the meat males'
+    # repeat every 4 months, dated-repeats-and-young-stock-guards) and closes
+    # from that evidence, so the batch is on the herd's cycle.
+    # Reviewed for the dose day (the routes' clock is the real one, and the
+    # release moved the bucks today: no vaccine on a release day).
     reviewed = await client.post(
         "/api/health/events/preview",
         json={
             "scope": "bucket",
             # The released bucks' pen (FOUNDATION takes no male).
             "bucket": "MALE_KIDS",
-            "task_id": et_booster.id,
+            "task_id": et_repeat.id,
             "round_component": "Enterotoxaemia (ET)",
+            "event_date": "2026-03-04",
         },
         headers=headers,
     )
@@ -1582,20 +1608,20 @@ async def test_first_purchase_batch_defers_herd_rounds_until_animals_leave_quara
             "type": "VACCINE",
             "disease_target": "Enterotoxaemia (ET)",
             "schedule_template_name": "Enterotoxaemia (ET)",
-            "task_id": et_booster.id,
-            "date": "2026-01-06",
+            "task_id": et_repeat.id,
+            "date": "2026-03-04",
         },
         headers=headers,
     )
     assert boosted.status_code == 201, boosted.text
-    booster_events = {json_int(row["id"]) for row in json_objects(boosted.json())}
+    repeat_events = {json_int(row["id"]) for row in json_objects(boosted.json())}
     freeze_business_date(monkeypatch, date(2026, 5, 4))
     await run_ensure(farm_id)
     (et_hs,) = await herd_rounds(farm_id, "et_hs_premonsoon_round")
-    assert et_hs.status == "PENDING"
-    assert len(booster_events) == 3
-    assert await round_coverage(et_hs.id) == []
-    assert await round_counts_for(et_hs.id) == (3, 0, 0, 3)
+    assert (et_hs.status, et_hs.completed_by_id) == ("DONE", None)
+    assert len(repeat_events) == 3
+    assert {row.health_event_id for row in await round_coverage(et_hs.id)} == repeat_events
+    assert await round_counts_for(et_hs.id) == (3, 0, 3, 0)
 
 
 async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_protocol_dose(
@@ -1604,13 +1630,14 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     """be-health-cadence-1 on the owner's own timeline, a year back so every
     dose is in the past: the first batch arrives on 24 Nov and is the farm's
     only stock, so November's Goat Pox round and the PPR round are deferred.
-    On release day (7 Jan) the sweep issues both. The day-10 PPR completes
-    PPR; the day-30 live Goat Pox dose (23 Dec) is the whole course since
+    On release day (7 Jan) the sweep issues both. The day-11 PPR completes
+    PPR; the day-11 live Goat Pox dose (4 Dec) is the whole course since
     health-07 (no booster, register Q3), so it covers the round as well.
     Both rounds close DONE from the protocol doses, attributed to nobody,
-    instead of asking for a second live Goat Pox dose 15 days after the
-    first (verification round 2). The schedule shows the dose DONE, with no
-    booster and the next dose 3 years on.
+    instead of asking for a second live Goat Pox dose (verification round
+    2). The schedule shows the dose DONE, with no booster and the next dose 3
+    years on. quarantine-v2 round A, repair 1 re-baseline (S1): v1's Goat Pox
+    dose fell on day 30 (23 Dec).
     herd-vaccines-01-cadence re-baseline: the rounds are December 2025's
     PPR and Goat Pox rounds (the batch was in quarantine on 15 December),
     issued late on 7 January, due 31 December."""
@@ -1626,7 +1653,7 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
     assert await herd_health_rounds(farm_id) == []
 
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
-    assert await round_event_dates(protocol["quarantine_goat_pox_vaccine"]) == {date(2025, 12, 23)}
+    assert await round_event_dates(protocol["quarantine_goat_pox_vaccine"]) == {date(2025, 12, 4)}
     freeze_business_date(monkeypatch, date(2026, 1, 7))
     await run_ensure(farm_id)
     await run_ensure(farm_id)
@@ -1652,9 +1679,9 @@ async def test_owner_timeline_deferred_goat_pox_round_closes_from_the_unboosted_
         assert schedule.status_code == 200, schedule.text
         (row,) = [row for row in schedule.json()["rows"] if row["template_name"] == "Goat Pox"]
         assert (row["last_done"], row["booster_due"], row["next_due"], row["status"]) == (
-            "2025-12-23",
+            "2025-12-04",
             None,
-            "2028-12-23",
+            "2028-12-04",
             "DONE",
         )
 

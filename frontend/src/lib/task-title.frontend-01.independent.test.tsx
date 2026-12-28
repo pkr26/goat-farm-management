@@ -256,13 +256,15 @@ describe("routine and quarantine duties", () => {
     );
   });
 
-  it("forbids concentrate on quarantine days 1–3 in words a worker knows", () => {
+  it("points quarantine days 1–3 at the feeding plan in words a worker knows", () => {
+    // quarantine-v2 re-baseline (R6): stover to appetite and the feeding
+    // plan's ration, never a rule that contradicts the plan.
     const telugu = render("quarantine_rest", "te", { batch_id: 7, day: 1, due_date: "2026-11-16" });
-    expect(telugu).toContain("ఎండు మేత మాత్రమే");
-    expect(telugu).toContain("దాణా/ధాన్యం అస్సలు పెట్టకండి");
+    expect(telugu).toContain("ఎండు మేత (చొప్ప)");
+    expect(telugu).toContain("మేత ప్రణాళికలో చూపినదే పెట్టండి");
     expect(telugu).not.toContain("దృఢమేత");
     expect(render("quarantine_rest", "en")).toBe(
-      "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+      "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows",
     );
   });
 
@@ -273,27 +275,31 @@ describe("routine and quarantine duties", () => {
     expect(telugu).not.toContain("నడపండి");
   });
 
-  it("names the fecal-exam record by the health form's event-type label", () => {
-    const telugu = render("quarantine_fecal_exam", "te", { batch_id: 7, day: 13 });
-    const english = render("quarantine_fecal_exam", "en", { batch_id: 7, day: 13 });
-    expect(telugu).toContain(`'${enumLabel("eventType", "FECAL_EXAM", "te")}'`);
-    expect(english).toContain(`'${enumLabel("eventType", "FECAL_EXAM", "en")}'`);
-    for (const rendered of [telugu, english]) expect(rendered).not.toContain("FECAL_EXAM");
+  it("names no raw event code on the quarantine dung duties", () => {
+    // quarantine-v2 re-baseline: the day-13 fecal exam duty is gone; the
+    // day-1 sample and the day-18 counts name the lab's egg counts.
+    for (const key of ["quarantine_dung_sample", "quarantine_dung_counts"]) {
+      for (const language of ["en", "te"] as const) {
+        expect(render(key, language, { batch_id: 7 })).not.toContain("FECAL_EXAM");
+      }
+    }
+    expect(render("quarantine_dung_counts", "te", { batch_id: 7 })).toContain("పురుగుల గుడ్ల లెక్క");
+    expect(enumLabel("eventType", "FECAL_EXAM", "en")).not.toBe("FECAL_EXAM");
   });
 
   it.each([
-    "quarantine_deworm",
+    "quarantine_et_dose1",
     "quarantine_ppr_vaccine",
-    "quarantine_et_tetanus_vaccine",
     "quarantine_goat_pox_vaccine",
-    "quarantine_fmd_vaccine",
-  ])("writes the subcutaneous route of %s in Telugu, keeping SC for English readers", (key) => {
+    "quarantine_hs_vaccine",
+    "quarantine_et_booster",
+  ])("writes the subcutaneous route of %s in Telugu and English words", (key) => {
+    // quarantine-v2 re-baseline: the English says 'under the skin' too (no SC).
     const telugu = render(key, "te", { batch_id: 7 });
     expect(telugu).toContain("చర్మం కింద");
     expect(telugu).not.toMatch(/\bSC\b/);
     expect(telugu).not.toContain("కిల్డ్");
-    // The English source (read by vets) keeps its route abbreviation.
-    expect(render(key, "en", { batch_id: 7 })).toMatch(/\bSC\b/);
+    expect(render(key, "en", { batch_id: 7 })).toContain("under the skin");
   });
 
   it("calls the flushing period a time, not a window frame", () => {

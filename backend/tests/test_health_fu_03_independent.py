@@ -40,6 +40,7 @@ from app.services.health_rounds import ensure_round_snapshot, pregnancy_notes
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_helpers import drench_all
 from .test_breeding_unrecorded_service import batch_tasks, buy_batch, by_key, recorded
 from .test_health_extended import make_animal
 from .type_helpers import Headers, JsonObject, json_int, json_object, json_objects
@@ -321,13 +322,16 @@ async def test_a_lost_pregnancy_is_no_longer_marked(client: httpx.AsyncClient) -
 async def test_the_live_vaccine_mark_reads_late_gestation_and_nothing_else(
     client: httpx.AsyncClient,
 ) -> None:
-    """A doe bought at gestation 130 is at day 139 on the day-10 PPR. The PPR
+    """A doe bought at gestation 129 is at day 139 on the day-11 PPR. The PPR
     list marks her LIVE_VACCINE only: no benzimidazole mark, and no
-    pre-kidding mark although her first pre-kidding dose is overdue."""
+    pre-kidding mark although her first pre-kidding dose is overdue.
+    Re-baselined by quarantine-v2 round A, repair 1 (S1, S2): PPR on day 11,
+    after the day-4 drench."""
     owner = await owner_with_farm(client)
-    bought = today() - timedelta(days=9)
+    bought = today() - timedelta(days=10)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    await pregnant_on_arrival(doe, gestation_day=130, recorded_on=bought)
+    await pregnant_on_arrival(doe, gestation_day=129, recorded_on=bought)
+    await drench_all(client, owner, batch_id, bought + timedelta(days=3))
     first, *_rest = await pre_kidding(farm_of(owner), doe)
     assert first.status == "PENDING" and first.due_date == bought
     ppr = await protocol_duty(owner, batch_id, "quarantine_ppr_vaccine")
@@ -350,19 +354,24 @@ async def test_the_live_vaccine_mark_reads_late_gestation_and_nothing_else(
 async def test_the_overlap_mark_and_clause_end_exactly_at_14_days(
     client: httpx.AsyncClient,
 ) -> None:
-    """Bought 19 days ago (the ET + Tetanus is due today). At gestation 77 on
+    """Bought 3 days ago (the ET + TT dose 1 is due today). At gestation 93 on
     arrival her first pre-kidding dose is due in 14 days: the review marks
-    her and the duty names the batch dose. At 76 it is due in 15 days:
-    nothing. The bought-at-122 doe's only dose falls 19 days before the
-    batch dose (her booster is dropped): nothing either; at 121 her booster
-    is four days before it: the clause."""
+    her and the duty names the batch dose. At 92 it is due in 15 days:
+    nothing. The bought-at-138 doe's only dose falls before the batch dose
+    (her booster is dropped): nothing either; and at 137 her only dose (her
+    booster is dropped too) is three days before it, but day 4 is in her
+    quiet period (from EKD-13), so the step will not dose her and no clause
+    names it (INV8). Re-baselined by quarantine-v2
+    round A, repair 1 (S1): the day-4 ET + TT dose 1 takes the old day-20
+    dose's place, 16 days earlier, so the arrival and her gestation day on it
+    move 16 days on and every date relative to today is unchanged."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    bought = today() - timedelta(days=19)
+    bought = today() - timedelta(days=3)
     batch_id, (g77, g76, g121, g122) = await buy_batch(client, owner, bought, count=4)
-    for doe, gestation in ((g77, 77), (g76, 76), (g121, 121), (g122, 122)):
+    for doe, gestation in ((g77, 93), (g76, 92), (g121, 137), (g122, 138)):
         await pregnant_on_arrival(doe, gestation_day=gestation, recorded_on=bought)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     assert et_duty.due_date == today()
 
     first_77, booster_77 = await pre_kidding(farm_id, g77)
@@ -372,7 +381,7 @@ async def test_the_overlap_mark_and_clause_end_exactly_at_14_days(
     for task in await pre_kidding(farm_id, g76):
         assert set(task.title_args) == {"tag", "due_date"}, task.title_args
     clauses_121 = [task.title_args.get("batch_et_due") for task in await pre_kidding(farm_id, g121)]
-    assert clauses_121 == [None, iso(et_duty.due_date)]
+    assert clauses_121 == [None]
     only_122 = await pre_kidding(farm_id, g122)
     assert len(only_122) == 1
     assert set(only_122[0].title_args) == {"tag", "due_date"}
@@ -398,17 +407,18 @@ async def test_the_overlap_mark_and_clause_end_exactly_at_14_days(
 async def test_a_batch_dose_already_given_is_named_on_a_later_pre_kidding_duty(
     client: httpx.AsyncClient,
 ) -> None:
-    """Bought 21 days ago; the batch's ET + Tetanus was given two days ago.
+    """Bought 5 days ago; the batch's ET + TT dose 1 was given two days ago
+    (re-baselined, S1: the day-4 dose in the old day-20 dose's place).
     Recorded pregnant today at gestation 100, her first pre-kidding dose is
     due in 10 days, 12 days after the batch dose: the duty says 'had ET on
     <date>: ask the vet first', not 'batch ET due'. Her booster (in 25 days)
     carries nothing. A second ET dose for her today is refused."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    bought = today() - timedelta(days=21)
+    bought = today() - timedelta(days=5)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
-    given_on = bought + timedelta(days=19)
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
+    given_on = bought + timedelta(days=3)
     assert given_on == et_duty.due_date
     given = await record_batch_duty(client, owner, batch_id, et_duty, [doe, mate], given_on)
     assert given.status_code == 201, given.text
@@ -419,7 +429,14 @@ async def test_a_batch_dose_already_given_is_named_on_a_later_pre_kidding_duty(
     assert first.title_args.get("recent_et_dose") == iso(given_on)
     assert "batch_et_due" not in first.title_args
     assert booster.due_date == today() + timedelta(days=25)
-    assert set(booster.title_args) == {"tag", "due_date"}
+    # quarantine-v2 (round A): her dose 1 makes the batch's day-25 ET + TT
+    # booster hers too, six days before her own booster: give one dose.
+    et_booster = await protocol_duty(owner, batch_id, "quarantine_et_booster")
+    assert booster.title_args == {
+        "tag": booster.title_args["tag"],
+        "due_date": iso(booster.due_date),
+        "batch_et_due": iso(et_booster.due_date),
+    }
 
     again = await vaccine(client, owner, doe, today(), template=PRE_KIDDING_ET)
     assert again.status_code == 409, again.text
@@ -626,9 +643,11 @@ async def test_the_deworm_duty_reads_round_doses_up_to_the_records_date(
 ) -> None:
     """Bought six days ago (the deworming duty was due three days ago). The
     vet put two animals on an open herd deworming round: the first was dosed
-    there the day before the duty, the second two days after it. Recorded
-    with the duty's own date, the duty leaves out only the first; reviewed
-    for today, both."""
+    there the day before the duty, the second two days after it.
+    Re-baselined by quarantine-v2 round A, repair 1 (S7, Q18 (1)): the
+    quarantine drench keeps every goat listed and marks an earlier drench.
+    Recorded with the duty's own date it marks only the first; reviewed for
+    today, both; the writer reads the same list on the record's date."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
     bought = today() - timedelta(days=6)
@@ -665,19 +684,24 @@ async def test_the_deworm_duty_reads_round_doses_up_to_the_records_date(
         assert given.status_code == 201, given.text
 
     for_today = await batch_review(client, owner, batch_id, deworm)
-    assert for_today["target_animal_ids"] == [plain]
+    assert for_today["target_animal_ids"] == [before, after, plain]
+    assert [
+        (json_int(d["animal_id"]), d["left_out"]) for d in json_objects(for_today["already_dosed"])
+    ] == [(before, False), (after, False)]
     dated = await batch_review(client, owner, batch_id, deworm, event_date=iso(duty_day))
-    assert dated["target_animal_ids"] == [after, plain]
+    assert dated["target_animal_ids"] == [before, after, plain]
     assert [
         (json_int(d["animal_id"]), d["left_out"]) for d in json_objects(dated["already_dosed"])
-    ] == [(before, True)]
-    # The record's date decides the writer's set too: the today review's set
-    # is stale for a record dated on the duty's day.
-    stale = await record_batch_duty(client, owner, batch_id, deworm, [plain], duty_day)
+    ] == [(before, False)]
+    # The writer reads the same list: leaving the marked goats out is stale.
+    stale = await record_batch_duty(client, owner, batch_id, deworm, [after, plain], duty_day)
     assert stale.status_code == 409, stale.text
-    saved = await record_batch_duty(client, owner, batch_id, deworm, [after, plain], duty_day)
+    saved = await record_batch_duty(
+        client, owner, batch_id, deworm, [before, after, plain], duty_day
+    )
     assert saved.status_code == 201, saved.text
     assert sorted(json_int(row["animal_id"]) for row in json_objects(saved.json())) == [
+        before,
         after,
         plain,
     ]
@@ -722,9 +746,10 @@ async def test_the_new_readers_never_cross_farms(client: httpx.AsyncClient) -> N
     gestation day, no ET dose, no mark."""
     owner = await owner_with_farm(client)
     other = await owner_with_farm(client, email="other@farm.in", farm_name="Beta Farm")
-    bought = today() - timedelta(days=19)
+    # Re-baselined (S1): bought 3 days ago at gestation 106, at 109 today.
+    bought = today() - timedelta(days=3)
     batch_id, (doe,) = await buy_batch(client, owner, bought, count=1)
-    await pregnant_on_arrival(doe, gestation_day=90, recorded_on=bought)
+    await pregnant_on_arrival(doe, gestation_day=106, recorded_on=bought)
     assert (await vaccine(client, owner, doe, today())).status_code == 201
     async with get_sessionmaker()() as db:
         assert await open_pregnancy_days(db, farm_of(owner), [doe], today()) == {doe: 109}
@@ -749,7 +774,7 @@ async def test_the_new_readers_never_cross_farms(client: httpx.AsyncClient) -> N
             == []
         )
     # Through the route: the other farm cannot review this batch's duty.
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     foreign = await client.post(
         PREVIEW,
         json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": et_duty.id},
@@ -814,7 +839,7 @@ async def test_the_planned_pre_kidding_booster_is_saved_after_a_late_first_dose(
     assert (await task_row(booster.id)).status == "DONE"
 
 
-@pytest.mark.parametrize(("gestation", "batch_days_late"), [(90, 2), (92, 0)])
+@pytest.mark.parametrize(("gestation", "batch_days_late"), [(106, 2), (108, 0)])
 async def test_one_dose_for_the_overlap_then_her_booster_on_its_day(
     client: httpx.AsyncClient, gestation: int, batch_days_late: int
 ) -> None:
@@ -825,21 +850,23 @@ async def test_one_dose_for_the_overlap_then_her_booster_on_its_day(
     is the second dose of her course (the batch dose stood in for the first),
     scheduled when she was recorded:
 
-    - gestation 90 on arrival: booster on arrival + 35; the batch dose given
-      two days late (arrival + 21) leaves it 14 days after;
-    - gestation 92 on arrival: booster on arrival + 33; the batch dose given
-      ON TIME (arrival + 19) already leaves it 14 days after.
+    - gestation 106 on arrival: booster on arrival + 19; the batch dose given
+      two days late (arrival + 5) leaves it 14 days after;
+    - gestation 108 on arrival: booster on arrival + 17; the batch dose given
+      ON TIME (arrival + 3) already leaves it 14 days after.
 
     Recording that booster on its own day must not need the vet's "another
-    ET dose" tick."""
+    ET dose" tick. Re-baselined by quarantine-v2 round A, repair 1 (S1): the
+    day-4 ET + TT dose 1 takes the old day-20 dose's place, 16 days earlier,
+    so arrival and gestation move 16 days on."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    booster_day = 35 if gestation == 90 else 33
+    booster_day = 19 if gestation == 106 else 17
     bought = today() - timedelta(days=booster_day)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
     await pregnant_on_arrival(doe, gestation_day=gestation, recorded_on=bought)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
-    assert et_duty.due_date == bought + timedelta(days=19)
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
+    assert et_duty.due_date == bought + timedelta(days=3)
     first, booster = await pre_kidding(farm_id, doe)
     assert first.title_args.get("batch_et_due") == iso(et_duty.due_date)
     assert booster.due_date == today()
@@ -998,7 +1025,9 @@ async def test_a_herd_et_dose_before_her_pre_kidding_dose_is_named_before_that_d
 async def test_a_backdated_et_tetanus_review_and_record_agree_on_her_pre_kidding_dose(
     client: httpx.AsyncClient,
 ) -> None:
-    """Rider 9 with the ET guard. Bought 25 days ago at gestation 88: her
+    """Rider 9 with the ET guard. Re-baselined (S1): the day-4 ET + TT dose 1,
+    so bought 9 days ago at gestation 104, the dates below unchanged. Bought
+    25 days ago at gestation 88: her
     first pre-kidding ET + TT (due three days ago) was given on its day; the
     batch's ET + Tetanus (due six days ago) is recorded only now, dated on
     its day. Dated so, the review does not count her later pre-kidding dose
@@ -1008,10 +1037,10 @@ async def test_a_backdated_et_tetanus_review_and_record_agree_on_her_pre_kidding
     (due in 12 days)."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    bought = today() - timedelta(days=25)
+    bought = today() - timedelta(days=9)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    await pregnant_on_arrival(doe, gestation_day=88, recorded_on=bought)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    await pregnant_on_arrival(doe, gestation_day=104, recorded_on=bought)
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     first, booster = await pre_kidding(farm_id, doe)
     assert et_duty.due_date == today() - timedelta(days=6)
     assert first.due_date == today() - timedelta(days=3)
@@ -1059,27 +1088,27 @@ async def test_a_backdated_et_tetanus_review_and_record_agree_on_her_pre_kidding
 async def test_only_the_live_vaccines_carry_the_live_vaccine_mark(
     client: httpx.AsyncClient,
 ) -> None:
-    """Bought 39 days ago at gestation 30 (69 today): the day-40 FMD (killed)
-    and the day-20 ET + Tetanus (toxoid) carry no mark; the day-30 Goat Pox
-    does, with the gestation day of the record's date; the day-4 deworming,
-    reviewed for its own day, marks her at gestation 33 and, reviewed for
-    today, not at all."""
+    """Bought 10 days ago at gestation 38 (48 today): the day-11 FMD dose 1
+    (killed) and the day-4 ET + TT (toxoid) carry no mark; the day-11 Goat
+    Pox leaves her out; the day-4 deworming, reviewed for its own day, marks
+    her at gestation 41 and, reviewed for today, not at all. Re-baselined by
+    quarantine-v2 round A, repair 1 (S1)."""
     owner = await owner_with_farm(client)
-    bought = today() - timedelta(days=39)
+    bought = today() - timedelta(days=10)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    await pregnant_on_arrival(doe, gestation_day=30, recorded_on=bought)
+    await pregnant_on_arrival(doe, gestation_day=38, recorded_on=bought)
 
     fmd = await protocol_duty(owner, batch_id, "quarantine_fmd_vaccine")
     assert fmd.due_date == today()
     assert marks(await batch_review(client, owner, batch_id, fmd)) == []
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     assert marks(await batch_review(client, owner, batch_id, et_duty)) == []
 
     pox = await protocol_duty(owner, batch_id, "quarantine_goat_pox_vaccine")
     on_its_day = await batch_review(client, owner, batch_id, pox, event_date=iso(pox.due_date))
     # herd-round-deferrals-and-spacing re-baseline: the one deferral rule
     # replaced the LIVE_VACCINE mark: a doe that is, or may be, in kid is left
-    # out of goat pox (LIVE_VACCINE_POSSIBLE_PREGNANCY), she at gestation 59
+    # out of goat pox (LIVE_VACCINE_POSSIBLE_PREGNANCY), she at gestation 48
     # and her batch mate, bought as an adult with no open scan yet.
     assert marks(on_its_day) == []
     assert on_its_day["target_animal_ids"] == []
@@ -1091,7 +1120,7 @@ async def test_only_the_live_vaccines_carry_the_live_vaccine_mark(
     deworm = await protocol_duty(owner, batch_id, "quarantine_deworm")
     assert marks(
         await batch_review(client, owner, batch_id, deworm, event_date=iso(deworm.due_date))
-    ) == [(doe, "NO_BENZIMIDAZOLE", 33, None)]
+    ) == [(doe, "NO_BENZIMIDAZOLE", 41, None)]
     assert marks(await batch_review(client, owner, batch_id, deworm)) == []
 
 
@@ -1123,8 +1152,9 @@ async def test_open_pregnancy_days_leaves_out_departed_does_and_later_services(
 async def test_her_pre_kidding_duty_stops_asking_for_a_dose_once_the_batch_dose_stood_in(
     client: httpx.AsyncClient,
 ) -> None:
-    """D1 at gestation 90 on arrival, followed as the marks say. Bought 20
-    days ago: the batch's ET + Tetanus was due yesterday, her first
+    """D1 at gestation 106 on arrival (re-baselined, S1: the day-4 ET + TT
+    dose 1 in the old day-20 dose's place), followed as the marks say. Bought
+    4 days ago: the batch's ET + TT dose 1 was due yesterday, her first
     pre-kidding ET + TT is due today. The batch review marked her
     PRE_KIDDING_ET ('Give one ET dose, record it once'); the vet chose the
     batch's dose and it was recorded yesterday for her and her mate.
@@ -1138,10 +1168,10 @@ async def test_her_pre_kidding_duty_stops_asking_for_a_dose_once_the_batch_dose_
     recent_et_dose clause), before anyone doses."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    bought = today() - timedelta(days=20)
+    bought = today() - timedelta(days=4)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    await pregnant_on_arrival(doe, gestation_day=90, recorded_on=bought)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    await pregnant_on_arrival(doe, gestation_day=106, recorded_on=bought)
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     first, _booster = await pre_kidding(farm_id, doe)
     assert et_duty.due_date == today() - timedelta(days=1)
     assert first.due_date == today()
@@ -1448,7 +1478,9 @@ async def test_a_herd_pen_set_already_given_flags_only_the_doe_that_had_et_and_r
 async def test_an_honest_double_at_the_overlap_leaves_her_booster_saved_on_its_day(
     client: httpx.AsyncClient,
 ) -> None:
-    """Bought 35 days ago at gestation 90. The batch's ET + Tetanus was given
+    """Re-baselined (S1): bought 19 days ago at gestation 106, the day-4 ET +
+    TT dose 1 in the old day-20 dose's place, every date below unchanged.
+    The batch's ET + Tetanus was given
     on its day (16 days ago) for her and her mate; the next day the crew gave
     her first pre-kidding ET + TT anyway. Refused unanswered, it is recorded
     truthfully as already given (the vet gets a check naming the batch dose).
@@ -1457,10 +1489,10 @@ async def test_an_honest_double_at_the_overlap_leaves_her_booster_saved_on_its_d
     its day with no answer at all."""
     owner = await owner_with_farm(client)
     farm_id = farm_of(owner)
-    bought = today() - timedelta(days=35)
+    bought = today() - timedelta(days=19)
     batch_id, (doe, mate) = await buy_batch(client, owner, bought, count=2)
-    await pregnant_on_arrival(doe, gestation_day=90, recorded_on=bought)
-    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_tetanus_vaccine")
+    await pregnant_on_arrival(doe, gestation_day=106, recorded_on=bought)
+    et_duty = await protocol_duty(owner, batch_id, "quarantine_et_dose1")
     first, booster = await pre_kidding(farm_id, doe)
     assert et_duty.due_date == today() - timedelta(days=16)
     assert first.due_date == today() - timedelta(days=15)
@@ -1487,7 +1519,11 @@ async def test_an_honest_double_at_the_overlap_leaves_her_booster_saved_on_its_d
     (flag,) = await vet_check_duties(farm_id, doe)
     assert flag.title_args["other_date"] == iso(et_duty.due_date)
 
-    assert et_clause(await task_row(booster.id)) == {}
+    # quarantine-v2 (round A): the batch's day-25 ET + TT booster comes five
+    # days after her own booster, so its board title says give one dose (it
+    # holds no record back); the form's check names nothing.
+    et_booster = await protocol_duty(owner, batch_id, "quarantine_et_booster")
+    assert et_clause(await task_row(booster.id)) == {"batch_et_due": iso(et_booster.due_date)}
     assert await et_check(client, owner, doe, task_id=booster.id) == []
     given = await record_duty_dose(client, owner, booster, booster.due_date)
     assert given.status_code == 201, given.text

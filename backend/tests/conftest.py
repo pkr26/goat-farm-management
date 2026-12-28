@@ -82,6 +82,7 @@ from app.services import bakrid_guard as _bakrid_guard  # noqa: E402
 from app.services import cadence as _cadence  # noqa: E402
 from app.services import health_rounds as _health_rounds  # noqa: E402
 from app.services import medicines as _medicines  # noqa: E402
+from app.services import quarantine_plan as _quarantine_plan  # noqa: E402
 from app.services import young_stock as _young_stock  # noqa: E402
 from app.simulation import market as _market  # noqa: E402
 
@@ -214,6 +215,10 @@ def _deferral_bakrid_reads_only_a_patched_calendar(monkeypatch: pytest.MonkeyPat
     )
     monkeypatch.setattr(
         _young_stock, "festival_hold_bakrid", placed(_bakrid_guard.festival_hold_bakrid)
+    )
+    # quarantine-v2: the catch-up planner's ET pull-forward reads the festival.
+    monkeypatch.setattr(
+        _quarantine_plan, "vaccine_hold_bakrid", placed(_bakrid_guard.vaccine_hold_bakrid)
     )
 
 

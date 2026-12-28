@@ -131,6 +131,7 @@ from ..models import (
     Task,
     TaskCategory,
     VaccineTemplate,
+    counted_dose_clause,
     live_health_event,
 )
 from ..models.species import GOAT_PROFILE
@@ -807,7 +808,8 @@ def _counts_as_dose(
         reads.append(event.id.in_(sorted(set(counted_as_dose))))
     if programme.schedule_counted_dose_ids:
         reads.append(_id_in(event.id, programme.schedule_counted_dose_ids))
-    return and_(or_(*reads), live_health_event(event))
+    # quarantine-v2 (R9 (3)): a seller's uncarded vaccine is history only.
+    return and_(or_(*reads), live_health_event(event), counted_dose_clause(event))
 
 
 def _id_in(column: InstrumentedAttribute[int], ids: frozenset[int]) -> ColumnElement[bool]:

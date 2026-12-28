@@ -86,13 +86,19 @@ function batchDuty(id: number, batchId: number, key: string, day: number, englis
   };
 }
 
-const PPR = "Day 10: vaccinate PPR (live viral, SC)";
-const DEWORM = "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC";
-const REST = "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain";
+// quarantine-v2 re-baseline: the protocol v2's backend titles. The drench card
+// shows the catalog's whole instruction, which the backend's column shortens.
+const PPR =
+  "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises";
+const DEWORM =
+  "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel";
+const DEWORM_SHOWN = `${DEWORM} (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)`;
+const REST =
+  "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows";
 
 const BOARD = {
   today: [
-    batchDuty(51, 12, "quarantine_ppr_vaccine", 10, PPR, "VACCINE"),
+    batchDuty(51, 12, "quarantine_ppr_vaccine", 11, PPR, "VACCINE"),
     batchDuty(52, 13, "quarantine_deworm", 4, DEWORM, "DEWORMING"),
     // Same protocol line, two batches that arrived the same day.
     batchDuty(53, 14, "quarantine_rest", 1, REST, "QUARANTINE"),
@@ -148,7 +154,7 @@ describe("worker board quarantine duties for two batches (frontend-04)", () => {
 
     const ppr = await cardTitle(51);
     const deworm = await cardTitle(52);
-    expect(ppr).toMatch(/^\[బ్యాచ్ #12\] రోజు 10: PPR టీకా/);
+    expect(ppr).toMatch(/^\[బ్యాచ్ #12\] రోజు 11: PPR టీకా/);
     expect(deworm).toMatch(/^\[బ్యాచ్ #13\] రోజు 4: /);
 
     const rest14 = await cardTitle(53);
@@ -165,7 +171,7 @@ describe("worker board quarantine duties for two batches (frontend-04)", () => {
     renderBoard();
 
     expect(await cardTitle(51)).toBe(`[Batch #12] ${PPR}`);
-    expect(await cardTitle(52)).toBe(`[Batch #13] ${DEWORM}`);
+    expect(await cardTitle(52)).toBe(`[Batch #13] ${DEWORM_SHOWN}`);
     expect(await cardTitle(53)).toBe(`[Batch #14] ${REST}`);
     expect(await cardTitle(54)).toBe(`[Batch #15] ${REST}`);
   });

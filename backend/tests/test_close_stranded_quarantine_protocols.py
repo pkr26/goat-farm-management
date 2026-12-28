@@ -136,20 +136,22 @@ async def test_dry_run_reports_the_stranded_batch_and_apply_closes_only_it(
     dry, lines = await _run(script, farm_id, apply=False, verbose=True)
     tag = await _tag(goat)
     assert lines[0] == (
-        f"farm={farm_id} batch={stranded} closed=11 release_kept=False "
+        # quarantine-v2 re-baseline: the protocol v2's 14 steps (13 once one
+        # is done, below).
+        f"farm={farm_id} batch={stranded} closed=14 release_kept=False "
         f'outside_quarantine="{tag}" reason="{LEFT_QUARANTINE}"'
     )
-    assert len(lines) == 12 and all(line.startswith("  closed task=") for line in lines[1:])
-    assert (dry.batches_scanned, dry.batches_closed, dry.duties_closed) == (1, 1, 11)
+    assert len(lines) == 15 and all(line.startswith("  closed task=") for line in lines[1:])
+    assert (dry.batches_scanned, dry.batches_closed, dry.duties_closed) == (1, 1, 14)
     assert dry.batches_applied == 0
     assert all(duty.status == "PENDING" for duty in await _duties(stranded))
 
     applied, lines = await _run(script, farm_id, apply=True)
     assert lines == [
-        f"farm={farm_id} batch={stranded} closed=11 release_kept=False "
+        f"farm={farm_id} batch={stranded} closed=14 release_kept=False "
         f'outside_quarantine="{tag}" reason="{LEFT_QUARANTINE}"'
     ]
-    assert (applied.batches_closed, applied.duties_closed, applied.batches_applied) == (1, 11, 1)
+    assert (applied.batches_closed, applied.duties_closed, applied.batches_applied) == (1, 14, 1)
     closed = await _duties(stranded)
     assert all(
         duty.status == "SKIPPED"
@@ -187,9 +189,9 @@ async def test_a_protocol_worked_before_the_last_goat_left_closes_as_started(
     await _strand(second, status="DEAD")
 
     totals, lines = await _run(_load(), farm_id, apply=True)
-    assert totals.duties_closed == 10
+    assert totals.duties_closed == 13
     assert lines == [
-        f"farm={farm_id} batch={batch_id} closed=10 release_kept=False "
+        f"farm={farm_id} batch={batch_id} closed=13 release_kept=False "
         f'outside_quarantine="{await _tag(first)}" reason="{LEFT_QUARANTINE_AFTER_WORK}"'
     ]
     after = await _duties(batch_id)
@@ -218,7 +220,7 @@ async def test_kids_born_in_quarantine_keep_their_release(client: httpx.AsyncCli
     totals, lines = await _run(_load(), farm_id, apply=True)
     assert totals.releases_kept == 1
     assert lines == [
-        f"farm={farm_id} batch={batch_id} closed=10 release_kept=True "
+        f"farm={farm_id} batch={batch_id} closed=13 release_kept=True "
         f'outside_quarantine="{await _tag(dam)}" reason="{LEFT_QUARANTINE}"'
     ]
     duties = await _duties(batch_id)

@@ -41,7 +41,6 @@ from app.models import (
 )
 from app.seed import VACCINE_TEMPLATES
 from app.services.health import (
-    ET_REPEAT_WINDOW_DAYS,
     SEEDED_PROGRAMMES,
     _booster_interval,
     combined_product_components,
@@ -65,11 +64,11 @@ from app.services.young_stock import (
 from app.utils import add_months, today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_clinical_signoff_doc import decision_fields
 from .test_health_event_void import adult, ago, catch_up_sets, record_pen, voided_ok
 from .test_health_extended import (
     _backdated_batch_with_tasks,
-    complete_quarantine_prerequisites,
     get_schedule,
     iso,
     list_events,
@@ -234,7 +233,7 @@ async def test_quarantine_et_tetanus_duty_leaves_et_and_tt_done_like_the_unlinke
     rows."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    duty = await _batch_duty(detail, "ET + Tetanus")
+    duty = await _batch_duty(detail, "ET + TT dose 1")
     events = await record_event(
         client,
         owner,
@@ -463,7 +462,7 @@ async def test_unreadable_target_on_the_quarantine_et_tetanus_duty_fails_closed(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    duty = await _batch_duty(detail, "ET + Tetanus")
+    duty = await _batch_duty(detail, "ET + TT dose 1")
     for target in ("-", TELUGU_ET):
         refused = await post_event(
             client,
@@ -494,7 +493,7 @@ async def test_confirmed_components_record_a_telugu_et_tt_dose_for_both_vaccines
     test_confirmed_components_on_a_pre_kidding_duty_keep_its_own_course."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    duty = await _batch_duty(detail, "ET + Tetanus")
+    duty = await _batch_duty(detail, "ET + TT dose 1")
     events = await record_event(
         client,
         owner,
@@ -590,7 +589,10 @@ async def test_schedule_components_are_validated_against_the_duty(
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
     batch_id = detail["batch"]["id"]
-    combined = await _batch_duty(detail, "ET + Tetanus")
+    # quarantine-v2 re-baseline: the PPR comes after the day-4 drench (R11).
+    await seed_quarantine_drench(batch_id)
+    seeded = await _event_count(farm_id)
+    combined = await _batch_duty(detail, "ET + TT dose 1")
     ppr = await _batch_duty(detail, "PPR")
 
     async def refused(duty: dict[str, Any], components: list[str], **fields: object) -> str:
@@ -616,9 +618,23 @@ async def test_schedule_components_are_validated_against_the_duty(
     assert await refused(combined, ["PPR"]) == COMPONENTS_UNKNOWN
     assert await refused(ppr, [ET]) == COMPONENTS_UNKNOWN
     assert await refused(combined, ["Not a vaccine"]) == COMPONENTS_UNKNOWN
-    # A combined product duty needs both of its vaccines.
-    assert await refused(combined, [ET]) == COMPONENTS_COMBINED
-    assert await refused(combined, [TT], disease_target=TELUGU_ET) == COMPONENTS_COMBINED
+    # A combined product duty needs both of its vaccines: quarantine-v2
+    # re-baseline (H06-PARTIAL, R24): a pre-kidding duty; a quarantine ET + TT
+    # step takes either alone (test_quarantine_v2_lists covers it).
+    doe, pre_kidding_duty = await _pre_kidding_duty(client, owner, "PK-ONE")
+    for components, fields in (([ET], {}), ([TT], {"disease_target": TELUGU_ET})):
+        one = await post_event(
+            client,
+            owner,
+            scope="animal",
+            animal_id=doe,
+            type="VACCINE",
+            schedule_components=components,
+            task_id=pre_kidding_duty,
+            **fields,
+        )
+        assert one.status_code == 422, one.text
+        assert one.json()["detail"] == COMPONENTS_COMBINED
     # The text, when it names vaccines, must agree.
     assert await refused(combined, [ET, TT], disease_target="ET") == (
         "Disease target does not match the linked task"
@@ -635,7 +651,7 @@ async def test_schedule_components_are_validated_against_the_duty(
         task_id=combined["id"],
     )
     assert response.status_code == 422, response.text
-    assert await _event_count(farm_id) == 0
+    assert await _event_count(farm_id) == seeded  # only the seeded day-4 drench
     for duty in (combined, ppr):
         assert await _task_status(int(duty["id"])) == "PENDING"
     # The single-vaccine duty takes its own vaccine, in any language.
@@ -727,6 +743,7 @@ async def test_a_suspicion_keeps_the_entered_text_on_the_restriction(
     restriction placed with it names the suspicion in the words entered."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr = await _batch_duty(detail, "PPR")
     events = await record_event(
         client,
@@ -772,7 +789,12 @@ TELUGU_TT = "ధనుర్వాతం"
 TARGET_NOT_THE_TASK = "Disease target does not match the linked task"
 NOT_SKIPPABLE = "Quarantine protocol duties cannot be skipped; complete the required workflow"
 RELEASE_WAITS = "All recorded quarantine prerequisite tasks must be completed first"
-DAY_20_TITLE = "[Batch #4] Day 20: vaccinate ET + Tetanus (toxoid, SC)"
+# quarantine-v2 re-baseline: the day-20 ET + Tetanus duty became the day-4
+# ET + TT dose 1 (and the day-25 booster).
+DAY_20_TITLE = (
+    "[Batch #4] Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling "
+    "as the drench"
+)
 PRE_KIDDING_TITLES = (
     "Pre-kidding ET+TT vaccine: OSM-9",
     "Pre-kidding ET+TT vaccine booster: OSM-9",
@@ -780,11 +802,11 @@ PRE_KIDDING_TITLES = (
 VACCINE_SECTION = "## Kids' vaccinations and parasite checks"
 PREGNANT_DOE_SECTION = "## A pregnant doe in quarantine"
 FIELD_GUIDE_ITEM = (
-    "- **The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both "
+    "- **The quarantine ET + TT steps and the pre-kidding ET + TT duties are one dose of both "
     "vaccines.**"
 )
 ONE_VACCINE_ITEM = "- **Only one of the two vaccines was given**"
-PREGNANT_DOE_ITEM = "- **Recording her day-20 or pre-kidding dose**"
+PREGNANT_DOE_ITEM = "- **Recording her batch ET + TT or pre-kidding dose**"
 TWO_WEEK_CHECK_ITEM = "- **A second ET dose within two weeks is not saved**"
 DOMAIN_ITEM = "- **Combined vaccines and disease targets the app cannot read** (health-06)."
 
@@ -848,7 +870,7 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
     Telugu."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    day_20 = await _batch_duty(detail, "ET + Tetanus")
+    day_20 = await _batch_duty(detail, "ET + TT dose 1")
     events = await record_event(
         client,
         owner,
@@ -897,7 +919,7 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
 
     item = _field_guide_item()
     for phrase in (
-        "After the day-20 dose the goat's schedule shows both ET and Tetanus given.",
+        "After a quarantine ET + TT dose the goat's schedule shows both ET and Tetanus given.",
         "A pre-kidding dose (the first dose or the booster) closes its duty",
         "and her schedule shows it as ET and Tetanus given: it is her yearly ET and Tetanus "
         "dose ([Clinical sign-off](clinical-signoff.md) Q4)",
@@ -914,7 +936,7 @@ async def test_the_field_guide_says_where_each_combined_dose_shows(
     assert _doc_item("field-workflows.md", PREGNANT_DOE_SECTION, TWO_WEEK_CHECK_ITEM)
     cross = _doc_item("field-workflows.md", PREGNANT_DOE_SECTION, PREGNANT_DOE_ITEM)
     for phrase in (
-        '"The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both '
+        '"The quarantine ET + TT steps and the pre-kidding ET + TT duties are one dose of both '
         'vaccines"',
         '"Only one of the two vaccines was given"',
         "[Kids' vaccinations and parasite checks](#kids-vaccinations-and-parasite-checks)",
@@ -930,7 +952,7 @@ async def test_the_field_guide_says_which_typed_targets_the_ticks_take(
     (target_is_blank is a token rule, not a language rule)."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    day_20 = await _batch_duty(detail, "ET + Tetanus")
+    day_20 = await _batch_duty(detail, "ET + TT dose 1")
     batch: dict[str, object] = {
         "scope": "batch",
         "purchase_batch_id": detail["batch"]["id"],
@@ -1060,13 +1082,11 @@ async def test_the_field_guide_says_how_to_record_one_vaccine_of_a_combined_duty
 
     item = _one_vaccine_item()
     for phrase in (
-        "The duty cannot record it: ask the vet first.",
+        "A pre-kidding duty cannot record one vaccine: ask the vet first.",
         f'Then unlink the duty (choose "{_english("common.none")}" in '
         f'"{_english("health.form.linkedDutyLabel")}") and record the vaccine given on its own.',
-        "Unlinking empties the type and the disease target the duty filled in, and the day-20 "
-        "duty's batch: choose the type "
-        f'"{_event_type_label("VACCINE")}" again, and for the day-20 duty '
-        f'"{_english("health.form.scopeBatch")}" and the batch again.',
+        "Unlinking empties the type and the disease target the duty filled in: choose the type "
+        f'"{_event_type_label("VACCINE")}" again.',
         f'Under "{_english("health.form.advancedTitle")}", choose that vaccine in '
         f'"{_english("health.form.templateLabel")}": "{ET}" or "{TT}", never "{PRE_KIDDING}".',
         "Leave the disease target empty or write only that vaccine: a target naming both "
@@ -1139,87 +1159,73 @@ async def test_a_tetanus_dose_recorded_as_the_pre_kidding_course_reads_as_et(
     ) in item
 
 
-async def test_the_field_guide_says_a_split_day_20_dose_leaves_the_duty_open(
+async def test_the_field_guide_says_a_one_vaccine_quarantine_dose_closes_the_step(
     client: httpx.AsyncClient,
 ) -> None:
-    """Critique (must-fix 1): only ET was given on day 20 and recorded as the
-    guide says (batch, ET chosen). The quarantine duty stays open: it cannot
-    be skipped, and the day-45 release waits for it. Closed later with both
-    ticks for a tetanus-only dose, after the two-week window, it is saved
-    without asking and each goat's ET row shows a dose that was not given
-    that day."""
+    """quarantine-v2 re-baseline (H06-PARTIAL, R24): only ET was given on the
+    batch's day-4 ET + TT step. Recorded through the step with ET alone
+    ticked, the record is linked to ET, the step closes, and the goats are
+    listed the next day on a tetanus follow-up; the guide says so. A
+    pre-kidding duty still has no partial close."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
     batch_id = detail["batch"]["id"]
-    day_20 = await _batch_duty(detail, "ET + Tetanus")
-    release = json_object(next(t for t in detail["tasks"] if t["category"] == "BUCKET_MOVE"))
-    assert "Day 45:" in release["title"]
-    await complete_quarantine_prerequisites(
-        client,
-        owner,
-        {**detail, "tasks": [task for task in detail["tasks"] if task["id"] != day_20["id"]]},
-    )
-    et_day = today() - timedelta(days=20)
-    assert (today() - et_day).days > ET_REPEAT_WINDOW_DAYS == 14
+    dose_1 = await _batch_duty(detail, "ET + TT dose 1")
     events = await record_event(
         client,
         owner,
         scope="batch",
         purchase_batch_id=batch_id,
         type="VACCINE",
-        date=iso(et_day),
         disease_target=TELUGU_ET,
-        schedule_template_name=ET,
+        schedule_components=[ET],
+        task_id=dose_1["id"],
     )
+    assert {event["schedule_template_name"] for event in events} == {ET}
+    assert await _task_status(int(dose_1["id"])) == "DONE"
     for event in events:
         schedule = await get_schedule(client, owner, int(event["animal_id"]))
-        assert row_by_name(schedule, ET)["last_done"] == iso(et_day)
-        assert row_by_name(schedule, TT)["last_done"] is None
-    assert await _task_status(int(day_20["id"])) == "PENDING"
-    skipped = await client.post(
-        f"/api/tasks/{day_20['id']}/skip", json={"reason": "Only ET was given"}, headers=owner
-    )
-    assert skipped.status_code == 409, skipped.text
-    assert skipped.json()["detail"] == NOT_SKIPPABLE
-    released = await client.post(f"/api/tasks/{release['id']}/complete", headers=owner)
-    assert released.status_code == 409, released.text
-    assert released.json()["detail"] == RELEASE_WAITS
-    # Tetanus given today, closed with both ticks: saved without asking.
-    closed = await record_event(
-        client,
-        owner,
-        scope="batch",
-        purchase_batch_id=batch_id,
-        type="VACCINE",
-        disease_target=TELUGU_TT,
-        schedule_components=[ET, TT],
-        task_id=day_20["id"],
-    )
-    assert {event["disease_target"] for event in closed} == {ET_TT_TARGET}
-    assert await _task_status(int(day_20["id"])) == "DONE"
-    for event in closed:
-        schedule = await get_schedule(client, owner, int(event["animal_id"]))
         assert row_by_name(schedule, ET)["last_done"] == iso(today())
+        assert row_by_name(schedule, TT)["last_done"] is None
+    async with get_sessionmaker()() as db:
+        follow_ups = list(
+            (
+                await db.execute(
+                    select(Task).where(
+                        Task.purchase_batch_id == batch_id,
+                        Task.title_key == "quarantine_tt_follow_up",
+                        Task.status == "PENDING",
+                    )
+                )
+            ).scalars()
+        )
+    assert len(follow_ups) == 1
+    assert sorted(follow_ups[0].title_args["animal_ids"]) == sorted(
+        int(event["animal_id"]) for event in events
+    )
 
     item = _one_vaccine_item()
     for phrase in (
-        "What follows depends on the duty.",
-        "The day-20 duty stays open: a quarantine duty cannot be skipped, and the batch's "
-        "day-45 release waits for it.",
-        "It closes only with a dose of both vaccines recorded through it, if the vet orders "
-        "one (within two weeks of the first ET dose, tick "
-        f'"{_english("health.form.etRepeatAck")}").',
-        "Never close it by ticking both vaccines for a later dose that gave only one: the "
-        "record would say both were given that day, and each goat's schedule would show a "
-        "vaccine that was not (after two weeks the app saves it without asking).",
+        "On a quarantine ET + TT step, untick the vaccine that was not given and save: the step "
+        "closes for the vaccine given, and the next day the board lists the same goats on a "
+        'follow-up for the other ("Tetanus (TT) follow-up in quarantine" or "ET follow-up in '
+        'quarantine").',
+        "A tetanus follow-up still open at the release is closed by it: her next ET dose is "
+        "given as ET + TT.",
+        "What follows on the pre-kidding duty: it stays open, and closes only with a dose of "
+        "both vaccines recorded through it, if the vet orders one (within two weeks of the "
+        f'first ET dose, tick "{_english("health.form.etRepeatAck")}").',
+        "Never close a duty by ticking both vaccines for a dose that gave only one: the record "
+        "would say both were given that day, and each goat's schedule would show a vaccine "
+        "that was not (after two weeks the app saves it without asking).",
     ):
         assert phrase in item, phrase
+    domain = _domain_item()
     assert (
-        "There is no partial close: a dose of one vaccine is recorded without the duty, with "
-        "that vaccine as its schedule template, and the duty stays open; the day-20 duty "
-        "cannot be skipped, so the batch's release then waits for it (a follow-up for the "
-        "owner and the vet)."
-    ) in _domain_item()
+        "A pre-kidding duty has no partial close: a dose of one vaccine is recorded without the "
+        "duty, with that vaccine as its schedule template, and the duty stays open."
+    ) in domain
+    assert "A quarantine ET + TT step takes a record of one of its two vaccines" in domain
 
 
 async def test_the_field_guide_says_what_a_single_et_dose_does_on_a_pre_kidding_duty(
@@ -1453,7 +1459,8 @@ async def test_domain_md_says_what_each_combined_duty_counts_for(
         "Which programmes that dose counts for is `record_programme_names` "
         "(`programmes_given_by_task`), not the vaccines the duty asks for "
         "(`combined_product_components`)",
-        "the day-20 dose, linked to ET, shows ET and Tetanus given on the goat's schedule; a "
+        "a quarantine ET + TT dose, linked to ET, shows ET and Tetanus given on the goat's "
+        "schedule; a "
         "pre-kidding dose, linked to the pre-kidding course, counts for that course and, "
         "since hfu-08, for ET and Tetanus too (Q4: one vial of both, and her yearly ET and "
         "Tetanus dose), so her ET and Tetanus rows show it given, and the ET repeat guard "

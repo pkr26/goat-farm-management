@@ -6,6 +6,7 @@
  */
 import type { AlreadyDosedOut } from './alreadyDosedOut';
 import type { AnimalIdentityOut } from './animalIdentityOut';
+import type { BatchDutyNotListedOut } from './batchDutyNotListedOut';
 import type { ClostridialDoseAfterOut } from './clostridialDoseAfterOut';
 import type { DiseaseHoldOut } from './diseaseHoldOut';
 import type { DrenchVaccineGapOut } from './drenchVaccineGapOut';
@@ -37,6 +38,9 @@ export interface HealthBulkTargetPreviewOut {
   already_recorded_count?: number | null;
   target_animal_also_asked_by?: RoundAskOut[][];
   already_dosed?: AlreadyDosedOut[];
+  not_listed?: BatchDutyNotListedOut[];
+  /** The linked batch step's empty set closes it with no dose. */
+  closes_without_dose?: boolean;
   recent_doses?: RecentDoseOut[];
   same_day_other_products?: SameDayOtherProductOut[];
   pregnancy_notes?: PregnancyNoteOut[];

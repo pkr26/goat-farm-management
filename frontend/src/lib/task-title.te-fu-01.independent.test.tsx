@@ -110,7 +110,11 @@ describe("the day-100 move to the late-pregnancy pen", () => {
     expect(translate("te", "taskGen.move_to_pregnancy_late", { tag: TAG, bucket: "x" })).toContain(
       "దాణా",
     );
-    expect(translate("te", "taskGen.quarantine_rest", { tag: TAG })).toContain("దాణా");
+    // quarantine-v2 re-baseline (R6): the rest duty no longer names
+    // concentrate (it points to the feeding plan); its late-pregnant clause
+    // still does, in the same word.
+    expect(translate("te", "taskGen.quarantine_rest", { tag: TAG })).toContain("మేత ప్రణాళికలో");
+    expect(translate("te", "taskGen.quarantine_rest_late_pregnant", { tags: TAG })).toContain("దాణా");
   });
 });
 

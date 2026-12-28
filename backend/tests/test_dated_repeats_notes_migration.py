@@ -94,7 +94,12 @@ def test_the_frozen_literals_are_the_seed_and_the_enum_and_the_revision_is_regis
         assert later[name][0] == new, name
         assert len(new) <= 255, (name, len(new))
     assert {name for name, *_values in VACCINE_TEMPLATES} >= set(module.NOTES)
-    assert tuple(reason.value for reason in DeferralReason) == module.DEFERRAL_REASONS
+    # quarantine-v2 re-baseline: revision e7a9c1d3f5b8 appends two reasons.
+    assert tuple(reason.value for reason in DeferralReason) == (
+        *module.DEFERRAL_REASONS,
+        DeferralReason.QUARANTINE_DRENCH_SPACING.value,
+        DeferralReason.RELEASED_TODAY.value,
+    )
     assert DeferralReason.JUVENILE_SECOND_DOSE_SEASON.value == module.SEASON_REASON
     assert module.down_revision == "d4f6a8c0e2b5"
     floor = (BACKEND_DIR / "scripts" / "restore_floor.sh").read_text(encoding="utf-8")

@@ -42,6 +42,7 @@ import httpx
 import pytest
 from sqlalchemy import select, text
 
+from app.api.health import QUARANTINE_PEN_VACCINE_DETAIL
 from app.db import get_sessionmaker
 from app.models import (
     Animal,
@@ -735,10 +736,12 @@ async def test_r2_et_04_an_unlinked_quarantine_dose_gets_its_booster_duty(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, scope: str
 ) -> None:
     """A kid born on day 3 of its dam's purchase quarantine has its ET on its
-    duty's due date, recorded without the duty (on its own page, or as a pen
-    record of the quarantine pen): its booster is dated 28 days later, before
-    the batch's release, so it gets its booster duty, which an ET dose on
-    that date closes."""
+    duty's due date, recorded without the duty on its own page: its booster
+    is dated 28 days later, before the batch's release, so it gets its
+    booster duty, which an ET dose on that date closes. quarantine-v2 round
+    A, repair 1 re-baseline (S4): a pen record of a vaccine on the
+    quarantine pen is refused while the batch's goats are there (422, their
+    vaccines come from their steps), so the bucket variant asserts that."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     _batch, dam, kid = await quarantine_litter(
@@ -746,11 +749,9 @@ async def test_r2_et_04_an_unlinked_quarantine_dose_gets_its_booster_duty(
     )
     duty = await duty_of(farm_id, KID_EARLY_ET_KEY, kid)
     dose_day = pin_business_day(monkeypatch, duty.due_date)
-    if scope == "animal":
-        resp = await record_dose(client, headers, kid, dose_day, **ET_ONLY)
-    else:
+    if scope == "bucket":
         # The pen's dam kidded days ago: her quiet period (QUIET_PERIOD).
-        resp = await record_pen(
+        refused = await record_pen(
             client,
             headers,
             "QUARANTINE",
@@ -758,6 +759,11 @@ async def test_r2_et_04_an_unlinked_quarantine_dose_gets_its_booster_duty(
             given_anyway={dam: {"QUIET_PERIOD"}},
             **ET_ONLY,
         )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"] == QUARANTINE_PEN_VACCINE_DETAIL
+        assert await pending_duties(farm_id, KID_EARLY_ET_BOOSTER_KEY) == []
+        return
+    resp = await record_dose(client, headers, kid, dose_day, **ET_ONLY)
     event = by_animal(resp)[kid]
     booster_on = dose_day + timedelta(days=KID_EARLY_ET_BOOSTER_DAYS)
     assert event["next_due_date"] == iso(booster_on)

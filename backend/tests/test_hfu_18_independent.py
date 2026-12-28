@@ -260,16 +260,22 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     days) is in December's window, so a fourth ET-containing dose came 16
     days before kidding. Now her 7 Nov pre-kidding dose is her course's
     second ET dose, so the round does not list her (her vaccine quiet
-    period, from 4 Dec, would leave her out too)."""
+    period, from 4 Dec, would leave her out too).
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): protocol v2 gives
+    ET + TT dose 1 on day 4 (23 Jul) and its booster on day 25 (13 Aug), both
+    recorded as ET, so her ET course is complete in quarantine and the
+    December booster round does not list her either way. The Q4 deadline
+    cell is decided text and keeps its v1 words."""
     headers, farm_id = await _farm(client, created=date(2026, 6, 1))
     buck = await breeding_animal(client, headers, "H18Q-BUCK", "M")
     bought = date(2026, 7, 20)
     _batch, doe = await batch_doe(client, headers, farm_id, bought)
     assert await _bucket_of(doe) == Bucket.FOUNDATION.value
     # Protocol day N is the purchase date plus N - 1 days (day 1 is arrival).
-    day_20 = bought + timedelta(days=19)
-    assert day_20 == date(2026, 8, 8)
-    assert await et_doses(doe) == [(day_20, ET)]
+    day_4, day_25 = bought + timedelta(days=3), bought + timedelta(days=24)
+    assert (day_4, day_25) == (date(2026, 7, 23), date(2026, 8, 13))
+    assert await et_doses(doe) == [(day_4, ET), (day_25, ET)]
 
     record = await breed(client, headers, doe, buck, bought)
     detail = await confirm_pregnancy(client, headers, json_int(record["id"]))
@@ -285,12 +291,8 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     await run_ensure(farm_id)
     december = await _young_stock_round(farm_id, BOOSTER, ET, "December", 2026)
     assert december is None or doe not in await round_target_ids(december.id)
-    window_start, window_end = cohort_window(date(2026, 12, 1))
-    booster_date = day_20 + timedelta(days=28)
-    assert booster_date == date(2026, 9, 5)
-    assert window_start <= booster_date <= window_end
     doses = await et_doses(doe)
-    assert [name for _day, name in doses] == [ET, PRE_KIDDING, PRE_KIDDING]
+    assert [name for _day, name in doses] == [ET, ET, PRE_KIDDING, PRE_KIDDING]
     assert (kidding - date(2026, 12, 1)).days == 16
 
     deadline = section_field("Q4", "Deadline")

@@ -1,6 +1,6 @@
 """Observable health lookup, retained-cohort and progress-read contracts."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -14,6 +14,7 @@ from app.schemas.health import HealthRoundOut
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_health_extended import make_animal, make_batch
 from .test_health_safety import _seed_herd_round_task
 
@@ -186,7 +187,17 @@ async def test_round_progress_counts_batch_quarantine_apart_from_available_addit
     task_id = await _seed_herd_round_task(headers, "PPR vaccination round — all animals")
     entrant = await make_animal(client, headers, tag="ELIGIBLE-ENTRANT")
     orphan = await make_animal(client, headers, tag="MIDQ-IMPORT", bucket="QUARANTINE")
-    batch = await make_batch(client, headers, count=2, create_animals=True)
+    # quarantine-v2 round A, repair 1 re-baseline (S3): bought 11 days ago with
+    # its day-4 drench a week old, so the vet's addition below is not refused
+    # as near her drench.
+    batch = await make_batch(
+        client,
+        headers,
+        count=2,
+        create_animals=True,
+        date=(today() - timedelta(days=11)).isoformat(),
+    )
+    await seed_quarantine_drench(batch["id"])
     batch_ids = await _batch_animal_ids(batch["id"])
     assert len(batch_ids) == 2
 

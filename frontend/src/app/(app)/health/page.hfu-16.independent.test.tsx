@@ -246,12 +246,13 @@ describe("HealthPage recording doses, independent cases (hfu-16)", () => {
       "ఈ మేకను కొనక ముందే వేశారు (అమ్మకందారు రికార్డు)",
     );
     // health-fu-04 rewrote the hint and the purchase-date refusal (its spec's
-    // strings, pinned in page.health-fu-04.test.tsx).
+    // strings, pinned in page.health-fu-04.test.tsx); quarantine-v2 re-baseline
+    // (R9): a seller's vaccine counts only with its card or certificate.
     expect(EN("health.form.givenBeforePurchaseHint")).toBe(
-      "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts like a dose given on the farm, by each round's own rule: a round still asks when the dose was given too young or is no longer recent.",
+      "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. A seller's vaccine counts for its course and the rounds, by each round's own rule, only with its certificate number or the card seen (otherwise it is kept as history only); a seller's dose never counts for a quarantine duty.",
     );
     expect(TE("health.form.givenBeforePurchaseHint")).toBe(
-      "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. ఫారంలో వేసిన మోతాదులాగే ప్రతి రౌండ్ తన నియమం ప్రకారం దీన్ని లెక్కిస్తుంది: చాలా చిన్న వయసులో వేసినా, ఇటీవలిది కాకపోయినా రౌండ్ మళ్లీ అడుగుతుంది.",
+      "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. అమ్మకందారు వేసిన టీకాను సర్టిఫికెట్ నంబరు ఉంటేనో, కార్డు చూస్తేనో మాత్రమే ప్రతి రౌండ్ తన నియమం ప్రకారం దాని కోర్సుకు లెక్కిస్తుంది (లేకపోతే చరిత్రగా మాత్రమే ఉంచుతారు); అమ్మకందారు వేసిన మోతాదు ఏ క్వారంటైన్ పనికీ లెక్కలోకి రాదు.",
     );
     expect(EN("serverErrors.healthBeforePurchase")).toBe(
       "This date is before the animal was bought. Check the date first: if the farm gave this dose, correct it. Only for a dose the seller gave, tick ‘Given before this animal was bought’.",

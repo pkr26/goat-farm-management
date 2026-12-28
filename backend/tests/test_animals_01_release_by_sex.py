@@ -126,9 +126,15 @@ async def finish_prerequisites(batch_id: int) -> int:
     """Every protocol duty but the release is DONE; returns the release id."""
     release_id = (await release_task(batch_id)).id
     async with get_sessionmaker()() as db:
+        # quarantine-v2 round A, repair 1: a step the protocol already closed
+        # (a goat-list step settled or re-planned away) stays as it is.
         await db.execute(
             update(Task)
-            .where(Task.purchase_batch_id == batch_id, Task.id != release_id)
+            .where(
+                Task.purchase_batch_id == batch_id,
+                Task.id != release_id,
+                Task.status == "PENDING",
+            )
             .values(status="DONE", completed_at=text("timezone('UTC', now())"))
         )
         await db.commit()

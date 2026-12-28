@@ -36,6 +36,7 @@ from app.models import HealthRound, HealthRoundCoverage, Task
 from . import test_health_event_void
 from .business_day import pin_business_day
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import purchase_batch, run_ensure
 from .test_feeding_extended import worker_headers
 from .test_health_event_void import (
@@ -762,6 +763,8 @@ async def test_r2_an_arrivals_catch_up_is_dosed_through_its_duty_in_the_quaranti
     # kidding dates her) does not leave the arrivals out of the PPR doses.
     batch_id = await purchase_batch(client, owner, ago(12), count=2, sex="M")
     arrivals = await batch_animals(batch_id)
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench first.
+    await seed_quarantine_drench(batch_id)
     duty = await batch_duty(farm_id, batch_id, "quarantine_ppr_vaccine")
     rows = await record_batch_duty(client, owner, batch_id, duty, duty.due_date)
     first = next(row for row in rows if json_int(row["animal_id"]) == arrivals[0])

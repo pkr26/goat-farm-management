@@ -109,11 +109,24 @@ const HERD_VACCINES_01_KEYS: ReadonlySet<string> = new Set([
   "health.vaxGuide.step8",
   "health.vaxGuide.reminder",
 ]);
+// quarantine-v2 re-baseline: the two deferral reasons it added (the
+// quarantine drench spacing and the release day), their lines and guide
+// bullets carry its own flags (review-packet.quarantine-v2.test.ts).
+const QUARANTINE_V2_KEYS: ReadonlySet<string> = new Set([
+  "health.vaxGuide.reason.quarantineDrench",
+  "health.vaxGuide.reason.releasedToday",
+  "health.deferral.quarantineDrench",
+  "health.deferral.quarantineDrenchDose",
+  "health.deferral.quarantineDrenchListed",
+  "health.deferral.quarantineDrenchOwed",
+  "health.deferral.releasedToday",
+]);
 const PREFIXED = KEYS.filter(
   (key) =>
     NEW_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
     !DATED_REPEATS_KEYS.has(key) &&
-    !HERD_VACCINES_01_KEYS.has(key),
+    !HERD_VACCINES_01_KEYS.has(key) &&
+    !QUARANTINE_V2_KEYS.has(key),
 );
 const EXTRA_ROWS = [...PREFIXED, ...NEW_FORM_KEYS, ...NEW_SKIP_KEYS];
 const NEW_KEYS = [...EXTRA_ROWS, ...NEW_ROUND_KEYS, ...NEW_DUTY_KEYS, ...NEW_REFUSAL_KEYS];

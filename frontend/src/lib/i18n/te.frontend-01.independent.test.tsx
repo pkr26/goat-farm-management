@@ -77,9 +77,9 @@ describe("Telugu catalog: words that mean something else are gone everywhere", (
     for (const key of ["kidding.dialog.outcomeNoteWithDam", "kidding.dialog.outcomeNotePens"] as const) {
       expect(translate("te", key), key).toContain("పాలు మాన్పించే పని");
     }
-    expect(translate("te", "taskGen.quarantine_fecal_exam")).toContain(
-      enumLabel("eventType", "FECAL_EXAM", "te"),
-    );
+    // quarantine-v2 re-baseline: the day-13 fecal exam duty is gone; the
+    // day-18 dung counts send each goat's dung sample to the lab.
+    expect(translate("te", "taskGen.quarantine_dung_counts")).toContain("పేడ నమూనా");
   });
 
   it("records placenta, colostrum and mastitis on the kidding form in farm words", () => {

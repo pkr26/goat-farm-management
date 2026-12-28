@@ -730,15 +730,22 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     ) in values
 
     quarantine = current_behaviour("H08-QUARANTINE")
+    # quarantine-v2 round A, repair 1 (S10): protocol v2's step days.
     for phrase, key in (
-        ("PPR on day", "quarantine_ppr_vaccine"),
-        ("a dung exam on day", "quarantine_fecal_exam"),
-        ("ET + Tetanus on day", "quarantine_et_tetanus_vaccine"),
-        ("Goat Pox and a pre-release review on day", "quarantine_goat_pox_vaccine"),
-        ("FMD on day", "quarantine_fmd_vaccine"),
+        ("and ET + TT dose 1 on day", "quarantine_et_dose1"),
+        ("PPR, Goat Pox and FMD dose 1 on day", "quarantine_ppr_vaccine"),
+        ("each drenched goat's own dung count on day", "quarantine_dung_counts"),
+        ("the ET + TT booster on day", "quarantine_et_booster"),
+        ("a vet visit on day", "quarantine_vet_visit"),
+        ("the FMD booster on day", "quarantine_fmd_booster"),
     ):
         assert f"{phrase} {protocol[key]}" in quarantine, (phrase, protocol[key])
-    assert protocol["quarantine_prerelease_review"] == protocol["quarantine_goat_pox_vaccine"]
+    assert (
+        protocol["quarantine_ppr_vaccine"]
+        == protocol["quarantine_goat_pox_vaccine"]
+        == protocol["quarantine_fmd_vaccine"]
+    )
+    assert protocol["quarantine_deworm"] == protocol["quarantine_et_dose1"]
     assert f"the release of the whole batch on day {max(protocol.values())}" in quarantine
 
     fmd = current_behaviour("CAL-FMD")
@@ -769,9 +776,13 @@ def test_further_decisions_state_the_codes_values_today() -> None:
     assert first is not None and booster is None and repeat is not None
     assert f"the template is {first:g} / none / {repeat:g}" in pox
     assert "no booster" in pox
+    # quarantine-v2 round A, repair 1 (S10): Goat Pox with PPR on the day-11
+    # step, for the goats the one deferral rule leaves on its list.
     assert (
-        f"Goat Pox to every bought animal on day {protocol['quarantine_goat_pox_vaccine']}" in pox
-    )
+        f"the quarantine protocol gives Goat Pox on day "
+        f"{protocol['quarantine_goat_pox_vaccine']}, with PPR, to every bought goat the one "
+        "deferral rule leaves on its list"
+    ) in pox
 
     # cadence-jan27 removed the January CCPP and deworming rounds; the key
     # ccpp_round is kept for history (RETIRED_HERD_ROUND_KEYS).

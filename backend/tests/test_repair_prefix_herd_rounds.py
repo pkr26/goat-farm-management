@@ -530,18 +530,17 @@ async def test_et_hs_round_gates_at_four_months(client: httpx.AsyncClient) -> No
     assert await _exclusions(task_id) == [(kid, reason, owner_id)]
 
 
-@pytest.mark.parametrize(
-    ("days_since_arrival", "booster_ahead"),
-    [(50, True), (70, False)],
-    ids=["booster-still-ahead", "booster-due"],
-)
-async def test_a_lone_protocol_fmd_dose_counts_only_until_its_booster_date(
-    client: httpx.AsyncClient, days_since_arrival: int, booster_ahead: bool
+@pytest.mark.parametrize("days_since_arrival", [50, 70])
+async def test_a_protocol_fmd_course_completed_in_quarantine_is_credited(
+    client: httpx.AsyncClient, days_since_arrival: int
 ) -> None:
-    """The day-40 protocol FMD dose primes the course; its booster falls due
-    28 days later. Released on day 45, the arrivals owe nothing before that
-    date: a round dose now would be a premature second dose. From that date
-    the round's FMD dose is their booster, so the round keeps asking."""
+    """quarantine-v2 round A, repair 1 re-baseline (S1, S9): the protocol
+    gives FMD dose 1 on day 11 and its booster on day 39, so the released
+    arrivals' course is complete: the round credits their booster, 5 or 25
+    days after the release alike, and closes (v1's lone day-40 dose was
+    credited only until its booster date; this test was
+    test_a_lone_protocol_fmd_dose_counts_only_until_its_booster_date, with
+    the ids booster-still-ahead and booster-due)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -555,17 +554,11 @@ async def test_a_lone_protocol_fmd_dose_counts_only_until_its_booster_date(
 
     _totals, lines = await _run(script, farm_id, apply=True)
 
-    if booster_ahead:
-        assert lines == [_line(farm_id, task_id, credited=2, completes=True)]
-        assert {event for _a, _c, event in await _coverage(task_id)} == set(
-            protocol["quarantine_fmd_vaccine"]
-        )
-        assert (await _task(task_id)).status == "DONE"
-    else:
-        # Only the title changes: the lone dose is not credited.
-        assert lines == [_line(farm_id, task_id, suffix=TITLE_UPDATED)]
-        assert await _coverage(task_id) == []
-        assert (await _task(task_id)).status == "PENDING"
+    assert lines == [_line(farm_id, task_id, credited=2, completes=True)]
+    assert {event for _a, _c, event in await _coverage(task_id)} == set(
+        protocol["quarantine_fmd_booster"]
+    )
+    assert (await _task(task_id)).status == "DONE"
 
 
 # ---------------------------------------------------------------------------

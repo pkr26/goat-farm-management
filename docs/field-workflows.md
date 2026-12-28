@@ -47,26 +47,28 @@ record while you watch them (step 7).
    - a doe served less than 42 days ago;
    - the Bakrid lot in the weeks before Bakrid;
    - FMD within a week of an ET, tetanus or Black Quarter dose (a kid given or listed for ET this month: FMD in next month's kids' round; a Bakrid sale male in the week before his 60 days without FMD: his FMD first, his ET a week later);
+   - in quarantine, PPR, goat pox, FMD, HS or CCPP within a week before or after a drench, or while her quarantine drench is still owed;
+   - a goat leaving quarantine today (no vaccine on her release day);
    - males ready for sale (no FMD);
    - a second PPR or goat pox dose after a first one under 6 months, from June to September (given from 10 October);
-   - a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).
+   - a goat marked not fit in the last 2 weeks (in quarantine 1 week: after a fever or illness on a batch dose, or after an earlier failed check on a live one).
 2. Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vaccines in the cold box (step 5). Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.
 3. PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.
-4. Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:
+4. Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. A goat in quarantine is asked for again on a catch-up list on a handling day instead (days 11 → 25 → 32 → 39). The same day:
    - eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);
    - a fever with a runny nose, mouth sores, scours, a cough or pox spots may be PPR or goat pox: keep her apart, tell the owner at once, and give her pen no vaccine today;
    - any other sick goat: tell the owner or the vet the same day.
 5. Never vaccinate a sick goat. While a disease hold is open, give her pen no vaccine (leave its list unrecorded until the hold is cleared), and vaccinate other pens only if the AHD vet agrees. Vaccinate the other listed goats:
    - before you open a vial, check its expiry date and that it was kept cold; a dried PPR or goat pox vial must still pull its diluent in (if it does not, do not use it); keep FMD and ET + TT bottles cold but never frozen, with a cloth or card between them and the ice packs, and throw away a bottle that froze;
-   - PPR and goat pox: chill the diluent in the ice box first; mix a vial with its own diluent only once the listed goats are in the pen, keep it on ice in the shade, use it within 1 hour (never after 2 hours) and throw away what is left; never put spirit or disinfectant in the syringe, on the needle or on the skin;
+   - PPR and goat pox: chill the diluent in the ice box first; mix a vial with its own diluent only once the listed goats are in the pen, keep it on ice in the shade, use it within 1 hour (never after 2 hours) and throw away what is left; never put spirit or disinfectant in the syringe, on the needle or on the skin; in quarantine, give them only under the registered vet's supervision;
    - one person holds the goat while the other injects; a new needle for every goat, and a new or boiled syringe for each vaccine (never two vaccines in one syringe); never push a used needle back into a bottle or put its cap back on by hand;
    - in the neck only, through clean dry skin: under the skin high on the side of the neck; FMD deep into the neck muscle in front of the shoulder, a hand's width from any other injection; a goat on both the PPR and the goat pox list gets both in one handling, on opposite sides of the neck, and a goat on one list gets only that vaccine (a doe in kid may be on the PPR list, never on the goat pox list); a vaccine only the AHD team or the vet gives (anthrax) goes where its label says;
    - the label's dose once, never doubled: FMD or ET + TT that spilled or leaked out is given again in full; PPR or goat pox is given again only if none of it went in (it sprayed out before the needle was under the skin, or the goat pulled free before you pressed), and once any went under the skin never inject her a second time: record her once and tell the vet;
    - each used needle straight into the sharps box (a closed hard box), never onto the floor, into the straw or the bin; empty vials and leftover mixed vaccine go in a closed bag, never onto the ground; take the full box and the bag to the vet hospital;
    - a needle prick on yourself: wash it at once with soap and water; after an oil vaccine (the FMD oil vaccine, or any label that says oil) stop work and go to a doctor at once, even for a tiny prick, with the vaccine's label, and go back if the pain lasts more than 12 hours.
-6. Before you record, leave out, with the reason, every listed goat you did not vaccinate (not found, tag unreadable, ran off before her dose): the app asks for her at the next 1st or 15th.
+6. Before you record, leave out, with the reason, every listed goat you did not vaccinate (not found, tag unreadable, ran off before her dose): the app asks for her at the next 1st or 15th (a goat in quarantine: on a catch-up list on the batch's next handling day).
 7. Record the list, with the vaccine you used (for ET, the ET + TT vaccine), its batch number and expiry date, while you watch the goats: keep the vaccinated goats in the shade, with water, where you can see them for 1 hour after the last injection. A goat that falls down, gasps for breath, swells at the face or froths at the mouth: use the vet's reaction kit at once, as the vet showed you, then phone the vet. In the days after, a mild fever after PPR is expected; tell the owner the same day about a hot or spreading swelling, a goat off her feed, or a doe that aborts within 30 days of a vaccine.
-8. Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists, give the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.
+8. Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed (in quarantine, on the batch's catch-up list on a handling day: 11, 18, 25, 30, 32, 39 or 53, then every 7 days): work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists, give the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.
 
 ## Working an Owed doses list
 
@@ -310,9 +312,11 @@ The duties and pages, in short:
   for the rest of the batch. If every animal of the batch had it through the round, the
   review lists nobody; tap "Close this duty" (leave the cost empty) and the duty closes
   without a new record. ET + Tetanus is the exception: the herd's ET dose gave no tetanus,
-  so the day-20 ET + Tetanus duty still lists the animal, marked "this duty also gives
-  Tetanus". Ask the vet before dosing it: the duty's record covers every animal its
-  review lists.
+  so the batch's day-4 ET + TT dose-1 step still lists the animal, marked "this duty also
+  gives Tetanus". Ask the vet before dosing it: the duty's record covers every animal its
+  review lists. A goat within a week either side of her quarantine drench, or whose
+  quarantine drench is still owed, cannot be added to a vaccine round at all: her
+  quarantine steps give the vaccine after the drench.
 - **After each kidding** the vet's list gets two litter checks. Both close themselves if no
   kid of the litter is left.
   - At 4 weeks, the coccidiosis check: look at every kid and send one pooled sample of the
@@ -378,15 +382,16 @@ The duties and pages, in short:
   clots in her milk; tell the vet the same day if you find any.
 - Vaccine rounds close only through the health form. On the worker tablet, ask a manager
   to record them; do not tap Complete.
-- **The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both
-  vaccines.** Linking one of these duties to the health form shows "Vaccines given in this
-  dose" with ET and Tetanus (TT) both ticked. Untick one only if that vaccine was not
-  given: Save then waits, because the duty closes only when both were given (see the next
-  point). With both ticked, the disease target may be left empty or written in Telugu
+- **The quarantine ET + TT steps and the pre-kidding ET + TT duties are one dose of both
+  vaccines.** The quarantine steps are a batch's day-4 dose 1, its day-25 booster and
+  their catch-ups. Linking one of these duties to the health form shows "Vaccines given in
+  this dose" with ET and Tetanus (TT) both ticked. Untick one only if that vaccine was not
+  given (see the next point): a pre-kidding duty then waits, because it closes only when
+  both were given. With both ticked, the disease target may be left empty or written in Telugu
   letters only: the record carries the duty's own vaccine names, and the log keeps what
   was typed in its notes ("Disease target as entered: …"). A disease target with an
   English letter or a 0-9 digit in it is read as written: it must name both ET and TT (for
-  example ET + TT), or the app refuses the record. After the day-20 dose the goat's
+  example ET + TT), or the app refuses the record. After a quarantine ET + TT dose the goat's
   schedule shows both ET and Tetanus given. A pre-kidding dose (the first dose or the
   booster) closes its duty, is in the doe's health list and the health log, and her
   schedule shows it as ET and Tetanus given: it is her yearly ET and Tetanus dose
@@ -396,23 +401,31 @@ The duties and pages, in short:
   quarantine](#a-pregnant-doe-in-quarantine)). A disease target the app cannot read never
   counts as a vaccine by itself: in a herd round, pick the vaccine in the round panel.
 - **Only one of the two vaccines was given** (only an ET vial, or only tetanus, at hand).
-  The duty cannot record it: ask the vet first. Then unlink the duty (choose "— none —" in
-  "Linked duty") and record the vaccine given on its own. Unlinking empties the type and
-  the disease target the duty filled in, and the day-20 duty's batch: choose the type
-  "Vaccination" again, and for the day-20 duty "Purchase batch" and the batch again. Under
+  On a quarantine ET + TT step, untick the vaccine that was not given and save: the step
+  closes for the vaccine given, and the next day the board lists the same goats on a
+  follow-up for the other ("Tetanus (TT) follow-up in quarantine" or "ET follow-up in
+  quarantine"). Choose the vial of the vaccine given: a record of one vaccine with the
+  combined ET + TT vial chosen (it gives both: if it was given, tick both), or with a disease
+  target naming both vaccines, is not saved. A follow-up closes by itself once every goat it
+  lists has had that vaccine. A tetanus follow-up still open at the release is closed by it: her next ET
+  dose is given as ET + TT. The ET follow-up is the only duty for the ET she missed (her
+  first dose, or her booster after a tetanus-only booster day): no ET + TT catch-up lists
+  her for it, so she never gets a second tetanus dose that day. FMD never waits for a tetanus follow-up. A pre-kidding duty cannot record one vaccine: ask the vet
+  first. Then unlink the duty (choose "— none —" in "Linked duty") and record the vaccine
+  given on its own. Unlinking empties the type and the disease target the duty filled in:
+  choose the type "Vaccination" again. Under
   "Advanced traceability & compliance", choose that vaccine in "Schedule/template name":
   "Enterotoxaemia (ET)" or "Tetanus (TT)", never "ET + TT pre-kidding". That name records
   both vaccines: a tetanus dose recorded under it counts as an ET dose for the two-week
   check and on her ET row, though she had no ET. Leave the disease target empty or write
   only that vaccine: a target naming both counts for both. Without the template, a record
   whose disease target is empty or typed in Telugu may count for no vaccine on the goat's
-  schedule, and the two-week check cannot see it. What follows depends on the duty. The
-  day-20 duty stays open: a quarantine duty cannot be skipped, and the batch's day-45
-  release waits for it. It closes only with a dose of both vaccines recorded through it,
-  if the vet orders one (within two weeks of the first ET dose, tick "The vet ordered
-  another ET dose"). Never close it by ticking both vaccines for a later dose that gave
-  only one: the record would say both were given that day, and each goat's schedule would
-  show a vaccine that was not (after two weeks the app saves it without asking). On a
+  schedule, and the two-week check cannot see it. What follows on the pre-kidding duty:
+  it stays open, and closes only with a dose of both vaccines recorded through it, if the
+  vet orders one (within two weeks of the first ET dose, tick "The vet ordered another ET
+  dose"). Never close a duty by ticking both vaccines for a dose that gave only one: the
+  record would say both were given that day, and each goat's schedule would show a
+  vaccine that was not (after two weeks the app saves it without asking). On a
   pre-kidding duty, an ET dose recorded this way counts for the doe's yearly ET row, not
   for her pre-kidding course: if it is her only recorded ET dose, that row then asks for
   an ET booster 28 days later, close to kidding, and the monthly ET booster round lists
@@ -710,12 +723,45 @@ specific to quarantine:
 1. The duty closes when the listed goats are recorded, even when the app left some out,
    and the batch release still runs. A goat under a disease hold is left out, and the
    release waits for her clearance.
-2. The goats left out come back on the herd's "Owed doses" lists on the 1st or 15th after
-   their release, once their reason has passed. They are never listed in the quarantine
-   pen.
+2. A goat left out of a quarantine dose gets it on a catch-up list for the batch on a later
+   handling day (day 11, 18, 25, 30, 32, 39 or 53, then every 7 days), never within a week
+   of a drench for PPR, goat pox, FMD or HS, and never FMD within a week after her own ET.
+   A goat left out for a pregnancy rule, her quiet period or the Bakrid lot gets no
+   catch-up: her dose is owed after her release, on the herd's "Owed doses" lists on the
+   1st or 15th once her reason has passed. A dose no handling day can give gets the vet's
+   look ("Vet: … decide her doses").
 3. A fever or illness mark on a quarantine dose day lasts 1 week, so she is checked again
-   at the next dose day; any other sign lasts 2 weeks.
-4. A goat still in the quarantine pen is worked last, with that pen's own boots and tools.
+   at the next handling day; any other sign lasts 2 weeks, then 1 week after each later
+   failed check on a live vaccine (days 11 → 25 → 32 → 39).
+4. No vaccine but ET + TT while a goat's quarantine drench is owed, nor within a week
+   before or after it; no vaccine on the day she leaves quarantine. On release day the
+   goats join the herd's open rounds, and a catch-up round for CCPP or HS if one is owed,
+   but dose them from the next day.
+5. A goat still in the quarantine pen is worked last, with that pen's own boots and tools.
+
+What the app does around those steps:
+
+- A duty whose list is empty today (every goat left out, with the reason under "Left out
+  today") closes when you confirm the empty record: no dose is saved, and the app says
+  "Duty closed: no goat on its list needed this dose today." or "Duty closed with no dose
+  today: the goats left out get it later (on their catch-up day, or after release)." A
+  catch-up or follow-up closes by itself once every goat it lists has left the quarantine
+  pen or has had that dose; a goat who leaves is taken off the lists she was on.
+- A goat that is not drinking on drench day is ticked "Not drinking: drench later": she is
+  on the next day's drench catch-up ("Saved with no drench today: … not drinking — on
+  tomorrow's drench catch-up." when nobody drank). The catch-up stays on its day: if it is
+  missed it shows as overdue, so drench her as soon as she drinks. If the owner skips her
+  catch-up, the vet gets a duty to decide her doses and no other drench is booked for her.
+- FMD waits a week after an ET + TT, ET, tetanus or Black Quarter dose, and while an ET
+  follow-up still lists her; a tetanus follow-up waiting for stock never holds FMD. While
+  her ET is overdue no FMD catch-up is booked for her; if her quiet period (or the Bakrid
+  lot's hold) comes before any day her FMD could be given, she gets it after her release.
+- Record a vaccine for the batch from its step. A batch or quarantine-pen vaccination that
+  is not linked to a step is refused while the batch has goats in the pen; a goat on her
+  own can still be recorded one at a time.
+- The drench steps say "no levamisole for a doe whose udder is filling": leave levamisole
+  out for her. The fluke drench (triclabendazole) has no "no albendazole" mark: it gives no
+  albendazole.
 
 A doe bought in kid and recorded pregnant on arrival (Breeding › Record a pregnancy from an
 off-farm service) still follows her batch's quarantine duties, worked the same way: each
@@ -726,30 +772,35 @@ batch duty marks her row with what to watch, in yellow. What she is given
 was decided on 18 December 2026 ([Clinical sign-off](clinical-signoff.md) Q14, with the
 clusters that build it); the marks below are what the duties show today:
 
-- **Day 4, deworming.** "Pregnant (day 32): no albendazole for this doe. Give fenbendazole
+- **Day 4, the quarantine drench.** "Pregnant (day 32): no albendazole for this doe. Give fenbendazole
   in its place, always with the farm's second dewormer (closantel or levamisole); never
   fenbendazole alone." She is marked while she is below day 45 of her pregnancy on the date
-  of the record. Albendazole is labelled against use in early pregnancy: give her
-  fenbendazole and the duty's closantel and ivermectin, never the albendazole. A herd
+  of the record. Albendazole is labelled against use in early pregnancy: the quarantine
+  drench gives her fenbendazole, levamisole (left out where the app marks her), ivermectin
+  by mouth and closantel, never albendazole. A goat drenched since arrival stays on the
+  list, marked with the product and date; one that had the full quarantine drench is left
+  off it. A goat that is not drinking is ticked "Not drinking: drench later" and listed on
+  tomorrow's drench catch-up; not drinking twice running, the vet sees her. A herd
   deworming round marks such a doe the same way, on its round panel and its pen review, and
   marks every female of 6 months or older in the breeding pen too ("In the breeding pen,
   she may be in kid: no albendazole for this doe…"), since the bucks run with the does; to
   leave her out of a round, exclude her with a reason as usual (that leaves her out of every
   dose the round gives).
-- **Day 10 PPR and day 30 Goat Pox.** She gets no Goat Pox while she is, or may be, in
+- **Day 11 PPR and Goat Pox.** She gets no Goat Pox while she is, or may be, in
   kid, no PPR from day 90 of her pregnancy, and no vaccine at all from 2 weeks before
-  kidding to 2 weeks after; a doe bought at 6 months or older is taken as possibly in kid
-  until a scan from quarantine day 30 finds her open. The duty's review lists her under
-  "Left out today": never dose her from it.
-- **Day 20, ET + Tetanus.** A doe recorded at about day 77 to 121 of her pregnancy has her
-  pre-kidding ET + TT (or its booster) due within two weeks of this dose. Her row says
+  kidding to 2 weeks after; a doe bought at 3 months or older, or of unknown age, is taken
+  as possibly in kid. The duty's review lists her under "Left out today": never dose her
+  from it.
+- **Day 4 ET + TT dose 1, and the day-25 booster.** A doe recorded pregnant on arrival at
+  about day 93 to 133 has her pre-kidding ET + TT due within two weeks of the day-4 dose;
+  the day-25 booster can meet her pre-kidding booster the same way. Her row says
   "Pregnant: her pre-kidding ET + TT is due on …. Give one ET dose, record it once, and ask
   the vet which", and her pre-kidding duty on the board says "(her batch's ET + Tetanus is
   due …: give one dose)". If she already had her pre-kidding dose, her row says "Had
   pre-kidding ET + TT on …". Once the batch's ET + Tetanus is recorded for her, her
   pre-kidding duty says "(had ET on …: ask the vet first)" instead.
 - **A second ET dose within two weeks is not saved** ("Not saved: B12-03 had an ET dose on
-  …"): ET from the batch's day-20 duty, a herd round (the May ET round, an ET booster and
+  …"): ET from the batch's ET + TT steps, a herd round (the May ET round, an ET booster and
   repeat round) or the pre-kidding dose, within 14 days of another. The review of such a duty or
   round marks the goat before anyone doses ("Had an ET dose on …: no second ET dose unless
   the vet orders it") and Confirm waits for an answer. A one-animal record (her pre-kidding
@@ -771,7 +822,7 @@ clusters that build it); the marks below are what the duties show today:
   the duty was created (a herd round's or the batch's).
 - **Her pre-kidding booster is saved on its day.** The booster is the second dose of her
   pre-kidding course, not a second ET dose. Record it from its duty on the board. If her
-  first pre-kidding dose was given a few days late, or the batch's day-20 ET + Tetanus was
+  first pre-kidding dose was given a few days late, or the batch's ET + TT dose was
   given in its place, the booster is still saved on its own day, as long as that one dose
   came at least 10 days before. Closer than 10 days, or when she has already had two ET
   doses, the app asks for the vet's word as above.
@@ -781,9 +832,9 @@ clusters that build it); the marks below are what the duties show today:
   beside her name when you record, so her dose is saved. If the vet keeps another goat off
   a batch dose, mark her "Not fit today" or leave her out with the reason before
   recording.
-- **Recording her day-20 or pre-kidding dose** in Telugu, or when only one of ET and
-  tetanus was given: see "The day-20 ET + Tetanus and the pre-kidding ET + TT duties are
-  one dose of both vaccines" and "Only one of the two vaccines was given" under [Kids'
+- **Recording her batch ET + TT or pre-kidding dose** in Telugu, or when only one of ET and
+  tetanus was given: see "The quarantine ET + TT steps and the pre-kidding ET + TT duties
+  are one dose of both vaccines" and "Only one of the two vaccines was given" under [Kids'
   vaccinations and parasite checks](#kids-vaccinations-and-parasite-checks), the guide's
   section on vaccine duties.
 

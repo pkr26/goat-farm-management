@@ -579,6 +579,18 @@ async def create_animal(
                         purchase_batch_id=(
                             purchase_batch.id if purchase_batch is not None else None
                         ),
+                        # quarantine-v2 (R28): a New purchase's birth or
+                        # estimated birth date is her own entry, not a batch
+                        # average: her quarantine rules read it.
+                        own_age_recorded_on=(
+                            (payload.purchase_date or farm_date)
+                            if purchase_batch is not None
+                            and (
+                                payload.date_of_birth is not None
+                                or payload.estimated_dob is not None
+                            )
+                            else None
+                        ),
                         notes=(payload.notes or "").strip() or None,
                         status=AnimalStatus.ACTIVE.value,
                     )

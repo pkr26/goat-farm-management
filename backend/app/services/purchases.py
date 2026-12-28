@@ -31,6 +31,10 @@ from ..models import (
 from ..utils import add_months, allocate_money, money
 from ._common import _add_protocol_task
 from .animals import BATCH_TAG_SHAPE, TAG_RESERVED_DETAIL, is_reserved_batch_tag
+from .quarantine_steps import quarantine_programme_enabled
+
+# The HS programme's seeded name (Q7: the quarantine gives HS where enabled).
+HS_PROGRAMME = "Haemorrhagic Septicaemia (HS)"
 
 
 class EarTagError(ValueError):
@@ -174,7 +178,10 @@ def _estimated_dob_from_age(batch_date: date, avg_age_months: float) -> date:
 
 
 async def schedule_quarantine_tasks(db: AsyncSession, farm: Farm, batch: PurchaseBatch) -> None:
-    """Create one auditable protocol series for a batch that has animals."""
+    """Create one auditable protocol series for a batch that has animals: the
+    scheduled steps of protocol v2 it gets (models.quarantine_schedule: the
+    HS steps where its protocol gives HS, the day-30 vet visit for a batch of
+    females or breeding sires, the arrival duty's long-hot-journey rider)."""
     for item in quarantine_schedule(batch):
         await _add_protocol_task(db, batch, item)
 
@@ -260,6 +267,9 @@ async def create_purchase_batch(
         purpose=purpose,
         notes=notes or None,
         created_by_id=created_by_id,
+        # quarantine-v2 (Q7, R23): the protocol gives HS on days 18 and 39
+        # only where the farm's HS programme is on, fixed at purchase.
+        hs_in_protocol=quarantine_programme_enabled(farm, HS_PROGRAMME),
     )
     db.add(batch)
     await db.flush()

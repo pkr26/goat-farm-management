@@ -5,8 +5,9 @@ are never backfilled: their historical scope cannot be reconstructed honestly.
 
 Who a herd round targets (health-02): every ACTIVE animal except a purchase
 batch's animals still in QUARANTINE. Those follow their batch's 45-day
-protocol (day-4 deworming, day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40
-FMD), and its release refuses to run until those duties are done; claiming
+protocol (quarantine-v2: the day-4 drench and ET + TT dose 1, the day-11
+PPR, Goat Pox and FMD dose 1, the day-25 ET + TT and day-39 FMD boosters), and
+its release refuses to run until those duties are done; claiming
 them for a herd round as well scheduled a second live-vaccine or anthelmintic
 course within days. An animal entered straight into QUARANTINE without a
 batch owns no protocol, so it stays an ordinary round member. An operator
@@ -161,7 +162,17 @@ from ..models import (
     VaccineFitnessMark,
     VaccineTemplate,
     WeightRecord,
+    counted_dose_clause,
     live_health_event,
+    quarantine_schedule,
+    seller_unverified,
+)
+from ..models.helpers import (
+    FMD_SPACING_EXEMPT_STEP_KEYS,
+    LIVE_VACCINE_STEP_KEYS,
+    QUARANTINE_DRENCH_DAY,
+    QUARANTINE_LATE_DRENCH_LAST_DAY,
+    QUARANTINE_RELEASE_DAY,
 )
 from ..models.medicine_reference import MACROCYCLIC_LACTONES
 from ..utils import add_months, business_date, today, utcnow
@@ -231,6 +242,8 @@ from .vaccine_course import OWING_ROUND_HORIZON_MONTHS as OWING_ROUND_HORIZON_MO
 from .vaccine_course import owing_round_horizon as owing_round_horizon
 from .vaccine_deferrals import DEFERRAL_RULES as DEFERRAL_RULES
 from .vaccine_deferrals import (
+    QUARANTINE_DRENCH_GAP_PROGRAMMES,
+    QUARANTINE_DRENCH_SPACING_DAYS,
     BucketMoveFact,
     ClostridialAsk,
     Deferral,
@@ -245,6 +258,7 @@ from .vaccine_deferrals import (
     fmd_first_from,
     hold_since,
     hold_spans,
+    stored_deferral_for,
 )
 from .vaccine_deferrals import deferral_for as deferral_for
 from .young_stock import JUVENILE_DOSE_MAX_AGE_MONTHS as JUVENILE_DOSE_MAX_AGE_MONTHS
@@ -784,9 +798,9 @@ def is_herd_round(task: Task) -> bool:
 
 
 # Programmes a purchase batch's 45-day protocol gives (models/helpers
-# _QUARANTINE_PROTOCOL), read as each duty's dose is recorded and given
+# QUARANTINE_STEPS), read as each duty's dose is recorded and given
 # (programmes_given_by_task, hfu-09): Deworming, PPR, ET and Tetanus (the
-# day-20 ET + Tetanus vial gives both), Goat Pox and FMD as seeded. A released
+# ET + TT steps' vial gives both), Goat Pox and FMD as seeded. A released
 # animal owes a whole-herd round that closed during its quarantine only the
 # round's other components (CCPP, HS). A booster programme counts as given:
 # the protocol's lone dose primes it and the young-stock booster rounds ask
@@ -797,6 +811,20 @@ QUARANTINE_PROTOCOL_PROGRAMMES: frozenset[str] = frozenset(
     if category in (TaskCategory.VACCINE, TaskCategory.DEWORMING)
     for name in programmes_given_by_task(title, category.value)
 )
+
+
+def quarantine_protocol_programmes(batch: PurchaseBatch) -> frozenset[str]:
+    """quarantine-v2 (R23, Q7): the programmes ``batch``'s own protocol gives
+    (its scheduled VACCINE and DEWORMING steps): HS only for a batch whose
+    protocol gave it (``hs_in_protocol``), so a release owes a closed HS round
+    to a batch bought without HS and never to one that had it."""
+    return frozenset(
+        name
+        for item in quarantine_schedule(batch)
+        if item["category"] in (TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value)
+        for name in programmes_given_by_task(item["title"], item["category"])
+    )
+
 
 # Herd rounds a batch's release never joins or catches up: the young-stock
 # course (next month's round takes released stock by the course's own rule)
@@ -1182,11 +1210,11 @@ async def owed_by_batch_protocol_ids(
 
     An ACTIVE animal still in batch quarantine (in_batch_quarantine_clause)
     whose batch holds a PENDING VACCINE or DEWORMING duty that gives the
-    component (programmes_given_by_task: the day-20 ET + Tetanus duty gives
-    ET and TT), unless hfu-17 leaves her out of that duty: a single-programme
+    component (programmes_given_by_task: an ET + TT step gives ET and TT),
+    unless hfu-17 leaves her out of that duty: a single-programme
     duty leaves out the animals that already had its vaccine since arrival
     (batch_duty_doses, read as the duty's review reads it on
-    ``business_day``). The day-20 ET + Tetanus duty keeps everyone listed.
+    ``business_day``). The day-4 ET + TT dose 1 keeps everyone listed.
     Such a duty doses her on its day, after the arrival rest, so a void must
     not also put the vaccine on a catch-up due today.
     """
@@ -1208,37 +1236,36 @@ async def owed_by_batch_protocol_ids(
     batches: dict[int, list[int]] = {}
     for animal_id, batch_id in members:
         batches.setdefault(int(batch_id), []).append(int(animal_id))
-    duties = await db.execute(
-        select(Task.purchase_batch_id, Task.title, Task.category)
-        .where(
-            Task.farm_id == farm_id,
-            Task.purchase_batch_id.in_(sorted(batches)),
-            Task.animal_id.is_(None),
-            Task.status == TaskStatus.PENDING.value,
-            Task.category.in_((TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value)),
+    duties = (
+        await db.execute(
+            select(Task)
+            .where(
+                Task.farm_id == farm_id,
+                Task.purchase_batch_id.in_(sorted(batches)),
+                Task.animal_id.is_(None),
+                Task.status == TaskStatus.PENDING.value,
+                Task.category.in_((TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value)),
+            )
+            .order_by(Task.purchase_batch_id, Task.id)
         )
-        .order_by(Task.purchase_batch_id, Task.id)
-    )
+    ).scalars()
+    from .quarantine_steps import batch_duty_list, quarantine_goats
+
     owed: set[int] = set()
-    for batch_id, title, category in duties.all():
-        if component not in programmes_given_by_task(title, category):
+    goats_of: dict[int, list[Animal]] = {}
+    for duty in duties:
+        if component not in programmes_given_by_task(duty.title, duty.category):
             continue
-        listed = batches[int(batch_id)]
-        templates, combined = batch_duty_programmes(title, category)
-        left_out: set[int] = set()
-        if templates and not combined:
-            left_out = {
-                dose.animal_id
-                for dose in await batch_duty_doses(
-                    db,
-                    farm_id=farm_id,
-                    purchase_batch_id=int(batch_id),
-                    templates=templates,
-                    review_day=business_day,
-                    animal_ids=listed,
-                )
-            }
-        owed.update(animal_id for animal_id in listed if animal_id not in left_out)
+        batch_id = int(duty.purchase_batch_id or 0)
+        listed = batches[batch_id]
+        if batch_id not in goats_of:
+            goats_of[batch_id] = await quarantine_goats(db, farm_id, batch_id)
+        # quarantine-v2 (I3): the step's own list (its scope, ages, boosters
+        # and doses since arrival), judged on the day it doses her.
+        duty_list = await batch_duty_list(
+            db, duty, goats_of[batch_id], max(business_day, duty.due_date)
+        )
+        owed.update(animal_id for animal_id in listed if animal_id in duty_list.listed_ids)
     return owed
 
 
@@ -1291,7 +1318,7 @@ class RoundAsk:
     ``kind`` is "round" for another open herd round (hfu-04) and "batch" for
     the animal's own purchase-batch protocol duty (hfu-17, batch_duties_asking),
     which carries its ``due_date``; ``combined`` marks a batch duty whose
-    product also gives tetanus (the day-20 ET + Tetanus duty).
+    product also gives tetanus (the quarantine ET + TT steps).
     """
 
     task_id: int
@@ -1394,8 +1421,8 @@ async def batch_duties_asking(
 
     A purchase-batch animal still in quarantine joins a herd round only on
     the vet's order (hfu-04), and its batch's protocol duties still list it:
-    the day-4 deworming, day-10 PPR, day-20 ET + Tetanus, day-30 Goat Pox and
-    day-40 FMD duties are recorded for the batch's ACTIVE QUARANTINE set.
+    protocol v2's drench, ET + TT, PPR, Goat Pox and FMD steps are recorded
+    for the batch's ACTIVE QUARANTINE set.
     other_rounds_asking never names them (they are not herd rounds), so the
     crew had nothing to tell them the same vaccine is asked twice.
 
@@ -1481,6 +1508,27 @@ async def batch_duties_asking(
     )
     position = {name: index for index, name in enumerate(wanted)}
     found: dict[int, list[tuple[int, date, int, RoundAsk]]] = {}
+    fetched = rows.all()
+    # quarantine-v2: a step asks only the goats its own list holds (a goat
+    # list's, a booster's due goats, those of valid age; batch_duty_list).
+    from .quarantine_steps import batch_duty_list, quarantine_goats
+
+    step_lists: dict[int, set[int]] = {}
+    goats_of: dict[int, list[Animal]] = {}
+    farm_row = await db.get(Farm, round_.farm_id)
+    business_day = today(farm_row.timezone if farm_row is not None else "Asia/Kolkata")
+    for task_id in sorted({row[3] for row in fetched}):
+        duty = await db.get(Task, task_id)
+        if duty is None or duty.purchase_batch_id is None:
+            continue
+        if duty.purchase_batch_id not in goats_of:
+            goats_of[duty.purchase_batch_id] = await quarantine_goats(
+                db, round_.farm_id, duty.purchase_batch_id
+            )
+        listed_now = await batch_duty_list(
+            db, duty, goats_of[duty.purchase_batch_id], max(business_day, duty.due_date)
+        )
+        step_lists[task_id] = set(listed_now.listed_ids)
     for (
         animal_id,
         covered,
@@ -1491,7 +1539,9 @@ async def batch_duties_asking(
         title,
         category,
         due_date,
-    ) in rows.all():
+    ) in fetched:
+        if animal_id not in step_lists.get(task_id, set()):
+            continue
         lacking = set(wanted) - set(covered or ()) - set(deferred or ())
         combined = title_gives_tetanus(title)
         for component in template_names_for_task(title, category):
@@ -1532,7 +1582,7 @@ class BatchDutyDose:
 
 def batch_duty_programmes(title: str, category: str) -> tuple[tuple[str, ...], bool]:
     """A batch protocol duty's programmes (template_names_for_task), and
-    whether its product also gives tetanus (the day-20 ET + Tetanus duty)."""
+    whether its product also gives tetanus (the quarantine ET + TT steps)."""
     if category not in (TaskCategory.VACCINE.value, TaskCategory.DEWORMING.value):
         return (), False
     return template_names_for_task(title, category), title_gives_tetanus(title)
@@ -1597,6 +1647,9 @@ async def batch_duty_doses(
             VaccineTemplate.name.in_(list(templates)),
             HealthEvent.date >= PurchaseBatch.date,
             HealthEvent.date <= review_day,
+            # quarantine-v2 (R9 (2)): a seller's dose never counts toward a
+            # protocol duty, whatever its date (it may be on the purchase day).
+            HealthEvent.given_before_purchase.is_(False),
             live_health_event(),
         )
         .group_by(Animal.id, Animal.tag_number, VaccineTemplate.name)
@@ -1610,7 +1663,7 @@ async def batch_duty_doses(
 
 def batch_duty_dose_templates(templates: Sequence[str], combined: bool) -> tuple[str, ...]:
     """The programmes whose doses since arrival a batch duty's review reports
-    (batch_duty_doses): the duty's own, and for the day-20 ET + Tetanus duty
+    (batch_duty_doses): the duty's own, and for an ET + TT step
     (``combined``) also the pre-kidding ET + TT (health-fu-03). A pregnant
     arrival's pre-kidding dose gave her ET and tetanus, so the duty keeps her
     listed and marks her "had pre-kidding ET + TT on <date>", as it marks a
@@ -1648,7 +1701,7 @@ NO_ALBENDAZOLE_BEFORE_GESTATION_DAY = 45
 # A female this old in BREEDING may be in kid (MSD: puberty in does at 6-8
 # months).
 NO_ALBENDAZOLE_BREEDING_FEMALE_MIN_AGE_MONTHS = 6
-# The quarantine protocol's live vaccines (day-10 PPR, day-30 Goat Pox,
+# The quarantine protocol's live vaccines (day-11 PPR and Goat Pox,
 # LIVE_VACCINE_PROGRAMMES of services/vaccine_course): a pregnant doe is
 # marked at any gestation day.
 _PRE_KIDDING_KEYS = ("pre_kidding_vaccine", "pre_kidding_vaccine_booster")
@@ -1672,23 +1725,31 @@ class PregnancyNote:
     due_date: date | None = None
 
 
+# The quarantine fluke drench (triclabendazole): no NO_BENZIMIDAZOLE mark.
+FLUKE_DRENCH_STEP_KEY = "quarantine_fluke_drench"
+
+
 def pregnancy_note_kinds(
-    programmes: Sequence[str], *, batch_duty: bool
+    programmes: Sequence[str], *, batch_duty: bool, step_key: str | None = None
 ) -> frozenset[PregnancyNoteKind]:
     """The marks a dosing list of these programmes carries (health-fu-03).
 
     NO_BENZIMIDAZOLE (no albendazole) on any deworming list (the
-    quarantine's day-4 duty and every herd deworming round); PRE_KIDDING_ET
-    on any list giving ET: the batch's day-20 ET + Tetanus, and a herd
-    round's ET (the May ET round, an ET booster and repeat round), which can come
-    days before a doe's pre-kidding ET + TT. herd-round-deferrals-and-spacing
-    (R13): LIVE_VACCINE is no longer emitted; the one deferral rule leaves a
-    doe that may be in kid off the live vaccines' lists instead (the wire
-    value stays for old servers). ``batch_duty`` is kept for the callers.
+    quarantine's four-drug drench steps, whose fenbendazole is never given
+    alone, and every herd deworming round), except the quarantine fluke
+    drench (``step_key`` quarantine_fluke_drench: triclabendazole, which the
+    mark would steer the crew away from towards a benzimidazole that is no
+    flukicide; quarantine-v2 round A, repair 1); PRE_KIDDING_ET on any list
+    giving ET: the batch's day-4 and day-25 ET + TT, and a herd round's ET (the
+    May ET round, an ET booster and repeat round), which can come days before a
+    doe's pre-kidding ET + TT. herd-round-deferrals-and-spacing (R13):
+    LIVE_VACCINE is no longer emitted; the one deferral rule leaves a doe that
+    may be in kid off the live vaccines' lists instead (the wire value stays
+    for old servers). ``batch_duty`` is kept for the callers.
     """
     del batch_duty
     kinds: set[PregnancyNoteKind] = set()
-    if "Deworming" in programmes:
+    if "Deworming" in programmes and step_key != FLUKE_DRENCH_STEP_KEY:
         kinds.add("NO_BENZIMIDAZOLE")
     if ET_TEMPLATE in programmes:
         kinds.add("PRE_KIDDING_ET")
@@ -2710,6 +2771,8 @@ def _dose_of_template(
     return and_(
         or_(linked, event.id.in_(sorted(set(counted_as_dose)))) if counted_as_dose else linked,
         live_health_event(event),
+        # quarantine-v2 (R9 (3)): a seller's uncarded vaccine is history only.
+        counted_dose_clause(event),
     )
 
 
@@ -4093,6 +4156,13 @@ async def add_released_animals_to_open_rounds(
       still open got its CCPP only if the herd was still being dosed at
       release.
 
+    quarantine-v2 round A, repair 1 (amendment A1, INV3): no goat is
+    vaccinated on the day she leaves QUARANTINE (RELEASED_TODAY, OD-18 3.3).
+    That reason is judged live only and never stored as a round's row
+    (vaccine_deferrals.LIVE_ONLY_REASONS), so the rounds she joins and the
+    catch-up round leave her out on the release day and ask her from the
+    next day.
+
     Lock order: the caller holds the batch's ANIMAL rows and the release
     TASK (and the per-farm manual-duty queue mutex, taken first by the
     route); the open round TASKs are locked here in ascending id. Returns
@@ -4237,6 +4307,9 @@ async def _issue_quarantine_catch_up_round(
     batch gets the dose. A round declared and closed before the arrival
     gave the herd its dose before the batch came: the batch waits for the
     next cycle, like any later purchase. A SKIPPED round is never a source.
+    It is due on the release day and asks its goats from the next day (the
+    live RELEASED_TODAY reason keeps them off it that day and is never
+    stored: quarantine-v2 round A, repair 1, amendment A1).
     """
     already = (
         await db.execute(
@@ -4253,16 +4326,18 @@ async def _issue_quarantine_catch_up_round(
     ).scalar_one_or_none()
     if already is not None:
         return None
-    arrival = (
+    bought = (
         await db.execute(
-            select(PurchaseBatch.date).where(
+            select(PurchaseBatch).where(
                 PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm_id
             )
         )
     ).scalar_one_or_none()
     farm = await db.get(Farm, farm_id)
-    if arrival is None or farm is None or arrival > release_day:
+    arrival = bought.date if bought is not None else None
+    if bought is None or arrival is None or farm is None or arrival > release_day:
         return None
+    protocol_gives = quarantine_protocol_programmes(bought)
     # A one-day margin around the farm-local window in UTC; the exact
     # farm-local snapshot and close dates are checked below.
     since_arrival = datetime.combine(arrival - timedelta(days=1), time.min)
@@ -4319,11 +4394,7 @@ async def _issue_quarantine_catch_up_round(
     source_ids: list[int] = []
     gates: list[int | None] = []
     for task, round_ in sources:
-        missing = [
-            name
-            for name in round_.required_components
-            if name not in QUARANTINE_PROTOCOL_PROGRAMMES
-        ]
+        missing = [name for name in round_.required_components if name not in protocol_gives]
         if not missing or listed.get(task.id, set()) >= released_set:
             continue
         owed.update(missing)
@@ -4403,7 +4474,9 @@ def drench_record_clause() -> ColumnElement[bool]:
     injection for mange, a doramectin pour-on; a registered brand counts by
     its ticked ingredient). The column is filled at write time
     (medicine-register), so a vaccine or exam whose text names ivermectin
-    never counts. hfu-09: a voided record gave nothing."""
+    never counts. hfu-09: a voided record gave nothing. Its callers still
+    pass live_health_event() themselves beside it (quarantine-v2 round A,
+    repair 1), so the hfu-09 census sees every reader's live filter."""
     return and_(
         live_health_event(),
         or_(
@@ -4440,6 +4513,8 @@ async def vaccine_record_gap_programmes(
             product_name=product_name,
             disease_target=disease_target,
             programmes=templates,
+            # A record under review (a warning): the farm's own dose.
+            seller_unverified=False,
         )
     )
 
@@ -4584,6 +4659,12 @@ class VaccineDoseLine:
     dose_day: date
     programmes: frozenset[str]
     created_at: datetime
+    # quarantine-v2 (R9): a seller's dose (given_before_purchase; a carded
+    # one counts for courses and reach, never for a protocol duty or floor;
+    # an uncarded one gives no programmes at all), and the purchase batch a
+    # batch-scope record was written for.
+    seller: bool = False
+    purchase_batch_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -4637,6 +4718,8 @@ async def vaccine_record_spacing(
             product_name=product_name,
             disease_target=disease_target,
             programmes=templates,
+            # A record under review (a warning): the farm's own dose.
+            seller_unverified=False,
         )
     )
 
@@ -4758,6 +4841,10 @@ async def vaccine_dose_lines(
             HealthEvent.product_name,
             HealthEvent.disease_target,
             HealthEvent.created_at,
+            HealthEvent.given_before_purchase,
+            HealthEvent.certificate_number,
+            HealthEvent.seller_card_seen,
+            HealthEvent.purchase_batch_id,
         )
         .where(
             HealthEvent.farm_id == farm_id,
@@ -4793,6 +4880,10 @@ async def vaccine_dose_lines(
         product,
         target,
         created_at,
+        given_before_purchase,
+        certificate_number,
+        card_seen,
+        batch_id,
     ) in rows.all():
         if animal_id is None:
             continue
@@ -4803,6 +4894,11 @@ async def vaccine_dose_lines(
             product_name=product,
             disease_target=target,
             programmes=SEEDED_PROGRAMMES,
+            seller_unverified=seller_unverified(
+                given_before_purchase=bool(given_before_purchase),
+                certificate_number=certificate_number,
+                seller_card_seen=bool(card_seen),
+            ),
         )
         lines.append(
             VaccineDoseLine(
@@ -4812,6 +4908,8 @@ async def vaccine_dose_lines(
                 dosed_on or record_date,
                 frozenset(names),
                 created_at,
+                seller=bool(given_before_purchase),
+                purchase_batch_id=int(batch_id) if batch_id is not None else None,
             )
         )
     return lines
@@ -4963,7 +5061,9 @@ async def load_deferral_facts(
                 Animal.id,
                 Animal.tag_number,
                 Animal.sex,
-                func.coalesce(Animal.date_of_birth, Animal.estimated_dob),
+                Animal.date_of_birth,
+                Animal.estimated_dob,
+                Animal.own_age_recorded_on,
                 Animal.current_bucket,
                 Animal.created_at,
                 Animal.purchase_date,
@@ -4972,6 +5072,8 @@ async def load_deferral_facts(
                 Animal.suspected_scheduled_disease,
                 Animal.suspected_disease,
                 Animal.retain_as_sire,
+                Animal.purchase_batch_id,
+                PurchaseBatch.protocol_anchor_date,
             )
             .outerjoin(
                 PurchaseBatch,
@@ -4984,11 +5086,16 @@ async def load_deferral_facts(
         )
     ).all()
     base: dict[int, dict[str, Any]] = {}
+    # quarantine-v2: the goats in their purchase batch's quarantine now, with
+    # their batch's day 4 (the drench) and day 45 (the release).
+    in_quarantine: dict[int, tuple[int, date, date]] = {}
     for (
         animal_id,
         tag,
         sex,
-        dob,
+        born,
+        estimated,
+        own_age_on,
         bucket,
         created_at,
         purchase_date,
@@ -4997,7 +5104,14 @@ async def load_deferral_facts(
         suspected,
         disease,
         retained,
+        batch_id,
+        anchor,
     ) in animals:
+        quarantined = batch_id is not None and bucket == Bucket.QUARANTINE.value
+        # R28: a purchase stub dated from its batch's average age, with no own
+        # age recorded and no birth date, is of unknown age while in its
+        # quarantine.
+        dob = born or (None if quarantined and own_age_on is None else estimated)
         base[int(animal_id)] = {
             "animal_id": int(animal_id),
             "tag": tag,
@@ -5011,8 +5125,20 @@ async def load_deferral_facts(
             "held_now": bool(restricted or suspected),
             "held_now_disease": disease,
             "retain_as_sire": bool(retained),
+            "quarantine_batch_id": int(batch_id) if batch_id is not None else None,
+            "cohort_release_day": (
+                (anchor or batch_date) + timedelta(days=QUARANTINE_RELEASE_DAY - 1)
+                if batch_id is not None and batch_date is not None
+                else None
+            ),
             "today": today,
         }
+        if quarantined and batch_date is not None:
+            in_quarantine[int(animal_id)] = (
+                int(batch_id),
+                batch_date,
+                (anchor or batch_date) + timedelta(days=QUARANTINE_DRENCH_DAY - 1),
+            )
     if not base:
         return {}
     found = sorted(base)
@@ -5317,27 +5443,56 @@ async def load_deferral_facts(
                 if dose.market_holds
             }
     marks: dict[int, list[Mark]] = {}
-    for animal_id, marked_on, signs, mark_id in (
+    # quarantine-v2 (R25 (4)): a goat in batch quarantine's marks since her
+    # purchase, each flagged when made on a batch step asking a live vaccine
+    # (a batch list's re-check reads the earlier ones).
+    marks_from = first - _LOOKBACK_FOR_MARKS
+    batch_bought = [entry[1] for entry in in_quarantine.values()]
+    if batch_bought:
+        marks_from = min(marks_from, min(batch_bought))
+    marked_task = aliased(Task)
+    for animal_id, marked_on, signs, mark_id, task_key, task_batch in (
         await db.execute(
             select(
                 VaccineFitnessMark.animal_id,
                 VaccineFitnessMark.marked_on,
                 VaccineFitnessMark.signs,
                 VaccineFitnessMark.id,
+                marked_task.title_key,
+                marked_task.purchase_batch_id,
+            )
+            .outerjoin(
+                marked_task,
+                and_(
+                    marked_task.id == VaccineFitnessMark.task_id,
+                    marked_task.farm_id == VaccineFitnessMark.farm_id,
+                ),
             )
             .where(
                 VaccineFitnessMark.farm_id == farm_id,
                 VaccineFitnessMark.animal_id.in_(found),
                 VaccineFitnessMark.voided_at.is_(None),
-                VaccineFitnessMark.marked_on >= first - _LOOKBACK_FOR_MARKS,
+                VaccineFitnessMark.marked_on >= marks_from,
                 VaccineFitnessMark.marked_on <= last,
             )
             .order_by(VaccineFitnessMark.animal_id, VaccineFitnessMark.marked_on)
         )
     ).all():
         marks.setdefault(int(animal_id), []).append(
-            Mark(marked_on, frozenset(signs or ()), int(mark_id))
+            Mark(
+                marked_on,
+                frozenset(signs or ()),
+                int(mark_id),
+                on_live_batch_duty=task_batch is not None and task_key in LIVE_VACCINE_STEP_KEYS,
+            )
         )
+    drench = (
+        await quarantine_drench_facts(
+            db, farm_id, in_quarantine, first=first, last=last, today=today
+        )
+        if in_quarantine and (wanted & set(QUARANTINE_DRENCH_GAP_PROGRAMMES) or None in wanted)
+        else {}
+    )
     actions = await _hold_actions(db, farm_id, found, timezone_name)
     # dated-repeats-and-young-stock-guards (register Q6): the animals whose FMD
     # is owed from a kids' or booster list's spacing hold (the month-later
@@ -5403,8 +5558,147 @@ async def load_deferral_facts(
             fmd_spacing_hold_from=(
                 spacing_owed[animal_id][0] if animal_id in spacing_owed else None
             ),
+            drench_days=drench[animal_id].days if animal_id in drench else (),
+            listed_drench_dues=drench[animal_id].listed_dues if animal_id in drench else (),
+            drench_owed_from=drench[animal_id].owed_from if animal_id in drench else None,
+            drench_owed_until=drench[animal_id].owed_until if animal_id in drench else None,
         )
     return facts
+
+
+@dataclass(frozen=True)
+class QuarantineDrenchFacts:
+    """quarantine-v2 (R11): what the quarantine drench spacing reads of a goat
+    in batch quarantine: her drench days near the days judged, the due dates
+    of the PENDING drench steps listing her (the farm's today only), and the
+    span her quarantine drench is owed (from her batch's day 4, or the day
+    she reaches the drench's age when that is by day 25, to the day of her
+    protocol drench; None while still owed)."""
+
+    days: tuple[date, ...] = ()
+    listed_dues: tuple[date, ...] = ()
+    owed_from: date | None = None
+    owed_until: date | None = None
+
+
+async def quarantine_drench_facts(
+    db: AsyncSession,
+    farm_id: int,
+    in_quarantine: Mapping[int, tuple[int, date, date]],
+    *,
+    first: date,
+    last: date,
+    today: date,
+) -> dict[int, QuarantineDrenchFacts]:
+    """QuarantineDrenchFacts for the goats in batch quarantine
+    (``in_quarantine``: animal -> (batch, purchase date, day 4)). Live
+    records only; a seller's drench counts for the spacing (it is about the
+    goat), never as her protocol drench."""
+    from .quarantine_steps import (
+        batch_duty_list,
+        drench_age_from,
+        farm_drench_doses,
+        full_combination,
+        quarantine_dob,
+        quarantine_goats,
+    )
+
+    ids = sorted(in_quarantine)
+    if not ids:
+        return {}
+    dose_day = func.coalesce(HealthEvent.dosed_on, HealthEvent.date)
+    near: dict[int, list[date]] = {}
+    for animal_id, day in (
+        await db.execute(
+            select(HealthEvent.animal_id, dose_day).where(
+                HealthEvent.farm_id == farm_id,
+                HealthEvent.animal_id.in_(ids),
+                live_health_event(),
+                drench_record_clause(),
+                dose_day >= first - timedelta(days=QUARANTINE_DRENCH_SPACING_DAYS - 1),
+                dose_day <= last,
+            )
+        )
+    ).all():
+        if animal_id is not None:
+            near.setdefault(int(animal_id), []).append(day)
+    animals = {
+        animal.id: animal
+        for animal in (
+            await db.execute(select(Animal).where(Animal.farm_id == farm_id, Animal.id.in_(ids)))
+        ).scalars()
+    }
+    earliest = min(bought for _batch, bought, _day4 in in_quarantine.values())
+    farm_doses = await farm_drench_doses(
+        db, farm_id, ids, since=earliest + timedelta(days=1), upto=max(last, today)
+    )
+    batches = {
+        batch.id: batch
+        for batch in (
+            await db.execute(
+                select(PurchaseBatch).where(
+                    PurchaseBatch.farm_id == farm_id,
+                    PurchaseBatch.id.in_(sorted({entry[0] for entry in in_quarantine.values()})),
+                )
+            )
+        ).scalars()
+    }
+    listed: dict[int, list[date]] = {}
+    if first <= today <= last:
+        steps = (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.purchase_batch_id.in_(sorted(batches)),
+                    Task.animal_id.is_(None),
+                    Task.status == TaskStatus.PENDING.value,
+                    Task.category == TaskCategory.DEWORMING.value,
+                    Task.due_date >= today,
+                    Task.due_date <= today + timedelta(days=QUARANTINE_DRENCH_SPACING_DAYS - 1),
+                )
+                .order_by(Task.id)
+            )
+        ).scalars()
+        goats_of: dict[int, list[Animal]] = {}
+        for step in steps:
+            batch_id = int(step.purchase_batch_id or 0)
+            if batch_id not in goats_of:
+                goats_of[batch_id] = await quarantine_goats(db, farm_id, batch_id)
+            duty = await batch_duty_list(db, step, goats_of[batch_id], step.due_date)
+            for animal_id in duty.listed_ids:
+                if animal_id in in_quarantine:
+                    listed.setdefault(animal_id, []).append(step.due_date)
+    found: dict[int, QuarantineDrenchFacts] = {}
+    for animal_id, (batch_id, bought, day4) in in_quarantine.items():
+        animal = animals.get(animal_id)
+        batch = batches.get(batch_id)
+        owed_from: date | None = day4
+        reached = drench_age_from(quarantine_dob(animal)) if animal is not None else None
+        if reached is not None and reached > day4:
+            # R7: a bought goat under 2 months gets the drench on the first
+            # handling day after she turns 2 months, by day 25; later, the
+            # kid programme's weaning check after release.
+            last_drench_day = day4 + timedelta(days=QUARANTINE_LATE_DRENCH_LAST_DAY - 4)
+            owed_from = reached if reached <= last_drench_day else None
+        owed_until: date | None = None
+        for dose in farm_doses.get(animal_id, []):
+            if dose.day <= bought:
+                continue
+            if dose.purchase_batch_id == batch_id or full_combination("quarantine_deworm", dose):
+                owed_until = dose.day
+                break
+        if batch is None:
+            owed_from = None
+        if owed_from is not None and owed_until is not None and owed_until <= owed_from:
+            owed_from = None
+        found[animal_id] = QuarantineDrenchFacts(
+            days=tuple(sorted(near.get(animal_id, ()))),
+            listed_dues=tuple(sorted(listed.get(animal_id, ()))),
+            owed_from=owed_from,
+            owed_until=owed_until,
+        )
+    return found
 
 
 def _sale_stream_males(
@@ -5489,6 +5783,7 @@ async def _listed_asks(
     today: date,
     list_task: Task | None,
     components: frozenset[str],
+    reach: date | None = None,
 ) -> list[tuple[int, ListedAsk]]:
     """The doses of ``components`` listed for these animals on ``today`` (R7;
     repair 1, R37): their PENDING per-animal and batch vaccine duties giving
@@ -5497,8 +5792,14 @@ async def _listed_asks(
     owing_round_horizon to today + 6, and the judged list's own ask (a round
     asking one of them of her). The clostridial asks FMD waits for
     (_clostridial_asks) and a Bakrid sale male's FMD asks his clostridial
-    dose waits for, in FMD-first, read the same way."""
-    reach = today + _LISTED_REACH
+    dose waits for, in FMD-first, read the same way.
+
+    quarantine-v2 round A, repair 1: a batch step asks only the goats its own
+    list holds on its dose day (batch_duty_list); a quarantine tetanus
+    follow-up is never an ask (FMD_SPACING_EXEMPT_STEP_KEYS, INV5); and the
+    catch-up planner reads the asks to its horizon (``reach``; default today
+    + 6), projecting each onto the days it judges."""
+    reach = reach if reach is not None else today + _LISTED_REACH
     skip_id = list_task.id if list_task is not None else None
     ids = list(animal_ids)
     found: list[tuple[int, ListedAsk]] = []
@@ -5539,11 +5840,36 @@ async def _listed_asks(
         )
         .order_by(Animal.id, Task.due_date, Task.id)
     )
-    for task_id, animal_id, title, category, title_key, due in batch_duties.all():
-        if task_id == skip_id:
+    batch_rows = [
+        row
+        for row in batch_duties.all()
+        if row[0] != skip_id
+        and row[4] not in FMD_SPACING_EXEMPT_STEP_KEYS
+        and set(programmes_given_by_task(row[2], row[3])) & components
+    ]
+    # quarantine-v2: a batch step asks only the goats its own list holds
+    # (batch_duty_list: a goat list's, a booster's due goats, those of valid
+    # age), judged on the day it doses them.
+    from .quarantine_steps import batch_duty_list, quarantine_goats
+
+    step_lists: dict[int, set[int]] = {}
+    goats_of: dict[int, list[Animal]] = {}
+    for task_id in sorted({int(row[0]) for row in batch_rows}):
+        duty = await db.get(Task, task_id)
+        if duty is None or duty.purchase_batch_id is None:
             continue
-        if set(programmes_given_by_task(title, category)) & components:
-            found.append((int(animal_id), ListedAsk(due, "batch", int(task_id), title_key)))
+        if duty.purchase_batch_id not in goats_of:
+            goats_of[duty.purchase_batch_id] = await quarantine_goats(
+                db, farm_id, duty.purchase_batch_id
+            )
+        listed_now = await batch_duty_list(
+            db, duty, goats_of[duty.purchase_batch_id], max(today, duty.due_date)
+        )
+        step_lists[task_id] = set(listed_now.listed_ids)
+    for task_id, animal_id, _title, _category, title_key, due in batch_rows:
+        if int(animal_id) not in step_lists.get(int(task_id), set()):
+            continue
+        found.append((int(animal_id), ListedAsk(due, "batch", int(task_id), title_key)))
     horizon = owing_round_horizon(today)
     for component in sorted(components):
         target = aliased(HealthRoundTarget)
@@ -5605,11 +5931,19 @@ async def _clostridial_asks(
     *,
     today: date,
     list_task: Task | None,
+    reach: date | None = None,
 ) -> list[tuple[int, ClostridialAsk]]:
     """The clostridial doses listed for these animals on ``today`` (R7): the
-    asks FMD waits for (_listed_asks over FMD_CLOSTRIDIAL_PROGRAMMES)."""
+    asks FMD waits for (_listed_asks over FMD_CLOSTRIDIAL_PROGRAMMES), due by
+    ``reach`` (default today + 6; the catch-up planner's horizon)."""
     return await _listed_asks(
-        db, farm_id, animal_ids, today=today, list_task=list_task, components=_CLOSTRIDIAL
+        db,
+        farm_id,
+        animal_ids,
+        today=today,
+        list_task=list_task,
+        components=_CLOSTRIDIAL,
+        reach=reach,
     )
 
 
@@ -5927,8 +6261,12 @@ async def apply_round_deferrals(
     round's due date (MARKET_READY_FMD's '60 days after the round'); every
     deferred one gets its author-less row (ON CONFLICT DO NOTHING). Called by
     the snapshot after its pre-credit (cadence, a start, catch-ups and owed
-    rounds), an explicit addition, the release join and the refresh. A
-    DEWORMING round is never deferred. Returns how many rows it wrote."""
+    rounds), an explicit addition, the release join, the refresh and a
+    fitness mark. A DEWORMING round is never deferred. quarantine-v2 round A,
+    repair 1 (INV3): the row is stored_deferral_for's, so a reason that holds
+    only today (RELEASED_TODAY) is never stored: the round leaves a goat
+    released today out live, and asks her from the next day. Returns how
+    many rows it wrote."""
     if task.category != TaskCategory.VACCINE.value or not is_herd_round(task):
         return 0
     units = await _unsettled_round_units(db, round_, animal_ids)
@@ -5951,7 +6289,11 @@ async def apply_round_deferrals(
         if animal_facts is None:
             continue
         for component in components:
-            deferral = deferral_for(animal_facts, component, day, kind, round_due=task.due_date)
+            # quarantine-v2 repair 1 (INV3): a live-only reason (RELEASED_TODAY)
+            # is never stored; the live rule leaves her out today.
+            deferral = stored_deferral_for(
+                animal_facts, component, day, kind, round_due=task.due_date
+            )
             if deferral is not None:
                 values.append(
                     _row_values(
@@ -6020,7 +6362,9 @@ async def refresh_round_deferrals(
             for animal_id, components in units.items()
             if animal_id in facts
             and any(
-                deferral_for(facts[animal_id], component, today, kind, round_due=task.due_date)
+                stored_deferral_for(
+                    facts[animal_id], component, today, kind, round_due=task.due_date
+                )
                 for component in components
             )
         )
@@ -6058,8 +6402,8 @@ async def refresh_round_deferrals(
 
 def batch_deferral_programmes(task: Task) -> tuple[str, ...]:
     """The vaccines a purchase batch's protocol duty gives, as its deferral
-    rows name them (D6 (b)): batch_duty_programmes, plus Tetanus on the
-    day-20 ET + Tetanus duty's combined vial."""
+    rows name them (D6 (b)): batch_duty_programmes, plus Tetanus on an
+    ET + TT step's combined vial."""
     templates, combined = batch_duty_programmes(task.title, task.category)
     if task.category != TaskCategory.VACCINE.value:
         return ()

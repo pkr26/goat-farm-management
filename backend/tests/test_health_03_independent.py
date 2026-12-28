@@ -854,20 +854,26 @@ async def test_neonatal_deaths_at_kidding_decide_whether_the_litter_gets_checks(
 async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Three 3-month-old kids bought on 1 Oct 2025 work the 45-day protocol:
-    PPR day 10, ET + TT day 20, Goat Pox day 30, FMD day 40, release day 45.
+    """Three 3-month-old kids bought on 1 Oct 2025 (by the batch's average
+    age, no own age recorded) work the 45-day protocol.
 
-    health-07: ET (first given at 2 months), Goat Pox and FMD (at 4 months)
-    came inside their valid windows and count, but the PPR dose, at 3 months
-    10 days, is more than 7 days before PPR's 4 months (register Q3: a live
-    dose counts from 3 months 23 days), so on 1 Dec the 4-month kids' round
-    asks the kids for PPR only, crediting their FMD and Goat Pox. Each lone
-    FMD and ET dose is asked for its booster by exactly one open round, its
-    December booster round. Goat Pox has no booster since health-07: the
-    late-issued November Goat Pox herd round credits the protocol dose and
-    nothing asks it again. (herd-vaccines-01-cadence re-baseline: the Goat
-    Pox herd round is the 15 December one: none is due on 1 December, and
-    the 15 December round credits the protocol dose.)"""
+    quarantine-v2 round A, repair 1 re-baseline (S1, S6, S9): protocol v2
+    gives the drench and ET + TT dose 1 on day 4 (4 Oct) and the ET + TT
+    booster on day 25 (25 Oct), PPR and FMD dose 1 on day 11 (11 Oct: an age
+    the batch only estimates counts as of valid age for a step, R28) and the
+    FMD booster on day 39 (8 Nov). No Goat Pox: a female bought at 3 months or
+    older, or of unknown own age, may be in kid for 213 days (the one deferral
+    rule's purchase clause), so the step left them out.
+
+    health-07: ET (first given at 2 months) came inside its valid window, so
+    their ET course is complete and no ET booster round asks them. The kids'
+    course judges the day-11 FMD by their estimated birth date: at 3 months
+    10 days it is more than 14 days before FMD's 4 months, so the 8 Nov dose
+    is their first valid FMD dose, credited by the 1 December 4-month round,
+    and the December FMD booster round asks them for its booster. That round
+    leaves them out of PPR and Goat Pox (PPR_PREGNANCY_DAY_UNKNOWN and
+    LIVE_VACCINE_POSSIBLE_PREGNANCY, owed after the purchase clause ends) and
+    closes at once; no Goat Pox herd round asks them on 15 December."""
     headers, farm_id = await new_farm(client)
     bought = await client.post(
         "/api/purchases/new",
@@ -895,11 +901,14 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
     assert len(kids) == 3
     assert {row.current_bucket for row in rows} == {"FOUNDATION"}
     assert {row.estimated_dob for row in rows} == {date(2025, 7, 1)}
-    assert set(protocol) >= {
-        "quarantine_ppr_vaccine",
-        "quarantine_et_tetanus_vaccine",
-        "quarantine_goat_pox_vaccine",
-        "quarantine_fmd_vaccine",
+    assert {key: len(ids) for key, ids in protocol.items()} == {
+        "quarantine_deworm": 3,
+        "quarantine_et_dose1": 3,
+        "quarantine_ppr_vaccine": 3,
+        "quarantine_goat_pox_vaccine": 0,
+        "quarantine_fmd_vaccine": 3,
+        "quarantine_et_booster": 3,
+        "quarantine_fmd_booster": 3,
     }
 
     freeze_business_date(monkeypatch, date(2025, 12, 1))
@@ -907,35 +916,36 @@ async def test_purchased_young_kids_protocol_doses_count_inside_their_window(
     (four_month,) = await young_stock_rounds(farm_id, FIRST_DOSE)
     assert components_of(four_month) == ["FMD", "PPR", "Goat Pox"]
     assert await round_target_ids(four_month.id) == kids
-    assert {(row.animal_id, row.component) for row in await round_coverage(four_month.id)} == {
-        (kid, component) for kid in kids for component in ("FMD", "Goat Pox")
+    assert four_month.status == "DONE"
+    assert {
+        (row.animal_id, row.component): row.health_event_id
+        for row in await round_coverage(four_month.id)
+    }.keys() == {(kid, "FMD") for kid in kids}
+    assert {row.health_event_id for row in await round_coverage(four_month.id)} == set(
+        protocol["quarantine_fmd_booster"]
+    )
+    assert {key: row.reason for key, row in (await deferral_rows(four_month.id)).items()} == {
+        **{(kid, "PPR"): "PPR_PREGNANCY_DAY_UNKNOWN" for kid in kids},
+        **{(kid, "Goat Pox"): "LIVE_VACCINE_POSSIBLE_PREGNANCY" for kid in kids},
     }
-    for component in ("FMD", ET):
-        december = await booster_round(farm_id, component, "December")
-        assert december is not None, component
-        assert await round_target_ids(december.id) == kids, component
+    december = await booster_round(farm_id, "FMD", "December")
+    assert december is not None
+    assert await round_target_ids(december.id) == kids
+    assert await booster_round(farm_id, ET, "December") is None
     assert await booster_round(farm_id, "Goat Pox", "December") is None
     assert await herd_rounds(farm_id, "goat_pox_round") == []
     for kid in kids:
         for component, expected in (
-            # herd-round-deferrals-and-spacing re-baseline: the ET booster
-            # round asks the kids the same month, so the one deferral rule
-            # defers every kid's FMD booster (FMD 7 days after ET, register
-            # CAL-FMD) and the FMD booster round closes at once, owing it.
-            ("FMD", []),
-            (ET, [BOOSTER]),
+            ("FMD", [BOOSTER]),
+            (ET, []),
             ("Goat Pox", []),
-            ("PPR", [FIRST_DOSE]),
+            ("PPR", []),
         ):
             asking = await rounds_asking(farm_id, kid, component, pending_only=True)
             assert [task.title_key for task in asking] == expected, (kid, component)
     freeze_business_date(monkeypatch, date(2025, 12, 15))
     await run_ensure(farm_id)
-    (goat_pox,) = await herd_rounds(farm_id, "goat_pox_round")
-    assert await round_target_ids(goat_pox.id) == kids
-    assert {(row.animal_id, row.component) for row in await round_coverage(goat_pox.id)} == {
-        (kid, "Goat Pox") for kid in kids
-    }
+    assert await herd_rounds(farm_id, "goat_pox_round") == []
     for kid in kids:
         assert await rounds_asking(farm_id, kid, "Goat Pox", pending_only=True) == []
 
@@ -1432,14 +1442,14 @@ async def test_r2_an_arrival_added_to_an_open_booster_round_is_not_boosted_days_
     on the animal's vaccination schedule. Never give it earlier: until that
     date the round counts the quarantine dose and does not ask for it."
 
-    A batch bought on 26 Oct 2025 gets its day-40 FMD dose on 4 Dec (booster
-    date 1 Jan, 28 days since health-07) and is released on 9 Dec, while the
-    kids' December FMD booster round is open. Adding a released animal to
-    that round, as the panel says, must not make the round ask it for FMD
-    six days after its protocol dose (the schedule would then count that
-    dose as the booster and never ask for the real one): health-02's rule
-    for an explicit addition credits the lone dose until its booster date.
-    Refusing the addition is an acceptable alternative."""
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): a batch bought on
+    26 Oct 2025 gets FMD dose 1 on day 11 (5 Nov) and its booster on day 39
+    (3 Dec), so its FMD course is complete in quarantine, and it is released
+    on 9 Dec, while the kids' December FMD booster round is open. Adding a
+    released animal to that round, as the panel says, must not make the round
+    ask it for FMD six days after its booster: health-02's rule for an
+    explicit addition credits that dose. Refusing the addition is an
+    acceptable alternative (v1 gave a lone day-40 dose on 4 Dec)."""
     headers, farm_id = await new_farm(client)
     await make_animal(client, headers, "ADULT")
     kid = await make_kid(client, headers, "KID-BOOST", sex="M", born=date(2025, 7, 1))
@@ -1473,12 +1483,22 @@ async def test_r2_an_arrival_added_to_an_open_booster_round_is_not_boosted_days_
         fmd_doses = (
             await db.execute(
                 select(HealthEvent.animal_id, HealthEvent.id, HealthEvent.date).where(
-                    HealthEvent.id.in_(protocol["quarantine_fmd_vaccine"])
+                    HealthEvent.id.in_(protocol["quarantine_fmd_booster"])
                 )
             )
         ).all()
+        first_days = set(
+            (
+                await db.execute(
+                    select(HealthEvent.date).where(
+                        HealthEvent.id.in_(protocol["quarantine_fmd_vaccine"])
+                    )
+                )
+            ).scalars()
+        )
+    assert first_days == {date(2025, 11, 5)}
     arrival, protocol_dose, dose_day = sorted(fmd_doses)[0]
-    assert dose_day == date(2025, 12, 4)
+    assert dose_day == date(2025, 12, 3)
 
     # The farm's business date for the round routes: the day after release.
     monkeypatch.setattr("app.api.health.today", lambda _tz=None: date(2025, 12, 10))
@@ -1493,8 +1513,7 @@ async def test_r2_an_arrival_added_to_an_open_booster_round_is_not_boosted_days_
             for row in await round_coverage(december.id)
         }
         assert coverage.get((arrival, "FMD")) == protocol_dose, (
-            "the booster round asks the arrival for FMD six days after its "
-            "protocol dose, 22 days before its booster date"
+            "the booster round asks the arrival for FMD a week after its quarantine booster"
         )
     else:
         assert added.status_code in (409, 422), added.text

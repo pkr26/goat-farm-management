@@ -1320,6 +1320,8 @@ async def decide_void_doses(
                     product_name=None,
                     disease_target=part,
                     programmes=templates,
+                    # Whether the target's text names a programme, nothing more.
+                    seller_unverified=False,
                 ):
                     continue
                 evidence(event.animal_id, part, label=True, kind=event.type).voided.append(event)

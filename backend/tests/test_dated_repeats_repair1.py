@@ -2424,9 +2424,9 @@ async def test_rt41_a_10th_list_after_the_drench_warns_older_goats_and_holds_nob
 async def bought_lot_batch(
     client: httpx.AsyncClient, headers: Headers, farm_id: int, bought: date
 ) -> tuple[int, list[int], dict[str, Task]]:
-    """A purchase batch of 3 males (the current protocol: ET + TT on day 20,
-    FMD on day 40), its dates moved to ``bought`` (the route takes no future
-    date) and the males 11 months old then (the 2028 lot)."""
+    """A purchase batch of 3 males (protocol v2: ET + TT on days 4 and 25,
+    FMD on days 11 and 39), its dates moved to ``bought`` (the route takes no
+    future date) and the males 11 months old then (the 2028 lot)."""
     from sqlalchemy import update
 
     from app.models import Animal, PurchaseBatch
@@ -2464,24 +2464,37 @@ async def bought_lot_batch(
     return batch_id, animals, duties
 
 
-async def test_rt32_a_batch_of_sale_males_gets_fmd_on_day_40_and_et_a_week_later(
+async def test_rt32_a_batch_of_sale_males_gets_its_fmd_booster_first_and_et_a_week_later(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RT-32 (b, c): a batch bought 21 Jan 2028 for the 2028 Bakrid has its
-    FMD on day 40 (29 Feb, inside the FMD-first week; day 1 is the purchase
-    day). With its day-20
-    ET + TT duty still PENDING on 28 Feb, that duty holds the males' ET to
-    7 Mar (their FMD due 29 Feb); on 29 Feb the FMD duty holds nothing (the
-    pending ET + TT duty no longer holds their FMD): FMD first, no deadlock,
-    never both in one handling. (a) A batch of 10 Dec 2027 (days 20 and 40
-    outside the week) keeps today's outcomes: its ET + TT duty holds nothing."""
+    """RT-32 (b, c): a batch bought 22 Jan 2028 for the 2028 Bakrid (5 May)
+    has its FMD booster on day 39 (29 Feb, inside the FMD-first week; day 1
+    is the purchase day), their FMD dose 1 given on day 11. With its day-25
+    ET + TT booster still PENDING on 28 Feb, that step holds the males' ET to
+    7 Mar (their FMD due 29 Feb); on 29 Feb the FMD booster step holds
+    nothing (the pending ET + TT step no longer holds their FMD): FMD first,
+    no deadlock, never both in one handling. (a) A batch of 10 Dec 2027 (its
+    ET + TT booster day outside the week) keeps today's outcomes: that step
+    holds nothing.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): v1's day-20 ET +
+    Tetanus and day-40 FMD duties became the day-25 ET + TT booster and the
+    day-39 FMD booster (this test was
+    test_rt32_a_batch_of_sale_males_gets_fmd_on_day_40_and_et_a_week_later)."""
     from app.services.health_rounds import batch_duty_deferrals
+
+    from .quarantine_v2_legacy import seed_quarantine_drench
+    from .test_young_stock_course import seed_dose
 
     hrd.place_bakrid_calendar(monkeypatch)
     headers, farm_id = await farm(client)
-    _batch, males, duties = await bought_lot_batch(client, headers, farm_id, D(2028, 1, 21))
-    et_duty = duties["quarantine_et_tetanus_vaccine"]
-    fmd_duty = duties["quarantine_fmd_vaccine"]
+    batch_id, males, duties = await bought_lot_batch(client, headers, farm_id, D(2028, 1, 22))
+    # The day-4 drench (S2) and FMD dose 1 on day 11 (1 Feb) are given.
+    await seed_quarantine_drench(batch_id)
+    for male in males:
+        await seed_dose(farm_id, male, "FMD", D(2028, 2, 1))
+    et_duty = duties["quarantine_et_booster"]
+    fmd_duty = duties["quarantine_fmd_booster"]
     assert fmd_duty.due_date == D(2028, 2, 29)
     async with get_sessionmaker()() as db:
         et_held = await batch_duty_deferrals(
@@ -2500,7 +2513,7 @@ async def test_rt32_a_batch_of_sale_males_gets_fmd_on_day_40_and_et_a_week_later
     _early, early_males, early_duties = await bought_lot_batch(
         client, headers, farm_id, D(2027, 12, 10)
     )
-    early_et = early_duties["quarantine_et_tetanus_vaccine"]
+    early_et = early_duties["quarantine_et_booster"]
     async with get_sessionmaker()() as db:
         early_held = await batch_duty_deferrals(
             db, early_et, early_males, early_et.due_date, today=early_et.due_date

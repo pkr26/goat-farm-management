@@ -689,17 +689,24 @@ async def quarantine_litter(
 async def test_a_kid_still_in_quarantine_on_its_booster_date_gets_a_booster_duty(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Kidded on quarantine day 3: its day-7 dose on day 10, its booster on
-    day 38, before the batch's day-45 release: a booster duty of its own on
-    that date, 28 days after the dose. Her batch's day-20 ET + Tetanus is
-    still to come, so she owes no separate ET + TT after kidding."""
+    """Kidded on quarantine day 4: its day-7 dose on day 11, its booster on
+    day 39, before the batch's day-45 release: a booster duty of its own on
+    that date, 28 days after the dose.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, INV8, RA-19): she kids
+    on the day of her batch's ET + TT dose 1, which her quiet period then
+    holds, and the day-25 booster does not list her (she has no dose 1), so
+    no batch step will give her ET + TT: she owes her own after kidding (v1's
+    day-20 ET + Tetanus was still to come and stood in for it)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     bought = date(2027, 2, 1)
     _batch, dam, kid = await quarantine_litter(
         client, headers, monkeypatch, bought=bought, kidded=bought + timedelta(days=3)
     )
-    assert await pending_duties(farm_id, POST_KIDDING_ET_TT_KEY) == []
+    assert [duty.animal_id for duty in await pending_duties(farm_id, POST_KIDDING_ET_TT_KEY)] == [
+        dam
+    ]
     duty = await duty_of(farm_id, KID_EARLY_ET_KEY, kid)
     dose_day = duty.due_date
     pin_business_day(monkeypatch, dose_day)

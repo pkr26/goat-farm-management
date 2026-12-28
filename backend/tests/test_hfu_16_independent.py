@@ -65,6 +65,7 @@ from app.services.young_stock import (
 
 from .conftest import owner_with_farm
 from .herd_round_deferrals_helpers import post_vaccine_answering
+from .quarantine_v2_helpers import drench_all, record_reviewed, step
 from .test_animals_status_husbandry import change_status
 from .test_cadence import (
     age_farm_creation,
@@ -423,11 +424,25 @@ async def test_a_refused_write_leaves_its_key_free_for_the_confirmed_resend(
 async def test_a_linked_quarantine_duty_with_a_close_vet_date_stays_pending_until_confirmed(
     client: httpx.AsyncClient,
 ) -> None:
-    """The batch's day-40 FMD protocol duty, recorded for the whole batch with
-    the vet's date ten days on: refused with the duty still pending and no
-    dose on any animal; confirmed, the batch is dosed and the duty closes."""
+    """The batch's FMD protocol step, recorded for the whole batch with the
+    vet's date ten days on: refused with the step still pending and no dose
+    on any animal; confirmed, the batch is dosed and the step closes.
+    quarantine-v2 round A, repair 1 re-baseline (S1, S2): the day-11 FMD dose
+    1 step, after the day-4 drench and ET + TT dose 1 are recorded."""
     headers, farm_id = await new_farm(client, "hfu16-ind-batch@farm.in")
     batch_id = await purchase_batch(client, headers, date(2026, 9, 1), count=3)
+    day_4 = date(2026, 9, 4)
+    await drench_all(client, headers, batch_id, day_4)
+    dose_1 = await record_reviewed(
+        client,
+        headers,
+        batch_id,
+        await step(batch_id, "quarantine_et_dose1"),
+        on=day_4,
+        disease_target="ET + TT",
+    )
+    assert dose_1.status_code == 201, dose_1.text
+    before = await event_ids(farm_id)
     (duty,) = [
         task
         for task in await farm_tasks(farm_id)
@@ -464,7 +479,7 @@ async def test_a_linked_quarantine_duty_with_a_close_vet_date_stays_pending_unti
     refused = await post(client, headers, payload)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == NEXT_DUE_SHORT_GAP_DETAIL
-    assert await event_ids(farm_id) == []
+    assert await event_ids(farm_id) == before
     assert await task_status(duty.id) == "PENDING"
 
     confirmed = await post(client, headers, payload | {"next_due_short_acknowledged": True})
@@ -582,14 +597,20 @@ async def test_a_sellers_dose_from_last_season_is_not_credited_to_this_herd_roun
     round_id = await declare_herd_fmd_round(farm_id, date(2026, 11, 15))
     assert await round_target_ids(round_id) == sorted([adult, other])
 
+    # quarantine-v2 round A, repair 1 re-baseline (S5): a seller's vaccine
+    # counts only with its card seen.
     old = await post(
-        client, headers, dose(adult, "FMD", date(2026, 3, 1), given_before_purchase=True)
+        client,
+        headers,
+        dose(adult, "FMD", date(2026, 3, 1), given_before_purchase=True, seller_card_seen=True),
     )
     assert old.status_code == 201, old.text
     assert await round_coverage(round_id) == []
 
     recent = await post(
-        client, headers, dose(adult, "FMD", date(2026, 10, 1), given_before_purchase=True)
+        client,
+        headers,
+        dose(adult, "FMD", date(2026, 10, 1), given_before_purchase=True, seller_card_seen=True),
     )
     assert recent.status_code == 201, recent.text
     (recent_event,) = json_objects(recent.json())
@@ -909,17 +930,32 @@ async def test_a_herd_round_declared_after_a_sellers_dose_starts_with_it_credite
     old = await bought(
         client, headers, "AD-MAR", sex="F", bucket="FOUNDATION", estimated_dob=date(2024, 1, 1)
     )
+    # quarantine-v2 round A, repair 1 re-baseline (S5): the card seen.
     recent_dose = await post(
         client,
         headers,
-        dose(recent, "FMD", date(2026, 11, 1), given_before_purchase=True, notes="Seller's card"),
+        dose(
+            recent,
+            "FMD",
+            date(2026, 11, 1),
+            given_before_purchase=True,
+            seller_card_seen=True,
+            notes="Seller's card",
+        ),
     )
     assert recent_dose.status_code == 201, recent_dose.text
     (recent_event,) = json_objects(recent_dose.json())
     old_dose = await post(
         client,
         headers,
-        dose(old, "FMD", date(2026, 3, 1), given_before_purchase=True, notes="Seller's card"),
+        dose(
+            old,
+            "FMD",
+            date(2026, 3, 1),
+            given_before_purchase=True,
+            seller_card_seen=True,
+            notes="Seller's card",
+        ),
     )
     assert old_dose.status_code == 201, old_dose.text
 
@@ -958,6 +994,8 @@ async def test_a_go_live_growers_seller_doses_leave_only_his_boosters_asked(
                 name,
                 date(2026, 10, 15),
                 given_before_purchase=True,
+                # quarantine-v2 round A, repair 1 re-baseline (S5).
+                seller_card_seen=True,
                 notes="Seller's vaccination card",
             ),
         )
@@ -1062,6 +1100,8 @@ async def test_a_sellers_lone_dose_with_its_cards_next_due_is_the_schedules_boos
             date(2026, 9, 15),
             vet_next_due=date(2026, 10, 20),
             given_before_purchase=True,
+            # quarantine-v2 round A, repair 1 re-baseline (S5).
+            seller_card_seen=True,
             notes="Seller's card",
         ),
     )

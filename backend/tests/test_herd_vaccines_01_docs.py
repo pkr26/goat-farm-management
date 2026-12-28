@@ -63,6 +63,10 @@ REASONS = (
     "earlyPregnancy",
     "bakridLot",
     "spacing",
+    # quarantine-v2 re-baseline: the quarantine drench spacing and the
+    # release day, two new reasons (R11, R32).
+    "quarantineDrench",
+    "releasedToday",
     "marketReady",
     "secondDoseSeason",
     "notFit",

@@ -33,6 +33,7 @@ from app.services.health import template_names_for_task
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_health_extended import make_animal, make_batch
 from .type_helpers import Headers
 
@@ -80,8 +81,24 @@ async def _legacy_round(
         return task.id
 
 
-async def _batch_ids(client: httpx.AsyncClient, headers: Headers, count: int) -> list[int]:
-    batch = await make_batch(client, headers, count=count, create_animals=True)
+async def _batch_ids(
+    client: httpx.AsyncClient, headers: Headers, count: int, *, drenched: bool = False
+) -> list[int]:
+    """A batch's arrivals. ``drenched``: bought 11 days ago with its day-4
+    drench in the log (quarantine-v2 round A, repair 1 re-baseline, S2/S3: a
+    quarantine goat's vaccine, or a herd-round addition of hers, comes a week
+    or more after her drench)."""
+    if drenched:
+        batch = await make_batch(
+            client,
+            headers,
+            count=count,
+            create_animals=True,
+            date=(today() - timedelta(days=11)).isoformat(),
+        )
+        await seed_quarantine_drench(batch["id"])
+    else:
+        batch = await make_batch(client, headers, count=count, create_animals=True)
     async with get_sessionmaker()() as db:
         return list(
             (
@@ -270,7 +287,17 @@ async def test_an_arrival_already_dosed_through_the_round_is_left_alone(
     # herd-round-deferrals-and-spacing re-baseline: bucks, so the one deferral
     # rule's bought-doe clause (may be in kid: no PPR until a service, scan or
     # kidding dates her) does not leave the arrival out of her PPR dose.
-    batch = await make_batch(client, headers, count=2, create_animals=True, sex="M")
+    # quarantine-v2 round A, repair 1 re-baseline (S2): bought 11 days ago,
+    # its day-4 drench a week old, so the round's PPR is not held.
+    batch = await make_batch(
+        client,
+        headers,
+        count=2,
+        create_animals=True,
+        sex="M",
+        date=(today() - timedelta(days=11)).isoformat(),
+    )
+    await seed_quarantine_drench(batch["id"])
     async with get_sessionmaker()() as db:
         arrivals = list(
             (
@@ -457,7 +484,7 @@ async def test_an_operators_deliberate_addition_is_never_excluded(
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     herd = await make_animal(client, headers, tag="DELIBERATE-HERD")
-    snapshotted, added = await _batch_ids(client, headers, 2)
+    snapshotted, added = await _batch_ids(client, headers, 2, drenched=True)
     task_id = await _legacy_round(
         farm_id, "PPR annual vaccination round (2026) — all animals", [herd["id"], snapshotted]
     )

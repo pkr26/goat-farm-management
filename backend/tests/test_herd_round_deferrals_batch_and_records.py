@@ -91,12 +91,10 @@ async def test_b_goat_pox_duty_doses_males_and_young_females(client: httpx.Async
     adult_female, male, young_female = animals
     arrived = farm_today() - timedelta(days=ARRIVED_DAYS_AGO)
     await set_animal(male, sex="M")
-    # Bought at 4 months: never possibly pregnant from her purchase.
-    await set_animal(
-        young_female,
-        estimated_dob=arrived - timedelta(days=120),
-        date_of_birth=None,
-    )
+    # quarantine-v2 round A, repair 1 re-baseline (S6, R28): bought under 3
+    # months (85 days old, by her own birth date): never possibly pregnant
+    # from her purchase; old enough for Goat Pox by today.
+    await set_animal(young_female, date_of_birth=arrived - timedelta(days=85), estimated_dob=None)
     duty = duties["quarantine_goat_pox_vaccine"]
     review = await linked_review(client, headers, batch_id, duty)
     assert review["target_animal_ids"] == sorted([male, young_female])

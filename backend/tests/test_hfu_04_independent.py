@@ -47,6 +47,7 @@ from app.models import (
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, freeze_business_date, make_animal, run_ensure
 from .test_health_03_independent import new_farm, rounds_asking
 from .test_health_03_round_overlaps import kid_with_open_april_et_booster
@@ -447,8 +448,21 @@ async def test_every_reviewed_set_of_a_large_pen_keeps_its_markers_aligned(
     ] * 10
 
 
-async def batch_arrivals(client: httpx.AsyncClient, headers: Headers, count: int) -> list[int]:
-    batch = await make_batch(client, headers, count=count, create_animals=True)
+async def batch_arrivals(
+    client: httpx.AsyncClient, headers: Headers, count: int, *, drenched_days_ago: int = 0
+) -> list[int]:
+    """A batch's arrivals. ``drenched_days_ago``: bought that many days ago
+    plus 3, its day-4 drench in the log (quarantine-v2 round A, repair 1
+    re-baseline, S3: a herd-round addition of a quarantine goat comes a week
+    or more after her recorded drench)."""
+    if drenched_days_ago:
+        bought = today() - timedelta(days=drenched_days_ago + 3)
+        batch = await make_batch(
+            client, headers, count=count, create_animals=True, date=bought.isoformat()
+        )
+        await seed_quarantine_drench(batch["id"])
+    else:
+        batch = await make_batch(client, headers, count=count, create_animals=True)
     async with get_sessionmaker()() as db:
         return list(
             (
@@ -485,7 +499,7 @@ async def test_the_quarantine_fence_covers_exactly_batch_animals_still_in_quaran
         "Deworming round (June 2025) — adults; kids 1–6 months every 3 months",
         category="DEWORMING",
     )
-    held, released, culled = await batch_arrivals(client, headers, 3)
+    held, released, culled = await batch_arrivals(client, headers, 3, drenched_days_ago=8)
     async with get_sessionmaker()() as db:
         await db.execute(
             update(Animal).where(Animal.id == released).values(current_bucket="FOUNDATION")

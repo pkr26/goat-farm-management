@@ -197,6 +197,9 @@ async def health_event(
             # the goats the one deferral rule defers (RI9: nobody is named as
             # given anyway by default).
             target["task_id"] = payload["task_id"]
+        if "date" in payload:
+            # quarantine-v2: a step's review is judged on the record's day.
+            target["event_date"] = payload["date"]
         preview = await client.post("/api/health/events/preview", json=target, headers=headers)
         assert preview.status_code == 200, preview.text
         payload["expected_animal_ids"] = preview.json()["target_animal_ids"]
@@ -477,7 +480,7 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
     assert len(animal_ids) == 3
     for animal_id in animal_ids:
         assert (await get_animal(client, headers, animal_id))["current_bucket"] == "QUARANTINE"
-    assert len(detail["tasks"]) == 11
+    assert len(detail["tasks"]) == 14  # quarantine-v2 re-baseline: the protocol v2's steps
 
     tasks = await all_tasks(client, headers)
     batch_tasks = [t for t in tasks if t.get("purchase_batch_id") == batch["id"]]
@@ -489,9 +492,10 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
         key=lambda t: t["due_date"],
     )
     release = next(t for t in batch_tasks if t["category"] == "BUCKET_MOVE")
-    # day-1 ×2 (arrival inspection + rest), day-5, day-13 fecal, day-30 review;
-    # deworming + the four vaccine rounds; the day-45 release move.
-    assert len(plain) == 5 and len(forms) == 5 and release["status"] == "PENDING"
+    # quarantine-v2 re-baseline: day-1 ×3 (arrival check, dung sample, rest),
+    # day-5 tonic, day-18 dung counts, day-30 vet visit; the drench and the six
+    # vaccine steps; the day-45 release move.
+    assert len(plain) == 6 and len(forms) == 7 and release["status"] == "PENDING"
 
     # A protocol duty cannot be skipped while the batch still has live animals.
     skip_refused = await client.post(
@@ -510,6 +514,8 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
         # herd-round-deferrals-and-spacing repair 1: each linked duty records
         # its review's set (the bought 14-month does may be in kid, so a live
         # vaccine's review leaves them out and the duty closes as recorded).
+        # quarantine-v2 re-baseline: each on its own day, as the crew works
+        # the protocol (a vaccine the day of the drench waits a week, R11).
         resp = await health_event(
             client,
             headers,
@@ -518,6 +524,7 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
             type=task["category"],
             product_name="Protocol dose",
             task_id=task["id"],
+            date=task["due_date"],
         )
         assert resp.status_code == 201, resp.text
 
@@ -1181,6 +1188,7 @@ async def test_concurrent_task_completion_single_effect(client: httpx.AsyncClien
             # herd-round-deferrals-and-spacing repair 1: the linked review's
             # set (a live vaccine leaves the bought does that may be in kid
             # out; nobody is named as given anyway).
+            # quarantine-v2 re-baseline: each step on its own day (R11).
             resp = await health_event(
                 client,
                 headers,
@@ -1189,6 +1197,7 @@ async def test_concurrent_task_completion_single_effect(client: httpx.AsyncClien
                 type=task["category"],
                 product_name="Race dose",
                 task_id=task["id"],
+                date=task["due_date"],
             )
             assert resp.status_code == 201, resp.text
         else:

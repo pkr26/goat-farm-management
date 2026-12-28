@@ -354,6 +354,19 @@ class HealthEvent(Base):
             "(deferral_reasons = '[]'::jsonb OR (type = 'VACCINE' AND animal_id IS NOT NULL))",
             name="ck_health_events_deferral_reasons",
         ),
+        # quarantine-v2 (R9; migration e7a9c1d3f5b8): a seller's dose, entered
+        # from the seller's card, is one animal's VACCINE or DEWORMING record
+        # with no batch scope and no cost; 'card seen' only on such a dose.
+        # Both are written once, at insert (trg_health_events_seller_dose_fixed).
+        CheckConstraint(
+            "NOT given_before_purchase OR (animal_id IS NOT NULL AND purchase_batch_id IS NULL "
+            "AND type IN ('VACCINE', 'DEWORMING') AND cost IS NULL)",
+            name="ck_health_events_given_before_purchase",
+        ),
+        CheckConstraint(
+            "NOT seller_card_seen OR given_before_purchase",
+            name="ck_health_events_seller_card_seen",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -461,6 +474,21 @@ class HealthEvent(Base):
     deferral_reasons: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # quarantine-v2 (R9, Q18; pa-41 (6)): the seller gave this dose before
+    # the farm bought the animal ('Given before this animal was bought'),
+    # dated on or before her purchase date. It never counts toward a
+    # quarantine protocol duty or a release floor. A seller's VACCINE row with
+    # no certificate number and no 'card seen' tick (``seller_card_seen``)
+    # is history only: it counts for no course, reach credit, booster, owed
+    # dose or adult PPR dose (services/health.record_programme_names'
+    # seller_unverified; counted_dose_clause). A seller's drench always
+    # counts for the 21-day salicylanilide spacing.
+    given_before_purchase: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    seller_card_seen: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
     animal: Mapped[Animal | None] = relationship(foreign_keys=[animal_id])
 
@@ -492,6 +520,31 @@ Index(
     HealthEvent.date.desc(),
     HealthEvent.id.desc(),
 )
+
+
+def seller_unverified(
+    *, given_before_purchase: bool, certificate_number: str | None, seller_card_seen: bool
+) -> bool:
+    """quarantine-v2 (R9 (3), pa-41 (6)): a seller's dose with neither a
+    certificate number nor a 'card seen' tick, kept as history only. The
+    record_programme_names keyword every dose reader passes; its SQL twin is
+    counted_dose_clause."""
+    return given_before_purchase and not (certificate_number or "").strip() and not seller_card_seen
+
+
+def counted_dose_clause(event: Any = HealthEvent) -> ColumnElement[bool]:
+    """``event`` counts as a dose (quarantine-v2, R9 (3)): not a seller's
+    VACCINE record kept as history only (seller_unverified). The SQL twin
+    for the dose readers that join the schedule template directly."""
+    from sqlalchemy import func, or_
+
+    clause: ColumnElement[bool] = or_(
+        event.given_before_purchase.is_(False),
+        event.type != HealthEventType.VACCINE.value,
+        event.seller_card_seen.is_(True),
+        func.btrim(func.coalesce(event.certificate_number, "")) != "",
+    )
+    return clause
 
 
 def live_health_event(event: Any = HealthEvent) -> ColumnElement[bool]:

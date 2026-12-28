@@ -228,6 +228,9 @@ async def test_a_dose_through_either_duty_counts_in_both(
     asks only its own straggler."""
     seasons = await released(client, calendar, bought)
     (catch_up,) = await catch_up_rounds(seasons.farm_id)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): no
+    # vaccine on the release day; both duties ask the arrivals from the next.
+    calendar.day = release_day(bought) + timedelta(days=1)
     dosed_last_year = await coverage(seasons.last_year)
     (straggler,) = [
         animal_id
@@ -238,7 +241,7 @@ async def test_a_dose_through_either_duty_counts_in_both(
         [straggler, *seasons.arrivals]
     )
 
-    day = release_day(bought)
+    day = release_day(bought) + timedelta(days=1)
     recorded_on = catch_up.id if through == "catch_up" else seasons.last_year
     await dose_listed(client, seasons.headers, recorded_on, seasons.arrivals, "CCPP", day)
 

@@ -11,6 +11,7 @@ from app.models import HealthEvent, Task, VaccineTemplate
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_health_extended import get_batch, make_batch
 
 
@@ -21,6 +22,10 @@ async def test_inferred_missing_reference_template_is_422_and_retries_after_cata
     batch = await make_batch(
         client, owner, count=2, date=(today() - timedelta(days=50)).isoformat()
     )
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench is in
+    # the log, so the batch's PPR is not held by the drench spacing (the
+    # checks below count the PPR records only).
+    await seed_quarantine_drench(batch["id"])
     detail = await get_batch(client, owner, batch["id"])
     duty = next(
         task for task in detail["tasks"] if task["category"] == "VACCINE" and "PPR" in task["title"]
@@ -42,7 +47,9 @@ async def test_inferred_missing_reference_template_is_422_and_retries_after_cata
             column.key: getattr(template, column.key)
             for column in VaccineTemplate.__table__.columns
         }
-        assert not list((await db.execute(select(HealthEvent))).scalars())
+        assert not list(
+            (await db.execute(select(HealthEvent).where(HealthEvent.type == "VACCINE"))).scalars()
+        )
         # This is an ordinary constraint-enabled native reference deletion:
         # no clinical row or reference FK is removed. Startup reseeds missing
         # reference items, but the warmed process has no per-request repair.
@@ -53,7 +60,11 @@ async def test_inferred_missing_reference_template_is_422_and_retries_after_cata
         assert rejected.status_code == 422, rejected.text
         assert rejected.json()["detail"] == "Unknown schedule template"
         async with get_sessionmaker()() as db:
-            assert not list((await db.execute(select(HealthEvent))).scalars())
+            assert not list(
+                (
+                    await db.execute(select(HealthEvent).where(HealthEvent.type == "VACCINE"))
+                ).scalars()
+            )
             task = await db.get(Task, duty["id"])
             assert task is not None and task.status == "PENDING"
             assert (
@@ -70,7 +81,9 @@ async def test_inferred_missing_reference_template_is_422_and_retries_after_cata
     assert len(retried.json()) == 2
     assert {event["schedule_template_name"] for event in retried.json()} == {"PPR"}
     async with get_sessionmaker()() as db:
-        events = list((await db.execute(select(HealthEvent))).scalars())
+        events = list(
+            (await db.execute(select(HealthEvent).where(HealthEvent.type == "VACCINE"))).scalars()
+        )
         task = await db.get(Task, duty["id"])
         assert len(events) == 2 and task is not None and task.status == "DONE"
         assert {event.schedule_template_id for event in events} == {original["id"]}

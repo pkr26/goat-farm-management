@@ -64,7 +64,6 @@ from .health import (
     PRE_KIDDING_BOOSTER_TITLE_KEY,
     PRE_KIDDING_VACCINE_TITLE,
     et_dose_dates,
-    template_names_for_task,
 )
 from .kidding import LitterSizeError
 
@@ -1139,6 +1138,7 @@ async def et_doses_near(
     on: date,
     *,
     course_booster_due: date | None = None,
+    include_seller: bool = True,
 ) -> dict[int, date]:
     """health-fu-03: each of these animals with an ET-giving dose within
     ET_REPEAT_WINDOW_DAYS of ``on``, before or after it, and that dose (the
@@ -1168,7 +1168,12 @@ async def et_doses_near(
             course_booster_due - timedelta(days=PRE_KIDDING_BOOSTER_GAP_DAYS) - window,
         )
     doses = await et_dose_dates(
-        db, farm_id=farm_id, animal_ids=animal_ids, start=start, end=on + window
+        db,
+        farm_id=farm_id,
+        animal_ids=animal_ids,
+        start=start,
+        end=on + window,
+        include_seller=include_seller,
     )
     found: dict[int, date] = {}
     for animal_id, days in doses.items():
@@ -1196,10 +1201,10 @@ async def _pre_kidding_et_overlap(
     booster), in the given order (health-fu-03).
 
     A pregnant arrival's pre-kidding dose can fall within days of her batch's
-    day-20 ET + Tetanus (at gestation day 90 on arrival both are due on about
-    quarantine day 20), and a herd ET round (the May ET round, a monthly
-    ET booster and repeat round) can come days before it, and nothing linked them, so
-    the crew gave both. Each duty's ``title_args`` carry one of these (the
+    ET + TT steps (quarantine-v2: dose 1 on day 4, the booster on day 25, and
+    their catch-ups), and a herd ET round (the May ET round, a monthly ET
+    booster and repeat round) can come days before it, and nothing linked
+    them, so the crew gave both. Each duty's ``title_args`` carry one of these (the
     clients render the clause, taskGen.pre_kidding_vaccine_batch_et /
     _recent_et), read for the day the duty can next be given: its due date,
     or ``as_of`` when it is overdue.
@@ -1209,10 +1214,12 @@ async def _pre_kidding_et_overlap(
       refuse this duty's dose for (et_doses_near, with the booster's course
       rule): the vet decides whether to give this one.
     - ``batch_et_due``: otherwise, she is in her purchase batch's quarantine,
-      and a PENDING batch duty giving ET (the day-20 ET + Tetanus) is due
-      within ET_REPEAT_WINDOW_DAYS of that day, either side. An overdue batch
-      duty counts from ``as_of``, the earliest day it can still be given.
-      Give one dose.
+      and a PENDING batch step giving ET that will dose her (quarantine-v2
+      round A, repair 1, INV8: it lists her and the one deferral rule does not
+      defer her, both on the step's own dose day;
+      quarantine_steps.steps_listing) is due within ET_REPEAT_WINDOW_DAYS of
+      that day, either side. An overdue batch step counts from ``as_of``, the
+      earliest day it can still be given. Give one dose.
 
     Written when the duties are scheduled, and again whenever an ET-giving
     dose is recorded for her (refresh_pre_kidding_et_clauses, from the record
@@ -1229,21 +1236,15 @@ async def _pre_kidding_et_overlap(
 
     batch_et_dues: list[date] = []
     if doe.current_bucket == Bucket.QUARANTINE.value and doe.purchase_batch_id is not None:
+        from .quarantine_steps import steps_listing
+
+        farm = await db.get(Farm, doe.farm_id)
+        business_day = today(farm.timezone if farm is not None else "Asia/Kolkata")
         batch_et_dues = [
-            due
-            for title, category, due in (
-                await db.execute(
-                    select(Task.title, Task.category, Task.due_date)
-                    .where(
-                        Task.farm_id == doe.farm_id,
-                        Task.purchase_batch_id == doe.purchase_batch_id,
-                        Task.status == TaskStatus.PENDING.value,
-                        Task.category == TaskCategory.VACCINE.value,
-                    )
-                    .order_by(Task.due_date, Task.id)
-                )
-            ).all()
-            if ET_TEMPLATE in template_names_for_task(title, category)
+            step.due_date
+            for step in await steps_listing(
+                db, doe, today=as_of or business_day, programme=ET_TEMPLATE
+            )
         ]
     clauses: list[dict[str, str]] = []
     for due, booster in duties:

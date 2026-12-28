@@ -46,6 +46,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.api.health import QUARANTINE_PEN_VACCINE_DETAIL
 from app.db import get_sessionmaker
 from app.models import Animal, HealthEvent, KiddingRecord, Task, VaccineTemplate
 from app.services.health import (
@@ -452,20 +453,24 @@ async def batch_dose(
 async def test_a_bought_doe_whose_day_20_dose_came_before_she_kidded_owes_her_second_dose(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Register Q14 and Q4: her only ET + TT is the batch's day-20 dose, 5 days
-    before she kidded on quarantine day 26: a lone dose, so she is NOT_BOOSTED
-    for ET and tetanus, her kid (colostrum within 2 h or not) gets ET at 7 days
-    old, and she owes her second dose, one ET + TT, at the first 1st/15th
-    session from kidding + 14 (15 March 2027). The batch has no ET dose still
-    to come, so this one is hers."""
+    """Register Q14 and Q4: her only ET + TT is the batch's day-4 dose 1, 22
+    days before she kidded on quarantine day 26: a lone dose, so she is
+    NOT_BOOSTED for ET and tetanus, her kid (colostrum within 2 h or not) gets
+    ET at 7 days old, and she owes her second dose, one ET + TT, at the first
+    1st/15th session from kidding + 14 (15 March 2027). The batch's day-25
+    booster falls in her quiet period, so it will not dose her: this one is
+    hers. quarantine-v2 round A, repair 1 re-baseline (S1, INV8): v1's day-20
+    ET + Tetanus came 5 days before she kidded."""
     pin_business_day(monkeypatch, BOUGHT)
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     batch_id, (dam,) = await buy_batch(client, headers, BOUGHT)
     body = await pregnancy(client, headers, dam, BOUGHT - timedelta(days=120), BOUGHT)
-    (day_20,) = [task for task in await tasks_of_batch(batch_id) if "Day 20" in task.title]
-    pin_business_day(monkeypatch, day_20.due_date)
-    await batch_dose(client, headers, batch_id, day_20, et_repeat_acknowledged=True)
+    (dose_1,) = [
+        task for task in await tasks_of_batch(batch_id) if task.title_key == "quarantine_et_dose1"
+    ]
+    pin_business_day(monkeypatch, dose_1.due_date)
+    await batch_dose(client, headers, batch_id, dose_1, et_repeat_acknowledged=True)
     kidded = pin_business_day(monkeypatch, BOUGHT + timedelta(days=25))
     kidding = await deliver(
         client, headers, body["id"], kidded, [{"sex": "F", "colostrum_within_2h": True}]
@@ -1768,13 +1773,16 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
 ) -> None:
     """Register Q6: 'a second litter duty at day 35 if still in quarantine'.
     A doe bought in kid with a second doe kids on quarantine day 3; on her
-    kid's 7th day the crew doses the whole quarantine pen with ET (an
-    unlinked pen record): the kid's dose is dated 28 days on and, as the
-    batch's release (day 45) comes after that date, its own booster duty
-    follows. The pen entry was a mistake and is voided whole, 'ask again'
-    ticked: the booster duty is skipped by the voiding user (its first dose
-    is gone), the kid gets its 7-day ET duty back, due the void's day, and is
-    never reported AGE."""
+    kid's 7th day the crew means to dose the whole quarantine pen with ET.
+
+    quarantine-v2 round A, repair 1 re-baseline (S4): an unlinked pen record
+    of a vaccine on QUARANTINE is refused while the batch's goats are there
+    (their vaccines come from their steps), so the crew doses the kid on her
+    own: her dose is dated 28 days on and, as the batch's release (day 45)
+    comes after that date, its own booster duty follows. The entry was a
+    mistake and is voided, 'ask again' ticked: the booster duty is skipped by
+    the voiding user (its first dose is gone), the kid gets its 7-day ET duty
+    back, due the void's day, and is never reported AGE."""
     headers, farm_id = await farm_since_2024(client, monkeypatch, BOUGHT, "r2t-qpen@farm.in")
     batch_id, (dam, other) = await buy_batch(client, headers, BOUGHT, count=2)
     del batch_id
@@ -1794,10 +1802,7 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
     assert preview.status_code == 200, preview.text
     pen = [json_int(animal_id) for animal_id in preview.json()["target_animal_ids"]]
     assert sorted(pen) == sorted([dam, other, kid_id])
-    # herd-round-deferrals-and-spacing re-baseline: the dam kidded 4 days
-    # before, inside her quiet period: the crew's whole-pen dose names her as
-    # given anyway (the one deferral rule refuses her otherwise).
-    resp = await client.post(
+    refused = await client.post(
         "/api/health/events",
         json={
             "scope": "bucket",
@@ -1810,13 +1815,23 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
         | ET_ONLY_DOSE,
         headers=headers,
     )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == QUARANTINE_PEN_VACCINE_DETAIL
+    resp = await client.post(
+        "/api/health/events",
+        json={
+            "scope": "animal",
+            "animal_id": kid_id,
+            "type": "VACCINE",
+            "date": iso(dose_day),
+        }
+        | ET_ONLY_DOSE,
+        headers=headers,
+    )
     assert resp.status_code == 201, resp.text
     events = {json_int(event["animal_id"]): event for event in json_objects(resp.json())}
     booster_on = dose_day + timedelta(days=28)
-    assert (events[kid_id]["next_due_date"], events[dam]["next_due_date"]) == (
-        iso(booster_on),
-        None,
-    )
+    assert events[kid_id]["next_due_date"] == iso(booster_on)
     assert (await task_by_id(early.id)).status == "DONE"
     booster = await kid_duty(farm_id, KID_EARLY_ET_BOOSTER_KEY, kid_id)
     assert (booster.due_date, booster.title_args["dose_date"], booster.breeding_record_id) == (
@@ -1832,7 +1847,7 @@ async def test_r2t_a_quarantine_pen_dose_and_its_entry_void_move_the_kids_booste
     )
     assert voided.status_code == 200, voided.text
     result = json_object(voided.json())
-    assert len(json_objects(result["voided"])) == 3
+    assert len(json_objects(result["voided"])) == 1
     assert [
         str(line["reason"])
         for line in json_objects(result["unasked"])

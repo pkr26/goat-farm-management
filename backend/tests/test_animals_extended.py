@@ -675,7 +675,21 @@ async def test_individual_purchase_is_forced_into_managed_quarantine(
     batches = (await client.get("/api/purchases", headers=owner)).json()
     assert batches["total"] == 1
     assert batches["batches"][0]["animals_created"] == 1
-    assert batches["batches"][0]["open_tasks"] == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert batches["batches"][0]["open_tasks"] == await _protocol_rows(batches["batches"][0]["id"])
+
+
+async def _protocol_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): a batch's protocol rows as
+    its schedule makes them (14 with a female, for the day-30 vet visit; 13
+    for males), never a fixed count."""
+    from app.db import get_sessionmaker
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        batch = await db.get(PurchaseBatch, batch_id)
+        assert batch is not None
+        return len(quarantine_schedule(batch))
 
 
 async def test_historical_purchase_import_requires_and_audits_a_reason(
@@ -2698,7 +2712,8 @@ async def test_batch_quarantine_duties_are_swept_when_its_herd_is_gone(
     assert first.status_code == 200, first.text
     # One animal left: the batch protocol is still live work.
     listed = (await client.get("/api/purchases", headers=owner)).json()["batches"][0]
-    assert listed["open_tasks"] == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert listed["open_tasks"] == await _protocol_rows(batch_id)
 
     second = await mark_status(client, owner, animals[1]["id"], "DEAD", mortality_cause="PPR")
     assert second.status_code == 200, second.text
@@ -2706,7 +2721,7 @@ async def test_batch_quarantine_duties_are_swept_when_its_herd_is_gone(
     assert listed["open_tasks"] == 0
     closed = await client.get(f"/api/purchases/{batch_id}", headers=owner)
     tasks = closed.json()["tasks"]
-    assert len(tasks) == 11
+    assert len(tasks) == await _protocol_rows(batch_id)
     assert {task["status"] for task in tasks} == {"SKIPPED"}
     dash = await client.get("/api/dashboard", headers=owner)
     assert dash.status_code == 200, dash.text

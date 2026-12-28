@@ -23,6 +23,7 @@ from app.services.health_rounds import DEFERRAL_RULES as REEXPORTED_RULES
 from app.services.health_rounds import deferral_for as reexported_deferral_for
 from app.services.vaccine_deferrals import (
     ALL_LISTS,
+    DEFERRAL_ORDER,
     DEFERRAL_RULES,
     HERD_TYPE_LISTS,
     BucketMoveFact,
@@ -492,8 +493,13 @@ def test_a_bought_female_may_be_in_kid_for_213_days_until_an_open_scan(
     assert reason(open_scan, programme, bought + timedelta(days=60)) is None
     kidded = replace(facts, kiddings=(bought + timedelta(days=40),))
     assert reason(kidded, programme, bought + timedelta(days=55)) is None
-    young = doe(dob=d(2026, 9, 1), purchase_on=bought)
+    # quarantine-v2 round A, repair 1 re-baseline (S6, design 4 (f)): a doe
+    # bought at 3 months or older may be in kid; one bought a day short of 3
+    # months never is (the line was 6 months).
+    young = doe(dob=d(2026, 10, 2), purchase_on=bought)
     assert reason(young, programme, d(2027, 5, 15)) is None
+    of_age = doe(dob=d(2026, 10, 1), purchase_on=bought)
+    assert reason(of_age, programme, d(2027, 5, 15)) == R.LIVE_VACCINE_POSSIBLE_PREGNANCY
 
 
 @pytest.mark.parametrize("programme", LIVE)
@@ -793,7 +799,16 @@ def test_the_precedence() -> None:
         current_bucket=Bucket.BREEDING.value, services=(served(day - timedelta(days=10)),)
     )
     assert reason(served_10, GOAT_POX, day) == R.LIVE_VACCINE_POSSIBLE_PREGNANCY
-    assert [deferral.reason for deferral in DEFERRAL_RULES] == list(DeferralReason)
+    # quarantine-v2 round A, repair 1 re-baseline (S6): the two quarantine
+    # reasons were appended to the enum (the database CHECKs widen) but
+    # judge before FITNESS, so the rules follow DEFERRAL_ORDER and the enum
+    # only as a set.
+    assert [deferral.reason for deferral in DEFERRAL_RULES] == list(DEFERRAL_ORDER)
+    assert set(DEFERRAL_ORDER) == set(DeferralReason)
+    assert list(DEFERRAL_ORDER).index(R.QUARANTINE_DRENCH_SPACING) == (
+        list(DEFERRAL_ORDER).index(R.FMD_CLOSTRIDIAL_SPACING) + 1
+    )
+    assert list(DEFERRAL_ORDER).index(R.RELEASED_TODAY) + 1 == list(DEFERRAL_ORDER).index(R.FITNESS)
     assert DEFERRAL_RULES[0].reason == R.DISEASE_HOLD
 
 
@@ -838,6 +853,15 @@ def test_each_rules_vaccines_and_lists() -> None:
             [PPR, GOAT_POX, None],
             [FMD, ET],
         ),
+        # quarantine-v2 round A, repair 1 re-baseline (S6): the drench spacing
+        # of a goat in batch quarantine (the vaccines a drench week holds) and
+        # the release day (every vaccine), on every list but a triggered one.
+        R.QUARANTINE_DRENCH_SPACING: (
+            not_triggered,
+            [PPR, GOAT_POX, FMD, "Haemorrhagic Septicaemia (HS)", "CCPP", None],
+            [ET, TT, PRE_KIDDING],
+        ),
+        R.RELEASED_TODAY: (not_triggered, [FMD, PPR, ET, GOAT_POX, None], []),
     }
     assert set(expected) == set(by_reason)
     for deferral_reason, (lists, applies, skips) in expected.items():

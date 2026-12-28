@@ -188,7 +188,8 @@ async def test_thousand_head_purchase_is_constant_statement_and_exact(
     assert animal_count == unique_tags == move_count == 1000
     _assert_batch_tag_sequence(tags, batch_id)
     assert total_allocated == booked_total == Decimal("1000.03")
-    assert task_count == maximum.json()["open_tasks"] == 11
+    # quarantine-v2 re-baseline: the protocol v2's 14 steps.
+    assert task_count == maximum.json()["open_tasks"] == 14
 
     over_limit = await client.post(
         "/api/purchases/new",
@@ -221,7 +222,7 @@ async def test_thousand_head_batch_detail_is_a_bounded_page(client: httpx.AsyncC
     body = first.json()
     assert len(body["animals"]) == 100  # default page, not all 1,000
     assert body["batch"]["animals_created"] == MAX_BATCH_COUNT  # exact total stays available
-    assert len(body["tasks"]) == 11  # the protocol itself is bounded
+    assert len(body["tasks"]) == 14  # the protocol itself is bounded (quarantine-v2)
 
     page = await client.get(
         f"/api/purchases/{batch_id}",
@@ -422,37 +423,36 @@ async def test_health_batch_picker_cost_is_independent_of_closed_batch_history(
 
 
 # ---------------------------------------------------------------------------
-# Husbandry standards: 11-step protocol, batch provenance, arrival weights
+# Husbandry standards: the protocol v2's steps, batch provenance, arrival weights
 # ---------------------------------------------------------------------------
 
-PROTOCOL_DUTIES = 11
+# quarantine-v2 re-baseline: models/helpers.py QUARANTINE_STEPS' scheduled
+# steps without HS (the day-30 vet visit included), 14 in all.
+PROTOCOL_DUTIES = 14
 
 
 def test_quarantine_protocol_is_day_ordered_with_new_duties() -> None:
-    """The 11-entry protocol stays sorted by day offset, and the three
-    husbandry-standards additions carry their intended categories."""
+    """The protocol v2's scheduled steps stay sorted by day, and the arrival,
+    dung and vet duties carry their intended categories."""
     days = [offset for offset, _category, _title in QUARANTINE_PROTOCOL]
     assert len(QUARANTINE_PROTOCOL) == PROTOCOL_DUTIES
     assert days == sorted(days)
     by_day = {
         day: [(category, title) for d, category, title in QUARANTINE_PROTOCOL if d == day]
-        for day in (1, 13, 30)
+        for day in (1, 18, 30)
     }
-    # Arrival day carries two duties; the clinical inspection comes first.
-    assert [category for category, _title in by_day[1]] == [
-        TaskCategory.QUARANTINE,
-        TaskCategory.QUARANTINE,
-    ]
-    assert "arrival inspection" in by_day[1][0][1]
-    assert by_day[13][0][0] == TaskCategory.QUARANTINE
-    assert "fecal/dung sample exam" in by_day[13][0][1]
-    assert "FECAL_EXAM" in by_day[13][0][1]
-    # Day 30 pairs the Goat Pox vaccine with the pre-release fecal recheck.
-    assert [category for category, _title in by_day[30]] == [
-        TaskCategory.VACCINE,
-        TaskCategory.QUARANTINE,
-    ]
-    assert "fecal recheck" in by_day[30][1][1]
+    # Arrival day carries three duties; the clinical inspection comes first,
+    # then the pooled dung sample (before any drench), then the rest days.
+    assert [category for category, _title in by_day[1]] == [TaskCategory.QUARANTINE] * 3
+    assert "temperature, weight" in by_day[1][0][1]
+    assert "before any drench" in by_day[1][1][1]
+    # Day 18: each drenched goat's own dung sample for a worm egg count.
+    assert by_day[18] == [(TaskCategory.QUARANTINE, by_day[18][0][1])]
+    assert "worm egg count" in by_day[18][0][1]
+    assert "FECAL_EXAM" not in by_day[18][0][1]
+    # Day 30: the vet's visit.
+    assert [category for category, _title in by_day[30]] == [TaskCategory.QUARANTINE]
+    assert "vet visit" in by_day[30][0][1]
     # The release footbath remains the final duty.
     assert QUARANTINE_PROTOCOL[-1][0] == 45
     assert QUARANTINE_PROTOCOL[-1][1] == TaskCategory.BUCKET_MOVE
@@ -461,10 +461,9 @@ def test_quarantine_protocol_is_day_ordered_with_new_duties() -> None:
 async def test_generated_schedule_places_new_protocol_duties_on_their_days(
     client: httpx.AsyncClient,
 ) -> None:
-    """Protocol day N is due N-1 days after arrival: the day-1 arrival
-    inspection shares the rest entry's due date, the day-13 fecal exam lands
-    twelve days after arrival, and the day-30 fecal recheck lands 29 days
-    after, alongside the Goat Pox vaccine."""
+    """Protocol day N is due N-1 days after arrival: the day-1 arrival check
+    and dung sample share the rest entry's due date, the day-18 dung counts
+    land 17 days after arrival, and the day-30 vet visit 29 days after."""
     owner = await owner_with_farm(client)
     arrival = today()
     created = await client.post(
@@ -481,20 +480,16 @@ async def test_generated_schedule_places_new_protocol_duties_on_their_days(
     def due(day_offset: int) -> str:
         return (arrival + timedelta(days=day_offset - 1)).isoformat()
 
-    inspections = [task for task in tasks if "arrival inspection" in task["title"]]
-    assert len(inspections) == 1
-    assert inspections[0]["due_date"] == due(1)
-    assert inspections[0]["category"] == "QUARANTINE"
-
-    fecal_exams = [task for task in tasks if "fecal/dung sample exam" in task["title"]]
-    assert len(fecal_exams) == 1
-    assert fecal_exams[0]["due_date"] == due(13)
-    assert fecal_exams[0]["category"] == "QUARANTINE"
-
-    rechecks = [task for task in tasks if "fecal recheck" in task["title"]]
-    assert len(rechecks) == 1
-    assert rechecks[0]["due_date"] == due(30)
-    assert rechecks[0]["category"] == "QUARANTINE"
+    for key, day in (
+        ("quarantine_arrival_inspection", 1),
+        ("quarantine_dung_sample", 1),
+        ("quarantine_dung_counts", 18),
+        ("quarantine_vet_visit", 30),
+    ):
+        found = [task for task in tasks if task["title_key"] == key]
+        assert len(found) == 1, key
+        assert found[0]["due_date"] == due(day), key
+        assert found[0]["category"] == "QUARANTINE", key
 
     # The whole schedule stays due-ordered and ends on the release duty.
     due_dates = [task["due_date"] for task in tasks]
@@ -699,17 +694,21 @@ async def test_batch_provenance_and_quarantine_task_title_keys(
 
     tasks = detail.json()["tasks"]
     assert len(tasks) == len(QUARANTINE_PROTOCOL)
+    # quarantine-v2 re-baseline: the protocol v2's scheduled steps (no HS).
     expected_keys = {
         "quarantine_arrival_inspection",
+        "quarantine_dung_sample",
         "quarantine_rest",
         "quarantine_deworm",
+        "quarantine_et_dose1",
         "quarantine_liver_tonic",
         "quarantine_ppr_vaccine",
-        "quarantine_fecal_exam",
-        "quarantine_et_tetanus_vaccine",
         "quarantine_goat_pox_vaccine",
-        "quarantine_prerelease_review",
         "quarantine_fmd_vaccine",
+        "quarantine_dung_counts",
+        "quarantine_et_booster",
+        "quarantine_vet_visit",
+        "quarantine_fmd_booster",
         "quarantine_release",
     }
     assert {t["title_key"] for t in tasks} == expected_keys

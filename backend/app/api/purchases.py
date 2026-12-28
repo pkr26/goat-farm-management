@@ -9,7 +9,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
-from ..models import Animal, PurchaseBatch, QuarantineReleaseDisplay, Task, TaskStatus
+from ..models import (
+    MAX_PROTOCOL_ROWS,
+    Animal,
+    PurchaseBatch,
+    QuarantineReleaseDisplay,
+    Task,
+    TaskStatus,
+)
 from ..models.species import GOAT_PROFILE
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
@@ -290,7 +297,8 @@ async def batch_detail(
     A batch may legitimately hold ``MAX_BATCH_COUNT`` animals, so its animals
     are a bounded page like every other list in the API; the exact occupancy
     stays available as the batch's ``animals_created``. The protocol schedule
-    needs no bound — ``QUARANTINE_PROTOCOL`` is 11 steps.
+    (quarantine-v2: its scheduled steps and the conditional and goat-list
+    steps work added) is bounded by MAX_PROTOCOL_ROWS, in due-date order.
     """
     batch = await db.get(PurchaseBatch, batch_id) if 1 <= batch_id <= MAX_INT32_ID else None
     if batch is None or batch.farm_id != farm.id:
@@ -299,7 +307,9 @@ async def batch_detail(
     # The attribution loads stay with tasks.view.
     if "tasks.view" in perms:
         task_stmt = task_stmt.options(*TASK_LOADS)
-    task_result = await db.execute(task_stmt.order_by(Task.due_date, Task.id))
+    task_result = await db.execute(
+        task_stmt.order_by(Task.due_date, Task.id).limit(MAX_PROTOCOL_ROWS)
+    )
     animal_stmt = select(Animal).where(Animal.purchase_batch_id == batch.id)
     # Entry order (animals-fu-02): a batch's animals are inserted in the order
     # their ear tags were typed (the i-th tag takes the i-th arrival weight),

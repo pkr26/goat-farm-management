@@ -280,7 +280,7 @@ async def dam_vaccine_facts(
     reads them (health.load_dose_evidence and record_programme_names): ET
     and the pre-kidding ET + TT are ET-containing (an "ET + TT" vial recorded
     under Tetanus too); Tetanus, the pre-kidding ET + TT and an ET record
-    naming tetanus (the quarantine's day-20 dose) are tetanus-containing.
+    naming tetanus (a quarantine ET + TT dose) are tetanus-containing.
     """
     templates = list(
         (
@@ -1000,25 +1000,31 @@ async def add_dry_off_udder_checks(
         )
 
 
-async def _batch_gives_et_pending(db: AsyncSession, farm_id: int, doe: Animal) -> bool:
-    """Her purchase batch still has a PENDING protocol duty that gives ET
-    (the day-20 ET + Tetanus): it is her ET + TT dose, so nothing else asks
-    for one."""
+async def _batch_gives_et_pending(
+    db: AsyncSession, farm: Farm, doe: Animal, *, tetanus: bool = False
+) -> bool:
+    """A PENDING step of her purchase batch will give her ET (``tetanus``:
+    her tetanus with it, a combined ET + TT step that is no follow-up): it is
+    her dose, so nothing else asks for one. quarantine-v2 round A, repair 1
+    (INV8, I3): the step must list her by the one list rule and the one
+    deferral rule must not defer her, both on the step's own dose day
+    (quarantine_steps.steps_listing), so another goat's catch-up, a booster
+    she is not due, or a step that falls in her quiet period after this
+    kidding never stands in for her own dose. Called after the kidding is
+    flushed (the rule reads it)."""
+    from .quarantine_steps import steps_listing
+
     if doe.purchase_batch_id is None:
         return False
-    for title, category in (
-        await db.execute(
-            select(Task.title, Task.category).where(
-                Task.farm_id == farm_id,
-                Task.purchase_batch_id == doe.purchase_batch_id,
-                Task.category == TaskCategory.VACCINE.value,
-                Task.status == TaskStatus.PENDING.value,
-            )
-        )
-    ).all():
-        if ET_TEMPLATE in programmes_given_by_task(str(title), str(category)):
-            return True
-    return False
+    await db.flush()
+    found = await steps_listing(
+        db,
+        doe,
+        today=today(farm.timezone),
+        programme=TETANUS_TEMPLATE if tetanus else ET_TEMPLATE,
+        combined_only=tetanus,
+    )
+    return bool(found)
 
 
 async def _add_owed_doses_after_kidding(
@@ -1043,8 +1049,9 @@ async def _add_owed_doses_after_kidding(
       TT dose (POST_KIDDING_ET_TT_KEY). It is her
       course's second dose when her one dose was given in pregnancy, or primes
       her again; the monthly ET booster round asks for the next one. A dam
-      still in her purchase quarantine whose batch's ET + Tetanus duty is
-      pending gets that dose from it instead.
+      still in her purchase quarantine whose batch has a pending ET-giving
+      step that will dose her (it lists her and does not defer her on its own
+      dose day: _batch_gives_et_pending) gets that dose from it instead.
     * Her course is current and a dose in her pre-kidding window boosted it,
       but no tetanus was given in that window while a pre-kidding ET + TT
       duty was still open at kidding (the vial's tetanus half was not
@@ -1065,7 +1072,7 @@ async def _add_owed_doses_after_kidding(
         "due_date": session.isoformat(),
     }
     if not facts.et_primed:
-        if in_quarantine and await _batch_gives_et_pending(db, farm.id, doe):
+        if in_quarantine and await _batch_gives_et_pending(db, farm, doe):
             return
         await _add_task(
             db,
@@ -1084,7 +1091,7 @@ async def _add_owed_doses_after_kidding(
         )
         return
     if facts.et_boosted and not facts.tt_in_window and pre_kidding_dose_pending:
-        if in_quarantine and await _batch_gives_et_pending(db, farm.id, doe):
+        if in_quarantine and await _batch_gives_et_pending(db, farm, doe, tetanus=True):
             return
         await add_post_kidding_tt_duty(
             db,
@@ -1531,6 +1538,8 @@ async def kid_early_et_first_doses(
         product_name=product_name or None,
         disease_target=disease_target or None,
         programmes=templates,
+        # A litter's kid is farm-born: its dose is never a seller's.
+        seller_unverified=False,
     )
     if ET_TEMPLATE not in names:
         return {}

@@ -20,14 +20,14 @@ Dates are fixed in the past so linked health events can be recorded against
 the rounds (an event cannot postdate the real farm date).
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import HealthEvent, HealthRound, Task, VaccineTemplate
+from app.models import Animal, HealthEvent, HealthRound, Task, VaccineTemplate
 from app.services.health_rounds import ensure_round_snapshot
 from app.services.young_stock import MONTH_NAMES
 from app.utils import today
@@ -382,68 +382,46 @@ async def test_first_dose_round_credits_doses_given_since_the_minimum_age(
     assert doeling["id"] in await round_target_ids(first.id)
 
 
-async def test_purchased_animal_gets_the_booster_its_quarantine_fmd_dose_needs(
+async def test_purchased_animals_fmd_and_et_courses_are_completed_in_quarantine(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The quarantine protocol gives one FMD dose on day 40 (19 Dec for a
-    10 Nov batch), booster due 13 Jan. That is after 1 Jan + 7 days, so the
-    January sweep leaves it; the February sweep puts the released animals in
-    an FMD booster round, and no other round asks them for FMD."""
+    """quarantine-v2 round A, repair 1 re-baseline (S1, S9): the protocol gives
+    FMD dose 1 on day 11 (20 Nov for a 10 Nov batch) and its booster on day
+    39 (18 Dec), and ET + TT on days 4 and 25, so the released animals' FMD
+    and ET courses are complete: neither the January nor the February sweep
+    puts them on an FMD or ET booster round, and no open FMD round asks them.
+    (v1 gave one lone FMD dose on day 40, boosted by February's round; this
+    test was test_purchased_animal_gets_the_booster_its_quarantine_fmd_dose_needs.)"""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 10, 1))
     batch_id = await purchase_batch(client, headers, date(2025, 11, 10))
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
-    assert protocol["quarantine_fmd_vaccine"]
-
-    freeze_business_date(monkeypatch, date(2026, 1, 5))
-    await run_ensure(farm_id)
-    assert [
-        task
-        for task in await young_stock_rounds(farm_id, BOOSTER)
-        if components_of(task) == ["FMD"]
-    ] == []
-    # herd-round-deferrals-and-spacing re-baseline: January's ET booster round
-    # asks the released animals' ET booster; while it is open and asking, the
-    # one deferral rule holds their FMD until 7 days after it (register
-    # CAL-FMD). The crew gives that ET booster on 10 Jan (the round closes),
-    # so the February FMD booster round asks every FMD dose.
-    (et_booster,) = [
-        task for task in await young_stock_rounds(farm_id, BOOSTER) if components_of(task) == [ET]
-    ]
-    for animal_id in await round_target_ids(et_booster.id):
-        await seed_dose(farm_id, animal_id, ET, date(2026, 1, 10))
+    assert len(protocol["quarantine_fmd_vaccine"]) == len(protocol["quarantine_fmd_booster"]) == 3
     async with get_sessionmaker()() as db:
-        await db.execute(
-            update(Task)
-            .where(Task.id == et_booster.id)
-            .values(status="DONE", completed_at=datetime(2026, 1, 10))
+        released = list(
+            (
+                await db.execute(select(Animal.id).where(Animal.purchase_batch_id == batch_id))
+            ).scalars()
         )
-        await db.commit()
 
-    # dated-repeats-and-young-stock-guards re-baseline (register Q6, H08-GAP):
-    # in February, a worm-check month, the kids' FMD steps come from the 10th.
-    freeze_business_date(monkeypatch, date(2026, 2, 10))
-    await run_ensure(farm_id)
-    (fmd_booster,) = [
-        task
-        for task in await young_stock_rounds(farm_id, BOOSTER)
-        if components_of(task) == ["FMD"]
-    ]
-    released = await round_target_ids(fmd_booster.id)
-    assert len(released) == 3
-    assert await round_counts_for(fmd_booster.id) == (3, 0, 0, 3)
-    # No other open round claims these animals for FMD.
+    # dated-repeats-and-young-stock-guards (register Q6, H08-GAP): in
+    # February, a worm-check month, the kids' FMD steps come from the 10th.
+    for day in (date(2026, 1, 5), date(2026, 2, 10)):
+        freeze_business_date(monkeypatch, day)
+        await run_ensure(farm_id)
+        for task in await young_stock_rounds(farm_id, BOOSTER):
+            if components_of(task) in (["FMD"], [ET]):
+                assert set(await round_target_ids(task.id)).isdisjoint(released), task.title
     async with get_sessionmaker()() as db:
-        other_fmd = [
+        open_fmd = [
             task
             for task in await farm_tasks(farm_id, "VACCINE")
-            if task.id != fmd_booster.id
-            and task.status == "PENDING"
+            if task.status == "PENDING"
             and (round_ := await db.get(HealthRound, task.id)) is not None
             and "FMD" in round_.required_components
         ]
-    for task in other_fmd:
+    for task in open_fmd:
         assert set(await round_target_ids(task.id)).isdisjoint(released), task.title
 
 

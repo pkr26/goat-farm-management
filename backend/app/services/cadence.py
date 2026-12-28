@@ -84,6 +84,7 @@ from .herd_series import (
     next_whole_herd_round_date,
     series_round_programme,
 )
+from .quarantine_plan import refresh_quarantine_plans
 from .tasks import complete_task, lock_manual_task_queue
 from .vaccine_course import VACCINATION_SESSION_DAYS, next_vaccination_session
 from .vaccine_deferrals import FMD_CLOSTRIDIAL_PROGRAMMES
@@ -1803,6 +1804,11 @@ async def ensure_cadence_tasks(db: AsyncSession, farm: Farm) -> None:
     for finished in completed_rounds:
         await complete_task(db, finished, None)
     created |= inserted > 0 or bool(completed_rounds)
+    # quarantine-v2 (R25): the safety net of the batches' catch-up plans (a
+    # mark expiring, a day passing, a dose recorded another way). Its animal
+    # and batch locks are SKIP LOCKED: a batch a writer holds waits for the
+    # next sweep.
+    created |= await refresh_quarantine_plans(db, farm.id, business_today) > 0
     if created:
         await db.flush()
         await db.commit()

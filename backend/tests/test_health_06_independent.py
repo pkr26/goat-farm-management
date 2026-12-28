@@ -66,6 +66,7 @@ from app.utils import today
 
 from .conftest import owner_with_farm
 from .herd_round_deferrals_helpers import deferral_rows, owed_listing, owed_rounds
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import age_farm_creation, freeze_business_date, round_target_ids, run_ensure
 from .test_health_event_void import adult, ago, record_pen, voided_ok
 from .test_health_extended import (
@@ -181,11 +182,17 @@ async def _coverage(task_id: int) -> dict[tuple[int, str], int]:
 
 
 async def _farm_event_ids(farm_id: int) -> list[int]:
+    """The farm's health records but the day-4 drenches seeded before a
+    batch's vaccines (quarantine-v2 re-baseline: tests/quarantine_v2_legacy)."""
     async with get_sessionmaker()() as db:
         return sorted(
             int(event_id)
             for event_id in (
-                await db.execute(select(HealthEvent.id).where(HealthEvent.farm_id == farm_id))
+                await db.execute(
+                    select(HealthEvent.id).where(
+                        HealthEvent.farm_id == farm_id, HealthEvent.type != "DEWORMING"
+                    )
+                )
             ).scalars()
         )
 
@@ -311,6 +318,30 @@ def _duty(detail: JsonObject, predicate: str) -> JsonObject:
     return json_object(next(t for t in detail["tasks"] if predicate in t["title"]))
 
 
+async def _record_each_goat(
+    client: httpx.AsyncClient, owner: Headers, batch_id: int, **payload: object
+) -> list[JsonObject]:
+    """One unlinked record per goat of the batch, as the guide's one-vaccine
+    case records it. quarantine-v2 round A, repair 1 re-baseline (S13): an
+    unlinked batch-scope VACCINE record is refused while the batch has goats
+    in QUARANTINE (their vaccines come from their steps); one goat at a time
+    stays allowed."""
+    async with get_sessionmaker()() as db:
+        goats = list(
+            (
+                await db.execute(
+                    select(Animal.id)
+                    .where(Animal.purchase_batch_id == batch_id)
+                    .order_by(Animal.id)
+                )
+            ).scalars()
+        )
+    events: list[JsonObject] = []
+    for goat in goats:
+        events.extend(await record_event(client, owner, scope="animal", animal_id=goat, **payload))
+    return events
+
+
 # ---------------------------------------------------------------------------
 # The one blank rule, at its edges (pure)
 # ---------------------------------------------------------------------------
@@ -350,6 +381,7 @@ def test_an_unreadable_target_is_blank_for_every_reader(target: str) -> None:
             product_name=None,
             disease_target=target,
             programmes=[],
+            seller_unverified=False,
         )
         == ()
     )
@@ -720,7 +752,7 @@ async def test_an_explicit_schedule_template_is_no_confirmation_of_a_combined_do
     assert (await _task(duty)).status == "PENDING"
 
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
     batch_id = detail["batch"]["id"]
     refused = await post_event(
         client,
@@ -764,7 +796,7 @@ async def test_symbol_only_and_digit_targets_on_the_day_20_duty(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
 
     async def attempt(target: str) -> httpx.Response:
         return await post_event(
@@ -803,7 +835,7 @@ async def test_a_partly_readable_target_never_closes_a_combined_duty(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
     for components in (None, [ET, TT]):
         fields: dict[str, object] = {"schedule_components": components} if components else {}
         response = await post_event(
@@ -917,7 +949,7 @@ async def test_a_voided_day_20_dose_typed_in_telugu_takes_away_both_vaccines(
     asked by no schedule."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
     (event,) = await record_event(
         client,
         owner,
@@ -983,6 +1015,7 @@ async def test_schedule_components_shape_edges(client: httpx.AsyncClient) -> Non
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
     batch_id = detail["batch"]["id"]
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr = _duty(detail, "PPR")
 
     async def attempt(**fields: object) -> httpx.Response:
@@ -1016,6 +1049,7 @@ async def test_an_idempotent_retry_keeps_one_record_and_one_note(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr = _duty(detail, "PPR")
     reviewed = await preview(client, owner, scope="batch", purchase_batch_id=detail["batch"]["id"])
     assert reviewed.status_code == 200, reviewed.text
@@ -1057,7 +1091,7 @@ async def test_schedule_components_on_another_farms_duty_record_nothing_there(
     alpha = await owner_with_farm(client, email="alpha@farm.in", farm_name="Alpha")
     beta = await owner_with_farm(client, email="beta@farm.in", farm_name="Beta")
     beta_detail = await _backdated_batch_with_tasks(client, beta, days=50, count=1)
-    beta_duty = _duty(beta_detail, "ET + Tetanus")
+    beta_duty = _duty(beta_detail, "ET + TT dose 1")
     goat = json_int((await make_animal(client, alpha, tag="ALPHA-1"))["id"])
     response = await post_event(
         client,
@@ -1083,6 +1117,7 @@ async def test_a_note_at_its_limit_still_records_the_entered_target(
     record must still save (the column is unbounded text) and keep both."""
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=1)
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr = _duty(detail, "PPR")
     full = "n" * MAX_NOTES
     (event,) = await record_event(
@@ -1098,7 +1133,9 @@ async def test_a_note_at_its_limit_still_records_the_entered_target(
     assert event["notes"] == f"{full}\nTarget as entered: {TELUGU_PPR}"
     listed = await client.get("/api/health/events", headers=owner)
     assert listed.status_code == 200, listed.text
-    assert [row["notes"] for row in listed.json()["events"]] == [event["notes"]]
+    assert [row["notes"] for row in listed.json()["events"] if row["type"] != "DEWORMING"] == [
+        event["notes"]
+    ]
 
 
 def test_the_combined_refusal_is_mapped_by_the_health_form_byte_for_byte() -> None:
@@ -1269,7 +1306,7 @@ async def test_r2_every_way_a_pre_kidding_dose_is_recorded_leaves_her_schedule_a
     assert dose["id"] in {event["id"] for event in log.json()["events"]}
 
     combined = _guide_bullet(
-        "- **The day-20 ET + Tetanus and the pre-kidding ET + TT duties are one dose of both"
+        "- **The quarantine ET + TT steps and the pre-kidding ET + TT duties are one dose of both"
     )
     assert "A pre-kidding dose (the first dose or the booster) closes its duty" in combined
     assert "is in the doe's health list and the health log" in combined
@@ -1290,13 +1327,12 @@ async def test_r2_the_vets_combined_dose_after_a_split_day_20_dose_is_asked_abou
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
     batch_id = detail["batch"]["id"]
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
     et_day = today() - timedelta(days=days_before)
-    et_only = await record_event(
+    et_only = await _record_each_goat(
         client,
         owner,
-        scope="batch",
-        purchase_batch_id=batch_id,
+        batch_id,
         type="VACCINE",
         date=iso(et_day),
         disease_target=TELUGU_ET,
@@ -1359,13 +1395,12 @@ async def test_r2_only_tetanus_on_day_20_then_the_vets_combined_dose_closes_the_
     owner = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, owner, days=50, count=2)
     batch_id = detail["batch"]["id"]
-    day_20 = _duty(detail, "ET + Tetanus")
+    day_20 = _duty(detail, "ET + TT dose 1")
     tt_day = today() - timedelta(days=3)
-    tetanus = await record_event(
+    tetanus = await _record_each_goat(
         client,
         owner,
-        scope="batch",
-        purchase_batch_id=batch_id,
+        batch_id,
         type="VACCINE",
         date=iso(tt_day),
         schedule_template_name=TT,
@@ -1410,7 +1445,9 @@ async def test_r2_only_tetanus_on_day_20_then_the_vets_combined_dose_closes_the_
 
     one = _guide_bullet("- **Only one of the two vaccines was given**")
     assert "(only an ET vial, or only tetanus, at hand)" in one
-    assert "a quarantine duty cannot be skipped" in one
+    # quarantine-v2 re-baseline (H06-PARTIAL): a quarantine ET + TT step takes
+    # the vaccine given alone and lists a follow-up for the other.
+    assert "On a quarantine ET + TT step, untick the vaccine that was not given and save" in one
 
 
 async def test_r2_the_monthly_et_booster_round_lists_a_doe_whose_lone_et_dose_stood_in(

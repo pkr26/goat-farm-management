@@ -49,16 +49,17 @@ Pox (a live vaccine) never. The kids' birth dates move to the new ages.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import exists, select, update
+from sqlalchemy import exists, select
 
 from app.db import get_sessionmaker
 from app.models import (
     Animal,
+    HealthEvent,
     HealthRound,
     HealthRoundCoverage,
     HealthRoundExclusion,
@@ -847,12 +848,16 @@ async def work_protocol_with_vet_fmd_date(
 async def test_a_released_batchs_vet_dated_fmd_dose_gets_the_booster_round_of_the_vets_month(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A batch bought on 1 Sep 2025 gets its day-40 FMD dose on 11 Oct with
-    the vet's next-due date of 3 Dec (the computed booster, 8 Nov, would be
-    November's round) and is released on 16 Oct. November's FMD booster
-    round does not list the batch; December's lists all three animals. Their
-    protocol ET+TT doses (no vet date) keep the computed date, in November's
-    ET booster round."""
+    """A batch bought on 1 Sep 2025 gets its FMD dose 1 on day 11 (11 Sep)
+    with the vet's next-due date of 3 Dec, and is released on 16 Oct.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): the protocol's
+    day-39 FMD booster step lists a goat whose dose 1 is 21 or more days old
+    and reads no vet's date, so the batch is boosted in quarantine on 9 Oct
+    and no FMD booster round after the release lists it (v1: a lone day-40
+    dose whose vet's date moved its booster to December's round). Their ET
+    course is complete in quarantine too (ET + TT on days 4 and 25), so no
+    ET booster round asks them."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await age_farm_creation(farm_id, date(2025, 8, 1))
@@ -864,37 +869,28 @@ async def test_a_released_batchs_vet_dated_fmd_dose_gets_the_booster_round_of_th
                 await db.execute(select(Animal.id).where(Animal.purchase_batch_id == batch_id))
             ).scalars()
         )
+        fmd_days = {
+            (animal_id, day)
+            for animal_id, day in (
+                await db.execute(
+                    select(HealthEvent.animal_id, HealthEvent.date).where(
+                        HealthEvent.animal_id.in_(batch_animals),
+                        HealthEvent.schedule_template_name == "FMD",
+                    )
+                )
+            ).all()
+        }
     assert len(batch_animals) == 3
+    assert fmd_days == {
+        (animal_id, day)
+        for animal_id in batch_animals
+        for day in (date(2025, 9, 11), date(2025, 10, 9))
+    }
 
-    await sweep(monkeypatch, farm_id, date(2025, 11, 1))
-    assert await listed_by_booster_round(farm_id, "FMD", "November", 2025) == []
-    # The protocol's ET+TT dose (20 Sep, no vet date) keeps its computed
-    # booster (18 Oct) in November's ET booster round. Its Goat Pox dose is
-    # the whole course since health-07: the November Goat Pox herd round
-    # credits it, and nothing asks again.
-    assert await listed_by_booster_round(farm_id, ET, "November", 2025) == batch_animals
+    for sweep_day, month in ((date(2025, 11, 1), "November"), (date(2025, 12, 1), "December")):
+        await sweep(monkeypatch, farm_id, sweep_day)
+        assert await listed_by_booster_round(farm_id, "FMD", month, 2025) == []
+        assert await listed_by_booster_round(farm_id, ET, month, 2025) == []
     for animal in batch_animals:
-        assert await asking_rounds(animal, GOAT_POX) == []
-    # herd-round-deferrals-and-spacing re-baseline: the crew records
-    # November's ET boosters (the round closes): while it still asked them,
-    # the one deferral rule would hold their FMD booster until 7 days after
-    # that ET (register CAL-FMD), which is not under test.
-    et_round = await booster_round(farm_id, ET, "November", 2025)
-    assert et_round is not None
-    for animal in batch_animals:
-        await seed_dose(farm_id, animal, ET, date(2025, 11, 3))
-    async with get_sessionmaker()() as db:
-        await db.execute(
-            update(Task)
-            .where(Task.id == et_round.id)
-            .values(status="DONE", completed_at=datetime(2025, 11, 3))
-        )
-        await db.commit()
-
-    await sweep(monkeypatch, farm_id, date(2025, 12, 1))
-    december = await booster_round(farm_id, "FMD", "December", 2025)
-    assert december is not None
-    assert await round_target_ids(december.id) == batch_animals
-    assert await round_coverage(december.id) == []
-    for animal in batch_animals:
-        assert await asking_rounds(animal, "FMD") == [december.id]
+        assert await asking_rounds(animal, ET) == []
+        assert await asking_rounds(animal, "FMD") == []

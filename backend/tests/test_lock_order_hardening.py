@@ -202,10 +202,14 @@ async def test_linked_health_locks_animal_before_task_status_change(
     client: httpx.AsyncClient,
 ) -> None:
     owner = await owner_with_farm(client)
+    # quarantine-v2 round A, repair 1 re-baseline (step 18 (c)): the day-4
+    # drench step on day 4 (bought 3 days ago), never deferred, so the linked
+    # record reaches its lock path (the v1 day-10 PPR would now wait for the
+    # drench and be refused first).
     purchase = await client.post(
         "/api/purchases/new",
         json={
-            "date": (today() - timedelta(days=9)).isoformat(),
+            "date": (today() - timedelta(days=3)).isoformat(),
             "supplier": "Health lock-order fixture",
             "count": 1,
             "avg_age_months": 7,
@@ -220,7 +224,9 @@ async def test_linked_health_locks_animal_before_task_status_change(
     detail = await client.get(f"/api/purchases/{batch_id}", headers=owner)
     assert detail.status_code == 200, detail.text
     animal_id = detail.json()["animals"][0]["id"]
-    task_id = next(task["id"] for task in detail.json()["tasks"] if "PPR" in task["title"])
+    task_id = next(
+        task["id"] for task in detail.json()["tasks"] if task["title_key"] == "quarantine_deworm"
+    )
 
     holder = get_sessionmaker()()
     await holder.execute(select(Task.id).where(Task.id == task_id).with_for_update())
@@ -232,8 +238,8 @@ async def test_linked_health_locks_animal_before_task_status_change(
                     "scope": "batch",
                     "purchase_batch_id": batch_id,
                     "expected_animal_ids": [animal_id],
-                    "type": "VACCINE",
-                    "product_name": "PPR vaccine",
+                    "type": "DEWORMING",
+                    "product_name": "Fenbendazole",
                     "task_id": task_id,
                 },
                 headers=owner,
@@ -248,10 +254,11 @@ async def test_linked_health_locks_animal_before_task_status_change(
             status_request = asyncio.create_task(
                 status_client.post(
                     f"/api/animals/{animal_id}/status",
-                    # CULLED, not SOLD: a quarantined animal may not be sold
-                    # (biosecurity), but a cull remains a legal exit and takes
-                    # exactly the same lock path under test.
-                    json={"new_status": "CULLED"},
+                    # A death, not a sale or cull: a quarantined animal may not
+                    # be sold (biosecurity), and the drench's meat withdrawal
+                    # now blocks a cull (quarantine-v2 re-baseline); an
+                    # explained death takes exactly the same lock path.
+                    json={"new_status": "DEAD", "mortality_cause_code": "ACCIDENT"},
                     headers=owner,
                 )
             )
@@ -282,7 +289,7 @@ async def test_linked_health_locks_animal_before_task_status_change(
             )
         ).scalar_one()
     assert task is not None and task.status == TaskStatus.DONE.value
-    assert animal is not None and animal.status == "CULLED"
+    assert animal is not None and animal.status == "DEAD"
     assert event_count == 1
 
 

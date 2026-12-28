@@ -113,6 +113,7 @@ def names(
         product_name=product,
         disease_target=target,
         programmes=SEEDED_PROGRAMMES,
+        seller_unverified=False,
     )
 
 
@@ -266,7 +267,20 @@ async def test_u04_a_dose_recorded_through_each_duty_gives_what_the_duty_gives(
         ),
         key=lambda task: task.due_date,
     )
-    assert len(duties) == 5
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the dosing steps
+    # of the batch's schedule (v2: the day-4 drench and ET + TT dose 1, the
+    # day-11 PPR, Goat Pox and FMD dose 1, the day-25 and day-39 boosters).
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        dosing = [
+            item
+            for item in quarantine_schedule(bought)
+            if item["category"] in ("VACCINE", "DEWORMING")
+        ]
+    assert len(duties) == len(dosing) == 7
     recorded: list[tuple[int, str, str]] = []
     for duty in duties:
         previewed = await client.post(

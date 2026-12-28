@@ -71,7 +71,8 @@ describe("the pre-kidding ET + TT duty's ET clause (health-fu-03)", () => {
   it("is only for the pre-kidding duties", () => {
     expect(
       preKiddingEtClause(
-        { title_key: "quarantine_et_tetanus_vaccine", title_args: { batch_et_due: BATCH_DUE } },
+        // quarantine-v2 re-baseline: the batch's ET + TT dose 1 step.
+        { title_key: "quarantine_et_dose1", title_args: { batch_et_due: BATCH_DUE } },
         "en",
       ),
     ).toBe("");

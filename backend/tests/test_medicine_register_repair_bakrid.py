@@ -43,6 +43,7 @@ from .medicine_register_helpers import (
     set_bucket,
     stored,
 )
+from .quarantine_v2_legacy import seed_quarantine_drench
 
 CHECK = "/api/health/events/medicine-check"
 BAKRID = "BAKRID_WITHDRAWAL"
@@ -481,9 +482,14 @@ async def test_m_b11_a_linked_quarantine_batch_duty_names_its_lot_male(
     )
 
     async def batch(male_count: int) -> tuple[int, list[int], int]:
+        # quarantine-v2 re-baseline: bought 30 days ago, so the batch's day 45
+        # is before Bakrid + 6 and the Bakrid hold reads its lists (a batch
+        # still in quarantine at Bakrid sells no goat), and drenched on day 4
+        # (the PPR comes after the drench, R11).
         batch_id, animals = await buy_batch(
-            client, owner, today() - timedelta(days=12), count=2, sex="M"
+            client, owner, today() - timedelta(days=30), count=2, sex="M"
         )
+        await seed_quarantine_drench(batch_id)
         async with get_sessionmaker()() as db:
             first = await db.get(Animal, animals[0])
             second = await db.get(Animal, animals[1])

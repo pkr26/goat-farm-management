@@ -37,8 +37,12 @@ Qurbani age on Bakrid shows only on the sale suggestions (one who will be 13–1
 the projection would keep for Bakrid, for up to about two months): if he is meant for a Qurbani
 buyer, keep him. The projection pays the Bakrid premium on the same age rule (planning-02). New
 purchases sit in `QUARANTINE` for a 45-day
-protocol (arrival inspection & rest/electrolytes → deworm → PPR → ET+TT → Goat Pox →
-fecal exams → FMD → footbath) before the day-45 release moves them **by sex**: a bought
+protocol (quarantine-v2, `QUARANTINE_STEPS` in `models/helpers.py`: day 1 arrival check,
+pooled dung sample and rest → day 4 four-drug drench and ET + TT dose 1 → days 5–9 tonic →
+day 11 PPR, goat pox for males and young females, and FMD dose 1 → day 18 dung counts →
+day 25 ET + TT booster → day 30 vet visit for a batch of females or breeding sires → day 39
+FMD booster → day 45 footbath; HS on days 18 and 39 only for a batch bought with the
+farm's HS switch on, which no farm has yet) before the day-45 release moves them **by sex**: a bought
 female joins `FOUNDATION` (the purchased-doeling pen) and a bought male `MALE_KIDS` (the
 fattening pen), never the doelings' pen, since Osmanabadi bucks reach puberty at about
 6.5 months (UI decision 7). A bought male kept as a sire goes on from `MALE_KIDS` to
@@ -369,23 +373,37 @@ vaccination or deworming duty chooses it.
   round. Now a round record with such a target covers only the vaccine chosen for it (its
   schedule template, or `schedule_components`); on a round of several vaccines it is
   refused (422) unless the record says which (an empty target keeps its old meaning there:
-  the round's first vaccine). A combined-product duty, the quarantine's day-20 ET +
-  Tetanus and the pre-kidding ET + TT duties, is one dose of ET and Tetanus (TT): its
+  the round's first vaccine). A combined-product duty, a quarantine ET + TT step (dose 1
+  on day 4, the booster on day 25 and their catch-ups) and the pre-kidding ET + TT duties,
+  is one dose of ET and Tetanus (TT): its
   record names both, leaves the target empty (the whole dose is recorded), or, with a
   target the app cannot read, confirms both in `schedule_components`; a target the app can
   read must name both, confirmed or not. ET alone, or a target the app cannot read without
   that confirmation, is refused (422), so a Telugu 'ET' no longer closes the pre-kidding
-  duty without its tetanus. There is no partial close: a dose of one vaccine is recorded
-  without the duty, with that vaccine as its schedule template, and the duty stays open;
-  the day-20 duty cannot be skipped, so the batch's release then waits for it (a follow-up
-  for the owner and the vet). A linked record whose target the app cannot read stores the
+  duty without its tetanus. A pre-kidding duty has no partial close: a dose of one vaccine
+  is recorded without the duty, with that vaccine as its schedule template, and the duty
+  stays open. A quarantine ET + TT step takes a record of one of its two vaccines
+  (H06-PARTIAL, quarantine-v2): the record confirms that one alone in
+  `schedule_components`, is linked to it, and closes the step. It counts for that vaccine
+  and no other, so its product and target may give or name no other vaccine: a record with
+  the combined ET + TT vial (a registered vaccine declaring the other vaccine, or a product
+  name naming it) or with a target naming both is refused (422) before any write
+  (`one_vaccine_record_refusal`, quarantine-v2 round A, repair 3); the product is never
+  rewritten to fit the ticks. The goats it recorded are
+  listed the next day on a follow-up for the other (`quarantine_tt_follow_up`,
+  `quarantine_et_follow_up`), and the release closes a TT follow-up still open (her next ET
+  dose is given as ET + TT). The ET follow-up gives each goat the ET dose the record left
+  out: her dose 1, or her booster once her first ET dose since arrival is 14 or more days
+  old (`quarantine_plan.et_follow_up_item`), and it is that dose's only duty: no ET + TT
+  catch-up lists her for it, so a tetanus-only booster never leads to a second tetanus
+  dose (quarantine-v2 round A, repair 2). A linked record whose target the app cannot read stores the
   duty's canonical target instead ("Enterotoxaemia (ET) + Tetanus (TT)" on the combined
   duties; on a round, its one vaccine or the one confirmed or chosen for it, or both
   halves of a confirmed combined ET + Tetanus vial), so every evidence reader counts it as
   the duty's own dose; its notes keep the text as entered ("Target as entered: …"), and a
   movement restriction it places keeps those words. Which programmes that dose counts for
   is `record_programme_names` (`programmes_given_by_task`), not the vaccines the duty asks
-  for (`combined_product_components`): the day-20 dose, linked to ET, shows ET and Tetanus
+  for (`combined_product_components`): a quarantine ET + TT dose, linked to ET, shows ET and Tetanus
   given on the goat's schedule; a pre-kidding dose, linked to the pre-kidding course,
   counts for that course and, since hfu-08, for ET and Tetanus too (Q4: one vial of both,
   and her yearly ET and Tetanus dose), so her ET and Tetanus rows show it given, and the ET
@@ -414,9 +432,10 @@ vaccination or deworming duty chooses it.
   Done or Skipped is not issued again that farm day; the next day it is, if stock is still
   low. Its "Open stock" link shows only the low items (`/feeding/inventory?low=1`).
 - **Who a herd round targets**: every ACTIVE animal except a purchase batch's animals
-  still in QUARANTINE. Those follow their batch's 45-day protocol (day-4 deworming,
-  day-10 PPR, day-20 ET+TT, day-30 Goat Pox, day-40 FMD), so a round never asks for a
-  second live-vaccine or deworming course on top of it. An animal imported straight into
+  still in QUARANTINE. Those follow their batch's 45-day protocol (the day-4 drench and
+  ET + TT dose 1, the day-11 PPR, goat pox and FMD dose 1, the day-25 ET + TT and day-39
+  FMD boosters), so a round never asks for a second live-vaccine or deworming course on
+  top of it. An animal imported straight into
   QUARANTINE without a batch has no protocol and stays a round member. Targets are
   KEY SHARE-locked in animal-id order, the same order every lifecycle writer uses. The
   round panel shows each target's bucket and how many batch animals were left to their
@@ -426,22 +445,65 @@ vaccination or deworming duty chooses it.
   quarantine" (`quarantine_acknowledged`; without it the addition is refused with 409):
   its batch schedule gives deworming, PPR, ET + Tetanus, Goat Pox and FMD, so a dose
   added by hand is a second one within days unless the vet orders one the schedule
-  does not give. An animal entered straight into QUARANTINE without a batch is added
+  does not give. A goat within 7 days either side of her quarantine drench, or whose
+  quarantine drench is still owed, is never added to a vaccine round (409
+  `QUARANTINE_ADDITION_NEAR_DRENCH`, quarantine-v2 R11), whatever the vet ordered: her
+  protocol gives the vaccine after the drench. An animal entered straight into QUARANTINE without a batch is added
   like any other. Once added, its row names its batch's pending protocol duty for each
   vaccine both ask (`also_asked_by` kind `batch`, `batch_duties_asking`, hfu-17), and a
   dose recorded through the round (or any dose of the duty's template dated from the
   batch's arrival) leaves the animal out of that duty's review and record
   (`batch_duty_doses`: `already_dosed`, `left_out` true); a duty every animal already had
-  closes with an empty record. The day-20 ET + Tetanus duty keeps the exact batch set:
+  closes with an empty record. The day-4 ET + TT dose-1 step keeps the exact batch set:
   the herd's ET dose gave no tetanus, so it lists the animal marked (`left_out` false)
-  for the vet to decide. The batch's
+  for the vet to decide. quarantine-v2: every step's list is one rule
+  (`services/quarantine_steps.batch_duty_list`, the review and the writer alike) judged on
+  the record's dose day, and the review names every goat of the batch it leaves out and
+  why (`not_listed`: an age not yet reached, a full quarantine drench already given, a dose
+  already given, a booster not yet due, a course complete). quarantine-v2 round A, repair 1:
+  a step whose list is empty on its dose day (every goat not listed, or deferred by the
+  one deferral rule) closes with an empty linked record that saves no dose (one predicate,
+  `quarantine_steps.closes_without_dose`, which the review returns as
+  `closes_without_dose`), and the health page says why: "Duty closed: no goat on its list
+  needed this dose today.", or, when goats were deferred, "Duty closed with no dose today:
+  the goats left out get it later (on their catch-up day, or after release)."; a drench
+  record whose every goat was ticked "Not drinking: drench later" saves no dose and says
+  "Saved with no drench today: … not drinking — on tomorrow's drench catch-up.". A
+  goat-list step (a catch-up or a follow-up) settles itself (`settle_goat_list_steps`, on a
+  departure, at every sweep and before the release): it is system-skipped once nobody it
+  names is left in the quarantine pen, closed DONE ("Given since: every goat it listed has
+  had this dose") once every goat it names has had its dose since, and a goat who left is
+  trimmed from it while it stays open. The catch-up planner (`services/quarantine_plan`)
+  books a goat left out of a step on the first handling day the one deferral rule allows
+  her, judged on the facts that day will have (a pending drench or ET-containing ask, a
+  hold, her age); an owed drench (a goat not drinking) is booked for the next day, and
+  that booking keeps its day (due on it, shown overdue once missed, never moved on by a
+  later sweep, repair 2), and
+  when the owner skips that catch-up the vet gets a duty to decide her doses ("Vet: … owes
+  … decide her doses") and no drench is booked for her again; one row has one owner, so a
+  goat ticked "Not drinking" twice running reaches the vet. FMD waits 7 days after an ET,
+  ET + TT, tetanus or Black Quarter dose, and for an ET-containing dose listed for her (an
+  ET follow-up, an ET + TT step still owed), but never for a tetanus follow-up
+  (`FMD_SPACING_EXEMPT_STEP_KEYS`): with tetanus out of stock the batch still gets FMD
+  dose 1 on day 11. While an ET-containing dose of hers is overdue no FMD catch-up is
+  booked; when a guard (her quiet period, the Bakrid guard) stands before any day her FMD
+  could be given, it is owed after her release instead (repair 2). A VACCINE record of batch scope must be linked to the batch's step
+  while the batch has goats in QUARANTINE, as a pen record of the quarantine pen (422):
+  their vaccines come from their steps, one goat at a time outside them. The drench steps
+  tell the crew to leave out levamisole for a doe whose udder is filling; the fluke drench
+  (triclabendazole) carries no "no albendazole" mark. The batch's
   release gives its animals back to the herd's rounds (`add_released_animals_to_open_rounds`
   in `health_rounds.py`, called by `complete_task` after the moves). Every open
   whole-herd round lists each released animal its own rule admits that day, with the
   reason "Released from quarantine (batch #N)", attributed to the releasing user, and
   credits it exactly like a hand addition: the protocol's PPR and deworming doses count,
   a lone FMD, ET+TT or Goat Pox dose counts while its booster date is still ahead, and
-  CCPP and HS stay asked. A round every member of which is then covered closes at once.
+  CCPP stays asked, and HS unless the batch's protocol gave it. A round every member of
+  which is then covered closes at once. No vaccine is given on the release day: the one
+  deferral rule leaves each released goat off every list that day (RELEASED_TODAY, judged
+  when a list is read and never stored), so a round she joins, and the catch-up round
+  below, ask her from the next day (quarantine-v2 round A, repair 1, amendment A1, which
+  rounds B to E keep).
   For a whole-herd round that ran while the batch was on the farm and closed DONE before
   the release, the herd had a dose the batch never got. Ran while the batch was on the
   farm means declared (its snapshot date, farm time) on or after the batch's arrival, or
@@ -452,7 +514,8 @@ vaccination or deworming duty chooses it.
   after it counts as open on the arrival day: an early ask, never a missed one. The
   release then puts one catch-up round on the duty board, due that day
   (`quarantine_release_catch_up_round`, "Catch-up after quarantine (batch #N)"). It asks
-  only for what the protocol does not give (CCPP, HS as seeded), and only the batch's
+  only for what the batch's protocol did not give (CCPP, and HS for a batch bought without
+  it), and only the batch's
   animals that round did not list, past that round's age gate (HS: 4 months). No
   cadence round asks a vaccine the protocol does not give (cadence-jan27 removed the CCPP
   round, and since herd-vaccines-01-cadence the May round asks ET only), so a catch-up
@@ -475,15 +538,13 @@ vaccination or deworming duty chooses it.
   it), or, if it closes first, the release puts a catch-up round on the board; a DONE or
   VERIFIED one points to the catch-up round, for those old enough, and counts the
   batches bought by the day it closed; a SKIPPED, young-stock or catch-up round leaves them to a later round. Their
-  protocol's single FMD or ET+TT dose needs a booster on the date the animal's schedule
-  page shows (the dose plus the template's booster interval, 4 weeks as seeded: about
-  day 48 of quarantine for ET+TT, day 68 for FMD; its Goat Pox dose is the whole course,
-  with no booster since health-07). Until that date
-  a whole-herd round counts the quarantine dose and asks nothing for that programme, and
-  a young-stock booster round counts it until a week before the date (the lead its own
-  cohort takes), so never give the booster before a round asks for it. The young-stock
-  course's booster round puts that booster on the duty board in the month its date
-  falls (by the 8th) or the next one (see [Young-stock course](#young-stock-course)).
+  protocol completes the FMD and ET + TT courses in quarantine (FMD on days 11 and 39,
+  ET + TT on days 4 and 25; its Goat Pox dose is the whole course, with no booster since
+  health-07), so no booster round lists a released goat for those boosters
+  (quarantine-v2 round A). A goat whose booster her protocol left out (a deferral) is owed
+  it after the release, as any deferred dose: on the owed-dose round of the first 1st or
+  15th once her reason has passed (see [Young-stock course](#young-stock-course) for the
+  booster rounds).
 - **Departures leave open rounds**: an animal marked dead, sold or culled
   (`POST /api/animals/{id}/status`) leaves every PENDING herd vaccination or deworming
   round that still asks it for a dose (`leave_open_rounds` in `health_rounds.py`). The
@@ -790,14 +851,18 @@ whole pen entry can be voided at once.
 - **Which programmes a record is a dose of** (`record_programme_names`, the one definition
   the schedule page, the void, its catch-up and the quarantine sets share). A record linked
   to a schedule programme counts for it and for every schedule programme its product or
-  target names: the quarantine's day-20 "Enterotoxaemia (ET) + Tetanus (TT)" record, linked
+  target names: a quarantine ET + TT step's "Enterotoxaemia (ET) + Tetanus (TT)" record, linked
   to ET, is the yearly Tetanus dose too, and a TT-linked "ET + TT" is an ET dose. A record
   linked to the pre-kidding ET + TT course counts for that course and, since hfu-08, for ET
   and Tetanus as well (Q4). A record linked to none counts for every programme its text
   names. The per-animal schedule page
   reads these doses (`load_dose_evidence`), so it shows TT given for a bought goat's
-  day-20 dose. The quarantine protocol is read the same way: its duties give deworming,
-  PPR, ET, TT, Goat Pox and FMD (`QUARANTINE_PROTOCOL_PROGRAMMES`).
+  quarantine ET + TT dose. The quarantine protocol is read the same way: its steps give
+  deworming, PPR, ET, TT, Goat Pox and FMD, and HS for a batch bought with HS in its
+  protocol (`quarantine_protocol_programmes`). quarantine-v2 (R9): a seller's vaccine
+  record (`given_before_purchase`) with no certificate number and no `seller_card_seen`
+  is history only: it counts for no programme (`seller_unverified`, and
+  `counted_dose_clause` for the readers that join templates).
 - **Rounds.** Coverage citing a voided record is removed; so is an open round's credit of a
   live dose that a voided record primed (a pen entered twice, the older copy voided: the
   newer copy may now be a lone dose past its booster date), re-checked by the round's own
@@ -1066,18 +1131,22 @@ the last of the clusters that build what changes them.
 - **Purchased stock.** A dose the seller gave before the purchase (from the seller's
   card) is recorded on the animal with the health form's "Given before this animal was
   bought" (`given_before_purchase`): one bought animal's unlinked vaccine or deworming
-  record with no cost, dated before its purchase date but not before its birth date.
-  The record route refuses the flag for an animal with no purchase date (born on the
-  farm) and for a dose dated on or after the purchase date, which is the farm's own (a
-  dose on the purchase day needs no flag), and the form offers the box only where it
-  applies. The record's meat withdrawal is set from the seller's dose date by the farm's rule; a
+  record with no cost, dated on or before its purchase date (quarantine-v2 R9: the
+  purchase day too) but not before its birth date. The record route refuses the flag for
+  an animal with no purchase date (born on the farm) and for a dose dated after the
+  purchase date, which is the farm's own, and the form offers the box only where it
+  applies. The flag and the 'card seen' tick (`seller_card_seen`) are set when the record
+  is written and never change. The record's meat withdrawal is set from the seller's dose date by the farm's rule; a
   later date on the seller's card raises it, and an earlier one needs the vet's authority.
   One that runs past the purchase holds the sale and cull like any other withdrawal, and
-  one that ended before the purchase matches no sale date. It counts as any other dose, in the
-  course, the herd rounds' credit and the schedule page, and it does not hold back a
-  later purchase-date correction, which
-  only on-farm facts do. The quarantine protocol gives one ET+TT, Goat Pox and FMD dose
-  each. After release, each lone dose gets its booster round in the month its booster
+  one that ended before the purchase matches no sale date. A seller's vaccine with its
+  certificate number or the card seen counts as any other dose, in the course, the herd
+  rounds' credit and the schedule page; one with neither is history only (quarantine-v2
+  R9 (3)); a seller's dose never counts for a quarantine step or its release. A
+  purchase-date correction keeps a flagged record on or before the purchase date: it is
+  refused when the new date would fall before one. The quarantine protocol gives one
+  ET+TT, Goat Pox and FMD dose each, and the ET + TT and FMD boosters. After release, a lone
+  dose (a booster the quarantine could not give) gets its booster round in the month its booster
   date falls if that is by the 8th, otherwise the next month. Released animals added by
   hand to an open booster round are asked for the booster only from a week before its
   date (see Credit).

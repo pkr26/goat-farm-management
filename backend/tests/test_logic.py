@@ -242,12 +242,18 @@ async def complete_quarantine_prerequisites(
             continue
         if task["category"] in {"VACCINE", "DEWORMING"}:
             # herd-round-deferrals-and-spacing: the duty's own (linked) review
-            # leaves out the goats the one deferral rule defers (every duty is
-            # worked today here, so the day-40 FMD waits 7 days for the day-20
-            # ET + Tetanus and closes on an empty set).
+            # leaves out the goats the one deferral rule defers. quarantine-v2
+            # re-baseline: each step is reviewed and recorded on its own day,
+            # as the crew works the protocol (a PPR dose the day of the drench
+            # is held a week by the drench spacing, R11).
             preview = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task["id"]},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": task["id"],
+                    "event_date": task["due_date"],
+                },
                 headers=headers,
             )
             assert preview.status_code == 200, preview.text
@@ -259,6 +265,7 @@ async def complete_quarantine_prerequisites(
                     "expected_animal_ids": preview.json()["target_animal_ids"],
                     "type": task["category"],
                     "task_id": task["id"],
+                    "date": task["due_date"],
                 },
                 headers=headers,
             )
@@ -378,7 +385,8 @@ def test_quarantine_schedule_covers_45_days() -> None:
     batch = PurchaseBatch(farm_id=1, date=date(2026, 3, 1), supplier="Kurnool Traders", count=50)
     batch.id = 7
     schedule = quarantine_schedule(batch)
-    assert len(schedule) == 11
+    # quarantine-v2 re-baseline: the protocol v2's 14 steps (no HS).
+    assert len(schedule) == 14
     # Day 4 deworming is due 3 days after arrival (offset day N -> date + N-1)
     deworm = next(t for t in schedule if t["category"] == "DEWORMING")
     assert deworm["due_date"] == date(2026, 3, 4)
@@ -386,12 +394,14 @@ def test_quarantine_schedule_covers_45_days() -> None:
     last = schedule[-1]
     assert last["due_date"] == date(2026, 4, 14)  # batch.date + 44
     assert "FOUNDATION" in last["title"]
-    # Four live/killed vaccine duties, pairwise separated by >= 10 days
-    # (PPR day 10, ET+TT day 20, Goat Pox day 30, FMD day 40)
+    # quarantine-v2 re-baseline: six vaccine steps on four handling days (day
+    # 4 ET + TT; day 11 PPR, goat pox and FMD; day 25 ET + TT booster; day
+    # 39 FMD booster), each handling day 7 or more days after the last.
     vaccines = [t for t in schedule if t["category"] == "VACCINE"]
-    assert len(vaccines) == 4
-    gaps = [(b["due_date"] - a["due_date"]).days for a, b in pairwise(vaccines)]
-    assert all(g >= 10 for g in gaps)
+    assert len(vaccines) == 6
+    days = sorted({t["due_date"] for t in vaccines})
+    gaps = [(b - a).days for a, b in pairwise(days)]
+    assert all(g >= 7 for g in gaps)
 
 
 def test_resting_flush_switch_at_day_10() -> None:
@@ -588,7 +598,7 @@ async def test_quarantine_batch_creates_45_day_task_set(client: httpx.AsyncClien
     assert all(a["purchase_price"] == 10000.0 for a in stubbed)  # total split evenly
 
     tasks = detail["tasks"]  # ordered by due_date
-    assert len(tasks) == 11
+    assert len(tasks) == 14  # quarantine-v2 re-baseline: the protocol v2's steps
     assert tasks[0]["due_date"] == "2026-03-01"  # day-1 arrival inspection
     assert tasks[-1]["category"] == "BUCKET_MOVE"
     assert tasks[-1]["due_date"] == "2026-04-14"

@@ -46,4 +46,17 @@ async def test_single_animal_purchase_has_one_head_and_the_effective_acquisition
     assert batch["batch"]["total_price"] == 3250.5
     assert batch["animals_total"] == 1
     assert [member["id"] for member in batch["animals"]] == [animal["id"]]
-    assert len(batch["tasks"]) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert len(batch["tasks"]) == await _schedule_rows(listed["id"])
+
+
+async def _schedule_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): a batch's protocol rows as
+    its schedule makes them, never a fixed count."""
+    from app.db import get_sessionmaker
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        return len(quarantine_schedule(bought))

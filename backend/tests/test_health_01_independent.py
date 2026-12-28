@@ -31,6 +31,7 @@ from sqlalchemy import select, text, update
 from app.core.config import Settings
 from app.db import get_sessionmaker
 from app.models import (
+    QUARANTINE_STEP_BY_KEY,
     Animal,
     Farm,
     HealthRound,
@@ -421,9 +422,11 @@ async def test_e2e_purchase_batch_whose_id_contains_the_year_never_cancels_dewor
         for task in await board(client, headers)
         if task["category"] == "DEWORMING" and task["purchase_batch_id"] == 2025
     ]
+    # quarantine-v2 round A, repair 1 re-baseline (S1): the v2 day-4 drench
+    # step's title, from QUARANTINE_STEPS.
     assert [(t["title"], t["due_date"]) for t in deworm_duties] == [
         (
-            "[Batch #2025] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+            f"[Batch #2025] {QUARANTINE_STEP_BY_KEY['quarantine_deworm'].title}",
             "2025-06-04",
         )
     ]

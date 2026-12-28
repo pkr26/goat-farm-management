@@ -494,9 +494,9 @@ const en = {
     "Return-to-heat watch: {tag} — days 18–21 post-service; a standing heat means the service failed; record the observation early",
   "taskGen.pre_kidding_vaccine": "Pre-kidding ET+TT vaccine: {tag}",
   "taskGen.pre_kidding_vaccine_booster": "Pre-kidding ET+TT vaccine booster: {tag}",
-  // health-fu-03: rendered after a pre-kidding ET + TT duty's title when its
-  // batch's day-20 ET + Tetanus falls within 14 days of it, or when the doe
-  // had an ET dose in the 14 days before it.
+  // health-fu-03: rendered after a pre-kidding ET + TT duty's title when a
+  // batch ET + TT step that will dose her falls within 14 days of it, or when
+  // the doe had an ET dose in the 14 days before it.
   "taskGen.pre_kidding_vaccine_batch_et": " (her batch's ET + Tetanus is due {date}: give one dose)",
   "taskGen.pre_kidding_vaccine_recent_et": " (had ET on {date}: ask the vet first)",
   // health-fu-03: the vet's check of an ET dose recorded as already given
@@ -639,27 +639,72 @@ const en = {
   "taskGen.buck_rotation":
     "Rotate/replace buck {tag} — {age_months} months old (inbreeding management)",
   "taskGen.insurance_renewal": "Insurance renewal due: policy {policy_number}",
-  // Every purchase batch gets the same eleven quarantine duties below, so each
-  // renders behind its batch label (lib/task-title.ts BATCH_DUTY_KEYS): two
-  // batches in the ward at once must not look alike. Same prefix as the
-  // backend's English title.
+  // quarantine-v2: a purchase batch's protocol steps (backend models/helpers
+  // QUARANTINE_STEPS). Every batch gets the same scheduled steps, so each
+  // renders behind its batch label (lib/task-title.ts BATCH_DUTY_KEYS): the
+  // batch is what tells one group's day from another's. Same prefix as the
+  // backend's English title. A goat-list step names its goats ({tags}).
   "tasks.batchDutyTitle": "[Batch #{batch_id}] {title}",
   "taskGen.quarantine_arrival_inspection":
-    "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
+    "Day 1: once they have drunk and rested in shade — every goat's temperature, weight, eyelid (FAMACHA), body score and age by teeth; skin, ears, legs, udder or scrotum (pull ticks with gloves), lips, lumps, testicles and feet; then the 10% zinc sulfate footbath (5-10 minutes, then 1 hour on a dry floor); handle quarantine animals LAST (their own boots and tools)",
+  // After the arrival check's text: a journey over 6 hours in April-June.
+  "taskGen.quarantine_arrival_long_hot_journey": " — a long hot journey: the vet checks the batch on days 4 and 11",
+  "taskGen.quarantine_dung_sample":
+    "Day 1: before any drench, one pooled dung sample from 10 goats (every goat if fewer; note the tags) for worm, fluke and coccidia eggs; quarantine dung goes to its own heap",
   "taskGen.quarantine_rest":
-    "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+    "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows",
   // feeding-fu-05: after the rest duty's title, the does recorded there late
   // in pregnancy ({tags}, the duty's title_args.late_pregnant_tags).
   "taskGen.quarantine_rest_late_pregnant": " — late pregnant: {tags}; ask the vet about concentrate",
-  "taskGen.quarantine_deworm": "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+  "taskGen.quarantine_deworm":
+    "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)",
+  "taskGen.quarantine_et_dose1":
+    "Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling as the drench",
   "taskGen.quarantine_liver_tonic": "Days 5–9: liver tonic in water + Vitamin AD3E injection",
-  "taskGen.quarantine_ppr_vaccine": "Day 10: vaccinate PPR (live viral, SC)",
-  "taskGen.quarantine_fecal_exam":
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
-  "taskGen.quarantine_et_tetanus_vaccine": "Day 20: vaccinate ET + Tetanus (toxoid, SC)",
-  "taskGen.quarantine_goat_pox_vaccine": "Day 30: vaccinate Goat Pox (live viral, SC)",
-  "taskGen.quarantine_prerelease_review": "Day 30: fecal recheck + clinical review before release",
-  "taskGen.quarantine_fmd_vaccine": "Day 40: vaccinate FMD (killed, SC)",
+  "taskGen.quarantine_ppr_vaccine":
+    "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises",
+  "taskGen.quarantine_goat_pox_vaccine":
+    "Day 11: Goat Pox vaccine (live), 1 ml under the skin on the other side of the neck, for the goats listed: males and females under 3 months",
+  "taskGen.quarantine_fmd_vaccine":
+    "Day 11: FMD dose 1 (killed), 1 ml deep in the neck muscle, for the goats listed — only a fever or a sick goat waits",
+  "taskGen.quarantine_dung_counts":
+    "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count",
+  "taskGen.quarantine_hs_vaccine": "Day 18: HS dose 1 (killed), 1 ml under the skin, for the goats listed",
+  "taskGen.quarantine_et_booster":
+    "Day 25: ET + TT booster, 2 ml under the skin, for the goats listed (their first dose is 14 or more days old)",
+  "taskGen.quarantine_vet_visit":
+    "Day 30: vet visit — brucellosis blood test of every female 6 months+ and breeding male; scan every female 3 months+; eyelid and body score; check the males are still penned apart",
+  "taskGen.quarantine_fmd_booster":
+    "Day 39: FMD booster, 1 ml deep in the neck muscle, for the goats listed (their first dose is 21 or more days old)",
+  "taskGen.quarantine_hs_booster": "Day 39: HS dose 2 (killed), 1 ml under the skin, for the goats listed",
+  // Created by a result: the fluke drench and the re-drench.
+  "taskGen.quarantine_fluke_drench":
+    "Fluke drench: triclabendazole by mouth, by each goat's own weight, for the goats listed — no vaccine today",
+  "taskGen.quarantine_redrench":
+    "Re-drench after a failed worm count: the four drugs again by each goat's own weight, one after another (oral moxidectin for ivermectin if you have it; no levamisole for a doe whose udder is filling)",
+  // Goat lists: the catch-ups the plan books, the drench of a goat that could
+  // not drink, and the follow-up of a one-vaccine ET + TT record.
+  "taskGen.quarantine_drench_catch_up":
+    "Quarantine drench catch-up (the four drugs by each goat's weight, by mouth; no levamisole for a doe whose udder is filling): {tags}",
+  "taskGen.quarantine_catch_up_ppr": "PPR catch-up in quarantine (live, 1 ml under the skin): {tags}",
+  "taskGen.quarantine_catch_up_goat_pox":
+    "Goat Pox catch-up in quarantine (live, 1 ml under the skin, other side of the neck): {tags}",
+  "taskGen.quarantine_catch_up_fmd": "FMD dose 1 catch-up in quarantine (1 ml deep in the neck muscle): {tags}",
+  "taskGen.quarantine_catch_up_fmd_booster":
+    "FMD booster catch-up in quarantine (1 ml deep in the neck muscle): {tags}",
+  "taskGen.quarantine_catch_up_et": "ET + TT dose 1 catch-up in quarantine (2 ml under the skin): {tags}",
+  "taskGen.quarantine_catch_up_et_booster":
+    "ET + TT booster catch-up in quarantine (2 ml under the skin): {tags}",
+  "taskGen.quarantine_catch_up_hs": "HS catch-up in quarantine (1 ml under the skin): {tags}",
+  "taskGen.quarantine_tt_follow_up":
+    "Tetanus (TT) follow-up in quarantine (her last dose had no tetanus): {tags}",
+  "taskGen.quarantine_et_follow_up": "ET follow-up in quarantine (her last dose had no ET): {tags}",
+  // The vet's looks: a goat not drinking on two drench days, and a dose no
+  // handling day in quarantine can give.
+  "taskGen.quarantine_not_drinking_vet":
+    "Vet: {tag} in quarantine has not drunk on two drench days — a hospital-pen case: see her today; she is drenched once she drinks",
+  "taskGen.quarantine_unplanned_dose_vet":
+    "Vet: {tag} in quarantine owes {programmes} and no handling day by {last_date} can give it — decide her doses",
   "taskGen.quarantine_release": "Day 45: 10% zinc sulfate footbath → release to the {bucket} pen",
   // animals-01 / UI decision 7: bought males leave quarantine for Male kids,
   // never the doelings' Foundation pen. The _males key is a male batch's
@@ -702,6 +747,10 @@ const en = {
   "taskGen.programme.johnes": "Johne's Disease",
   "taskGen.programme.anthrax": "Anthrax",
   "taskGen.programme.anti_coccidial": "Anti-coccidial drench",
+  // quarantine-v2: a quarantine goat's owed course boosters (the vet duty's
+  // {programmes}, services/quarantine_plan PLAN_ORDER).
+  "taskGen.programme.et_booster": "ET booster",
+  "taskGen.programme.fmd_booster": "FMD booster",
 
   // ---------- auth (login / register / brand panel) ----------
   "auth.welcomeBack": "Welcome back",
@@ -888,8 +937,8 @@ const en = {
   // record, so nothing typed below the review is kept.
   "health.form.closeSavesNothing": "Nothing typed below is saved: this only closes the duty.",
   // health-fu-03: a second ET-giving dose within 14 days of another (the
-  // herd's ET, the quarantine's day-20 ET + Tetanus, the pre-kidding
-  // ET + TT) is saved only with this box ticked.
+  // herd's ET, the quarantine's ET + TT steps, the pre-kidding ET + TT)
+  // is saved only with this box ticked.
   "health.form.etRepeatAck": "The vet ordered another ET dose",
   // health-fu-03: the honest other answer: the dose was given already, and
   // no vet ordered it. The record is saved as given and the vet gets a
@@ -909,6 +958,28 @@ const en = {
   "health.review.preKiddingEtOverlap":
     "Pregnant: her pre-kidding ET + TT is due on {date}. Give one ET dose, record it once, and ask the vet which.",
   "health.review.hadPreKiddingEt": "Had pre-kidding ET + TT on {date}",
+  // quarantine-v2 (I3, R8, R10): a quarantine step's review: the goats its
+  // list leaves out and why, an earlier drench (kept and marked), a booster
+  // step's dose from another list, and the 'not drinking' tick.
+  "health.review.notListedHeading": "Not on this list today:",
+  "health.review.notListedBelowAge":
+    "{tag}: too young for {component} until {date}; the app lists her again once she is old enough",
+  "health.review.notListedNotApplicable":
+    "{tag}: not old enough for {component} before her quarantine ends ({date}); the herd rounds give it later",
+  "health.review.notListedBelowDrenchAge":
+    "{tag}: under 2 months, no quarantine drench today (2 months old on {date})",
+  "health.review.notListedFullDrench":
+    "{tag}: already had the full quarantine drench on {date}; not dosed again",
+  "health.review.notListedBoosterNotDue": "{tag}: {component} booster not due until {date}",
+  "health.review.notListedNoFirstDose": "{tag}: no first {component} dose yet, so no booster",
+  "health.review.notListedCourseComplete": "{tag}: {component} course complete (booster given on {date})",
+  "health.review.notListedOther": "{tag}: not on this list today",
+  "health.review.drenchMarked":
+    "{tag} was drenched on {date} since arrival; she stays on the list for the full quarantine drench",
+  "health.review.drenchMarkedProduct":
+    "{tag} had {product} on {date} since arrival; she stays on the list for the full quarantine drench",
+  "health.review.boosterMarked": "{tag}'s {component} dose on {date} came from another list; this is her booster",
+  "health.review.drenchLater": "Not drinking: drench later",
   // health-fu-03: a listed animal with an ET-giving dose within 14 days of
   // the record's date, before anyone doses ({date} is that dose's date).
   "health.review.recentEt": "Had an ET dose on {date}: no second ET dose unless the vet orders it.",
@@ -950,13 +1021,18 @@ const en = {
     "the Bakrid lot in the weeks before Bakrid;",
   "health.vaxGuide.reason.spacing":
     "FMD within a week of an ET, tetanus or Black Quarter dose (a kid given or listed for ET this month: FMD in next month's kids' round; a Bakrid sale male in the week before his 60 days without FMD: his FMD first, his ET a week later);",
+  // quarantine-v2 (R11, R32): the quarantine drench spacing and the release day.
+  "health.vaxGuide.reason.quarantineDrench":
+    "in quarantine, PPR, goat pox, FMD, HS or CCPP within a week before or after a drench, or while her quarantine drench is still owed;",
+  "health.vaxGuide.reason.releasedToday":
+    "a goat leaving quarantine today (no vaccine on her release day);",
   "health.vaxGuide.reason.marketReady":
     "males ready for sale (no FMD);",
   // dated-repeats-and-young-stock-guards: the kids' second-dose season.
   "health.vaxGuide.reason.secondDoseSeason":
     "a second PPR or goat pox dose after a first one under 6 months, from June to September (given from 10 October);",
   "health.vaxGuide.reason.notFit":
-    "a goat marked not fit in the last 2 weeks (1 week for a fever on a quarantine dose).",
+    "a goat marked not fit in the last 2 weeks (in quarantine 1 week: after a fever or illness on a batch dose, or after an earlier failed check on a live one).",
   "health.vaxGuide.step2":
     "Pen the listed goats in the shade, in the cool of the morning (before 9-10 am in the hot months), with the vaccines in the cold box (step 5). Look at each one: eyelid colour 4 or 5 on the FAMACHA card (scored by the trained scorer), swelling under the jaw, very thin (body score under 2), dull or sick. Take the temperature of any goat that is dull, off feed, coughing, has a runny nose or eyes, or is scouring, after she has rested in the shade: 40.0 °C or more is a fever.",
   // herd-vaccines-01-cadence: the live vial and needle rules moved to step 5's
@@ -964,7 +1040,7 @@ const en = {
   "health.vaxGuide.step3":
     "PPR and goat pox are live vaccines: any of these signs means no vaccine today. FMD, ET, ET + TT and other killed vaccines: only a fever or a sick goat waits.",
   "health.vaxGuide.step4":
-    "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. The same day:",
+    "Tick each such goat and tap 'Not fit today' with the signs you saw, before you record. The app keeps her off every vaccine those signs stop for 2 weeks, asks for her again at the first 1st or 15th after that, and asks the vet to examine her if she fails a second time. A goat in quarantine is asked for again on a catch-up list on a handling day instead (days 11 → 25 → 32 → 39). The same day:",
   "health.vaxGuide.step4Drench":
     "eyelid 4-5, bottle jaw or very thin: deworm her now on her own record, by the Five Point Check (a goat in the quarantine pen: tell the owner, and do not deworm her from the list);",
   "health.vaxGuide.step4Fever":
@@ -980,7 +1056,7 @@ const en = {
   "health.vaxGuide.step5Cold":
     "before you open a vial, check its expiry date and that it was kept cold; a dried PPR or goat pox vial must still pull its diluent in (if it does not, do not use it); keep FMD and ET + TT bottles cold but never frozen, with a cloth or card between them and the ice packs, and throw away a bottle that froze;",
   "health.vaxGuide.step5Live":
-    "PPR and goat pox: chill the diluent in the ice box first; mix a vial with its own diluent only once the listed goats are in the pen, keep it on ice in the shade, use it within 1 hour (never after 2 hours) and throw away what is left; never put spirit or disinfectant in the syringe, on the needle or on the skin;",
+    "PPR and goat pox: chill the diluent in the ice box first; mix a vial with its own diluent only once the listed goats are in the pen, keep it on ice in the shade, use it within 1 hour (never after 2 hours) and throw away what is left; never put spirit or disinfectant in the syringe, on the needle or on the skin; in quarantine, give them only under the registered vet's supervision;",
   "health.vaxGuide.step5Needle":
     "one person holds the goat while the other injects; a new needle for every goat, and a new or boiled syringe for each vaccine (never two vaccines in one syringe); never push a used needle back into a bottle or put its cap back on by hand;",
   "health.vaxGuide.step5Site":
@@ -992,11 +1068,11 @@ const en = {
   "health.vaxGuide.step5NeedleStick":
     "a needle prick on yourself: wash it at once with soap and water; after an oil vaccine (the FMD oil vaccine, or any label that says oil) stop work and go to a doctor at once, even for a tiny prick, with the vaccine's label, and go back if the pain lasts more than 12 hours.",
   "health.vaxGuide.step6":
-    "Before you record, leave out, with the reason, every listed goat you did not vaccinate (not found, tag unreadable, ran off before her dose): the app asks for her at the next 1st or 15th.",
+    "Before you record, leave out, with the reason, every listed goat you did not vaccinate (not found, tag unreadable, ran off before her dose): the app asks for her at the next 1st or 15th (a goat in quarantine: on a catch-up list on the batch's next handling day).",
   "health.vaxGuide.step7":
     "Record the list, with the vaccine you used (for ET, the ET + TT vaccine), its batch number and expiry date, while you watch the goats: keep the vaccinated goats in the shade, with water, where you can see them for 1 hour after the last injection. A goat that falls down, gasps for breath, swells at the face or froths at the mouth: use the vet's reaction kit at once, as the vet showed you, then phone the vet. In the days after, a mild fever after PPR is expected; tell the owner the same day about a hot or spreading swelling, a goat off her feed, or a doe that aborts within 30 days of a vaccine.",
   "health.vaxGuide.step8":
-    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed: work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists, give the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
+    "Goats left out come back on an 'Owed doses' list on the 1st or 15th once their reason has passed (in quarantine, on the batch's catch-up list on a handling day: 11, 18, 25, 30, 32, 39 or 53, then every 7 days): work it the same way. At a government camp, open the review for that vaccine and present only the goats it lists, give the team the farm's own new needles, one for every goat, and watch those goats for 1 hour too. If a goat the app left out was vaccinated anyway (by a camp team, on the vet's order, or before the app left her out), tick 'Vaccinated anyway' beside her name when you record, so her dose is saved.",
   // Shown under the guide's title, open or closed.
   "health.vaxGuide.reminder":
     "A new needle for every goat; watch the goats for 1 hour after the last injection.",
@@ -1083,6 +1159,18 @@ const en = {
     "Bakrid sale male: his FMD goes first (due from {fmd_due}, by {fmd_by}); this vaccine waits 7 days after it",
   "health.deferral.secondDoseSeason":
     "A second {programme} dose after a first one under 6 months: never given from June to September (a camp or outbreak team's dose already given: tick 'Vaccinated anyway')",
+  // quarantine-v2 (H08-GAP, R11): the quarantine drench spacing's variants;
+  // (OD-18 3.3, R32) the release day.
+  "health.deferral.quarantineDrench":
+    "In quarantine: no PPR, goat pox, FMD, HS or CCPP within a week of her drench",
+  "health.deferral.quarantineDrenchDose":
+    "In quarantine, drenched on {on}: no PPR, goat pox, FMD, HS or CCPP for 7 days after a drench",
+  "health.deferral.quarantineDrenchListed":
+    "In quarantine, her drench is due ({due}): this vaccine waits until 7 days after it",
+  "health.deferral.quarantineDrenchOwed":
+    "In quarantine, her quarantine drench is owed (since {since}): this vaccine waits until 7 days after it",
+  "health.deferral.releasedToday":
+    "Left quarantine today ({on}): no vaccine on her release day",
   "health.deferral.fitness":
     "Marked not fit on {marked_on} ({signs}): waits for a re-check",
   "health.deferral.unknown":
@@ -1265,6 +1353,9 @@ const en = {
   "health.form.componentsLabel": "Vaccines given in this dose",
   "health.form.componentsHint":
     "This duty's vaccine gives both in one dose. Untick one only if it was not given.",
+  // quarantine-v2 (H06-PARTIAL, R24): a quarantine ET + TT step.
+  "health.form.componentsPartialHint":
+    "This duty's vaccine gives both in one dose. If only one was given, untick the other: the app lists these goats for it tomorrow.",
   "health.form.doseLabel": "Dose",
   "health.form.dosePlaceholder": "e.g. 1 ml",
   "health.form.routeLabel": "Route",
@@ -1340,7 +1431,12 @@ const en = {
   // purchase. The hint says how the rounds count it.
   "health.form.givenBeforePurchase": "Given before this animal was bought (seller's record)",
   "health.form.givenBeforePurchaseHint":
-    "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts like a dose given on the farm, by each round's own rule: a round still asks when the dose was given too young or is no longer recent.",
+    "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. A seller's vaccine counts for its course and the rounds, by each round's own rule, only with its certificate number or the card seen (otherwise it is kept as history only); a seller's dose never counts for a quarantine duty.",
+  // quarantine-v2 (R9 (3)): a seller's vaccine counts only with its card or a
+  // certificate number; without either it is history only.
+  "health.form.sellerCardSeen": "I saw the seller's vaccination card for this dose",
+  "health.form.sellerHistoryOnly":
+    "Without a certificate number or the seller's card, this vaccine is kept as history only: it counts for no course, booster or round.",
   "health.form.loadingDuties": "Loading linked duties…",
   "health.form.dutiesLoadFailed": "Could not load linked duties.",
   "health.form.retryDuties": "Retry linked duties",
@@ -1387,6 +1483,15 @@ const en = {
   "health.toast.recordedForOne": "Health event recorded for {count} animal.",
   "health.toast.recordedForMany": "Health event recorded for {count} animals.",
   "health.toast.dutyClosedAlreadyDosed": "Duty closed: every animal already had the dose.",
+  // quarantine-v2 round A, repair 1 (INV2): an empty close of a quarantine
+  // step whose list needed nobody today, or whose left-out goats are owed it
+  // later; and a drench record that dosed nobody (every listed goat not
+  // drinking today).
+  "health.toast.dutyClosedNobodyDue": "Duty closed: no goat on its list needed this dose today.",
+  "health.toast.dutyClosedDeferred":
+    "Duty closed with no dose today: the goats left out get it later (on their catch-up day, or after release).",
+  "health.toast.drenchLaterOnly":
+    "Saved with no drench today: {tags} not drinking — on tomorrow's drench catch-up.",
   "health.toast.chunkRecorded":
     "Health event recorded for {count} animals. More listed animals in this pen still need it.",
   "health.toast.saveFailed": "Could not save the health event.",
@@ -1402,6 +1507,7 @@ const en = {
   "health.validation.pickDuty": "Pick a valid duty",
   "health.validation.componentsBoth":
     "This duty closes only when both were given. If only one was given, ask the vet first. Then record it without the linked duty, choosing the one given, ‘Enterotoxaemia (ET)’ or ‘Tetanus (TT)’, in ‘Schedule/template name’.",
+  "health.validation.componentsOne": "Tick the vaccine given: ET, tetanus (TT), or both.",
   "health.validation.dateFuture": "Date cannot be in the future",
   "health.validation.nextDueAfterEvent": "Next due date must be after the event date",
   "health.validation.nameSchedule": "Name the schedule used for a next-due date",
@@ -2579,6 +2685,10 @@ const en = {
   // server cannot read and without both vaccines ticked.
   "serverErrors.combinedTargetUnreadable":
     "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the app could not find either name in the disease target. Write both (for example ET + TT), leave it empty, or tick both vaccines.",
+  // quarantine-v2 (H06-PARTIAL), repair 3: a quarantine ET + TT step recorded
+  // with one vaccine ticked and a product that gives the other too.
+  "serverErrors.oneVaccineProduct":
+    "Not recorded: the vaccine you chose gives more than the one vaccine you ticked (an ET + TT vial gives both ET and Tetanus (TT)). If you gave that vial, tick both vaccines. If you gave only one vaccine, choose the vial of that vaccine alone.",
   "serverErrors.feedPriceNeedsFinance": "Only someone who records money can enter a feed price.",
   "serverErrors.feedingVoidNotAllowed":
     "Only a manager can cancel another worker's entry or one from an earlier day.",
@@ -2633,7 +2743,19 @@ const en = {
   // health-fu-04: the record route refused the seller's box for an animal
   // with no purchase date (born on the farm), or a dose dated on or after it.
   "serverErrors.beforePurchaseNotBought":
-    "Only a bought animal's dose, dated before its purchase date, can be marked ‘Given before this animal was bought’. Untick the box.",
+    "Only a bought animal's dose, dated on or before its purchase date, can be marked ‘Given before this animal was bought’. Untick the box.",
+  // quarantine-v2: the seller's card, the drench-later ticks, the quarantine
+  // pen's vaccines and a quarantine goat's round addition near her drench.
+  "serverErrors.sellerCardScope":
+    "‘I saw the seller's card’ goes only with ‘Given before this animal was bought’. Untick it.",
+  "serverErrors.drenchLaterScope":
+    "‘Not drinking: drench later’ is only for a quarantine drench duty's list.",
+  "serverErrors.drenchLaterNotListed":
+    "A goat ticked ‘Not drinking: drench later’ is no longer on this drench's list. Review the list again.",
+  "serverErrors.quarantinePenVaccine":
+    "The quarantine pen's bought goats get their vaccines from their batch's quarantine duties: record the dose from the duty, or one goat at a time.",
+  "serverErrors.quarantineAdditionNearDrench":
+    "A goat you picked is in purchase-batch quarantine within a week of her quarantine drench (or her drench is still owed): her quarantine duties give this vaccine after it.",
   // hfu-10: the pen write would record a product twice the same day.
   "serverErrors.sameDayRepeat":
     "Some of these animals already have this product recorded for this date. Review the pen again.",
@@ -3710,7 +3832,7 @@ const en = {
   "purchases.detail.purposeSire": "Bought as breeding bucks",
   "purchases.dialog.title": "New purchase batch",
   "purchases.dialog.createAnimalsHint":
-    "Animal stubs and the 45-day, 11-step quarantine protocol (arrival inspection → rest/electrolytes → deworm → liver tonic+AD3E → PPR → ET+TT → Goat Pox → FMD → day-13 fecal → day-30 fecal recheck → day-45 footbath/release) will be auto-created. ",
+    "Animal stubs and the 45-day quarantine protocol will be created: day 1 arrival check, dung sample and rest → day 4 four-drug drench and ET + TT → days 5-9 liver tonic + AD3E → day 11 PPR, goat pox (males and young females) and FMD → day 18 dung counts → day 25 ET + TT booster → day 30 vet visit (females and breeding bucks) → day 39 FMD booster → day 45 footbath and release. Goats left out of a dose get it on a later handling day. ",
   "purchases.dialog.noAnimalsHint":
     "With animal-stub creation off, this records only the batch and any purchase expense; it creates no quarantine protocol tasks. ",
   "purchases.dialog.expenseHint":

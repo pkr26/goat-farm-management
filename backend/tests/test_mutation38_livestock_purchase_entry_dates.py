@@ -58,4 +58,17 @@ async def test_managed_purchase_weight_respects_explicit_or_default_acquisition_
     batch = await client.get(f"/api/purchases/{batch_id}", headers=headers)
     assert batch.status_code == 200, batch.text
     assert batch.json()["batch"]["date"] == arrival.isoformat()
-    assert len(batch.json()["tasks"]) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert len(batch.json()["tasks"]) == await _schedule_rows(batch_id)
+
+
+async def _schedule_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): a batch's protocol rows as
+    its schedule makes them, never a fixed count."""
+    from app.db import get_sessionmaker
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        return len(quarantine_schedule(bought))

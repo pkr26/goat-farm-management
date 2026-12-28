@@ -152,12 +152,13 @@ async def require_purchase_before_recorded_facts(
     same row lock, so the earliest-fact boundary cannot change between this
     check and synchronising the animal and its initial bucket placement.
 
-    A health event dated before the animal's current purchase date is a
-    seller's record (hfu-16: only given_before_purchase writes one), not
-    something that happened on this farm. ``seller_records_bind=False`` (a
-    purchase-date correction) leaves those out, so recording the seller's
-    dose does not freeze the purchase date; an estimated birth date still
-    cannot follow them.
+    A seller's record (quarantine-v2, R9 (5): health_events.given_before_purchase,
+    the stored flag, never 'dated before the purchase date') is not something
+    that happened on this farm. ``seller_records_bind=False`` (a purchase-date
+    correction) leaves those out, so recording the seller's dose does not
+    freeze the purchase date; an estimated birth date still cannot follow
+    them. A correction never moves the purchase date before a seller's dose
+    either: a dose given before the purchase stays on or before it.
     """
     breeding_facts = (
         select(
@@ -190,10 +191,25 @@ async def require_purchase_before_recorded_facts(
         .scalar_subquery()
     )
     seller_records_excluded = (
-        [HealthEvent.date >= animal.purchase_date]
-        if not seller_records_bind and animal.purchase_date is not None
-        else []
+        [HealthEvent.given_before_purchase.is_(False)] if not seller_records_bind else []
     )
+    if not seller_records_bind:
+        latest_seller_dose = (
+            await db.execute(
+                select(func.max(HealthEvent.date)).where(
+                    HealthEvent.farm_id == animal.farm_id,
+                    HealthEvent.animal_id == animal.id,
+                    HealthEvent.given_before_purchase.is_(True),
+                    live_health_event(),
+                )
+            )
+        ).scalar_one_or_none()
+        if latest_seller_dose is not None and purchase_date < latest_seller_dose:
+            raise ValueError(
+                f"{field_name} cannot precede {animal.tag_number}'s dose given before purchase "
+                f"on {latest_seller_dose.isoformat()}: a seller's dose stays on or before the "
+                "purchase date"
+            )
     first_health = (
         select(func.min(HealthEvent.date))
         .where(

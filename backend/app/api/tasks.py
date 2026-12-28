@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
 from ..models import (
+    QUARANTINE_STEP_BY_KEY,
     VERIFICATION_REQUIRED_CATEGORIES,
     Animal,
     AnimalStatus,
@@ -39,6 +40,7 @@ from ..models import (
     Farm,
     FarmMembership,
     PurchaseBatch,
+    QuarantineStepKind,
     Role,
     Task,
     TaskCategory,
@@ -1150,6 +1152,17 @@ async def skip(
         if (
             task.auto_generated
             and task.purchase_batch_id is not None
+            and not (
+                # quarantine-v2 (R38 (2)): the owner may skip a conditional
+                # or goat-list step (a catch-up booked in error, a follow-up
+                # she decides against) with a reason; the release accepts it
+                # and its doses stay owed. Scheduled steps and the release
+                # never.
+                farm.owner_id == user.id
+                and (step := QUARANTINE_STEP_BY_KEY.get(task.title_key or "")) is not None
+                and step.kind != QuarantineStepKind.SCHEDULED
+                and locked_batch_id == task.purchase_batch_id
+            )
             and (
                 locked_batch_id != task.purchase_batch_id
                 or await _batch_quarantine_occupied(db, farm, task.purchase_batch_id)

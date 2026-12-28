@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import Animal, BucketMove, HealthEvent, Task
+from app.models import Animal, BucketMove, HealthEvent, PurchaseBatch, Task, quarantine_schedule
 
 from .conftest import owner_with_farm
 from .test_health_extended import (
@@ -44,7 +44,11 @@ async def test_release_rejects_each_legacy_provenance_fault_or_single_movement_h
                 )
             ).scalars()
         )
-        assert len(prerequisites) == 10
+        # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): every row
+        # of the batch's schedule but its release.
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        assert len(prerequisites) == len(quarantine_schedule(bought)) - 1
         assert all(
             row.status in {"DONE", "VERIFIED"} and row.completed_at is not None
             for row in prerequisites
@@ -56,18 +60,15 @@ async def test_release_rejects_each_legacy_provenance_fault_or_single_movement_h
                 )
             ).scalars()
         )
-        # herd-round-deferrals-and-spacing re-baseline: two of the four vaccine
-        # duties close with no dose: the one deferral rule leaves the bought
-        # doe out of goat pox (she may be in kid) and out of FMD (recorded the
-        # same day as her ET + TT dose, FMD waits 7 days); both stay owed.
-        assert sorted(row.type for row in health) == [
-            "DEWORMING",
-            "VACCINE",
-            "VACCINE",
-        ]
+        # quarantine-v2 round A, repair 1 re-baseline (S1): each step on its
+        # own day: the drench and ET + TT dose 1 (day 4), PPR and FMD dose 1
+        # (day 11, a week after them), the ET + TT booster (day 25) and the
+        # FMD booster (day 39); the bought doe (she may be in kid) gets no
+        # goat pox, whose step closes with no dose.
+        assert sorted(row.type for row in health) == ["DEWORMING"] + ["VACCINE"] * 5
         assert sorted(
             str(row.schedule_template_name) for row in health if row.type == "VACCINE"
-        ) == ["Enterotoxaemia (ET)", "PPR"]
+        ) == ["Enterotoxaemia (ET)", "Enterotoxaemia (ET)", "FMD", "FMD", "PPR"]
         release = await db.get(Task, release_id)
         animal = await db.get(Animal, animal_id)
         assert release is not None and animal is not None

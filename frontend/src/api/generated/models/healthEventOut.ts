@@ -49,6 +49,8 @@ export interface HealthEventOut {
   course_days?: number | null;
   manure_heap_until?: string | null;
   medicine_cautions?: string[];
+  given_before_purchase?: boolean;
+  seller_card_seen?: boolean;
   dosed_on?: string | null;
   no_medicine_given?: boolean;
   products?: HealthEventProductOut[];

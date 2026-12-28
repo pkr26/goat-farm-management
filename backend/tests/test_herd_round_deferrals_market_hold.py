@@ -1745,16 +1745,21 @@ async def test_a_late_issued_round_holds_a_market_male_from_the_day_it_is_issued
     """Calendar on; PPR and young-stock rounds off. A farm created on 10 Feb
     2027 buys its first stock on 15 Feb: two males of 7 months (born 15 Jul
     2026) whose seller's cards show a full FMD course (15 Nov and 13 Dec
-    2026). On the day-40 FMD duty R is marked FEVER 40.6 (a BATCH FITNESS
-    row owed from 3 Apr) and left out; the other is dosed and the duty
-    closes. Every other protocol duty is done (no withdrawal recorded), R
+    2026). On the day-11 FMD dose 1 step R is marked FEVER 40.6 (a BATCH
+    FITNESS row owed 7 days later) and left out; the other is dosed and the
+    step closes. Every other protocol duty is done (no withdrawal recorded), R
     weighs 24.5 kg on 1 Apr and the release is completed on 2 Apr. The 2 Apr
     sweep issues the March FMD round late and leaves R out as market-ready,
     owed from 1 Jun (MARKET outranks FITNESS on a herd list); the batch's
     FITNESS row stays; the sweep commits (rows read back in a fresh session,
     no IntegrityError). 15 Apr lists R on no owed FMD round. Mechanics only:
     quarantine-v2's release conditions (the OD-18 re-check) must gate a
-    feverish goat's release.
+    feverish goat's release. quarantine-v2 round A, repair 1 re-baseline (S1,
+    S2, S5): the FMD step is day 11's; the day-4 drench and ET + TT dose 1 are
+    recorded first (an open or unrecorded one would hold the FMD dose by R7 and
+    R11 instead of the fever, and the planner books what was not given), and
+    the seller's FMD doses carry their card (an uncarded seller dose counts for
+    nothing).
 
     matrix: HRDS-S-LATE-ROUNDS-BACKFILL
     """
@@ -1804,6 +1809,7 @@ async def test_a_late_issued_round_holds_a_market_male_from_the_day_it_is_issued
                     "disease_target": FMD,
                     "date": on.isoformat(),
                     "given_before_purchase": True,
+                    "seller_card_seen": True,
                 },
                 headers=headers,
             )
@@ -1811,15 +1817,38 @@ async def test_a_late_issued_round_holds_a_market_male_from_the_day_it_is_issued
     (fmd_duty,) = [
         task for task in await batch_tasks(batch_id) if task.title_key == "quarantine_fmd_vaccine"
     ]
-    # The earlier protocol duties are done by day 40 (an open ET + TT duty
-    # would hold the FMD dose by R7 instead of the fever).
+    # The earlier protocol duties are done by day 11: the day-4 drench and
+    # ET + TT dose 1 recorded on day 4, the rest marked done.
+    day_4 = d(2027, 2, 18)
+    pin_routes(monkeypatch, day_4)
+    for key in ("quarantine_deworm", "quarantine_et_dose1"):
+        (step,) = [task for task in await batch_tasks(batch_id) if task.title_key == key]
+        done = await record_reviewed_batch_duty(
+            client,
+            headers,
+            {
+                "scope": "batch",
+                "purchase_batch_id": batch_id,
+                "task_id": step.id,
+                "type": step.category,
+                "product_name": "Fenbendazole" if step.category == "DEWORMING" else "ET + TT",
+                **(
+                    {"disease_target": "Enterotoxaemia (ET) + Tetanus (TT)"}
+                    if step.category == "VACCINE"
+                    else {}
+                ),
+                "date": day_4.isoformat(),
+            },
+        )
+        assert done.status_code == 201, (key, done.text)
     async with get_sessionmaker()() as db:
         await db.execute(
             update(Task)
             .where(
                 Task.purchase_batch_id == batch_id,
                 Task.due_date < fmd_duty.due_date,
-                Task.category != "BUCKET_MOVE",
+                Task.category == "QUARANTINE",
+                Task.status == "PENDING",
             )
             .values(status="DONE", completed_at=datetime(2027, 3, 20, 6, 30))
         )

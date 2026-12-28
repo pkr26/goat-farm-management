@@ -105,6 +105,7 @@ def test_a_pre_kidding_record_is_a_dose_of_its_course_et_and_tetanus() -> None:
             product_name=None,
             disease_target=record.get("target"),
             programmes=SEEDED_PROGRAMMES,
+            seller_unverified=False,
         )
 
     all_three = tuple(sorted((PRE_KIDDING, ET, TT)))

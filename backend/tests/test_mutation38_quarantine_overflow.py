@@ -42,7 +42,7 @@ async def test_extra_legacy_batch_duty_refuses_quarantine_history_override(
     batch = await make_batch(client, owner, count=1, create_animals=True)
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
-    assert len(detail.json()["tasks"]) == 11
+    assert len(detail.json()["tasks"]) == 14  # quarantine-v2 re-baseline: the v2 steps
     animal_id = int(detail.json()["animals"][0]["id"])
     if direction == "reentry":
         correction = await client.post(
@@ -94,7 +94,7 @@ async def test_proven_protocol_overflow_does_not_lock_another_legacy_duty(
     batch = await make_batch(client, owner, count=1, create_animals=True)
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
-    assert len(detail.json()["tasks"]) == 11
+    assert len(detail.json()["tasks"]) == 14  # quarantine-v2 re-baseline: the v2 steps
     animal_id = int(detail.json()["animals"][0]["id"])
     await _extra_legacy_task(farm_id, int(batch["id"]), "first proves overflow")
     unrelated_to_proof = await _extra_legacy_task(

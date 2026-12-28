@@ -148,6 +148,10 @@ async def work_protocol(
     for duty in duties:
         if duty.category == "BUCKET_MOVE":
             release_id = duty.id
+        elif duty.status != "PENDING":
+            # quarantine-v2 round A, repair 1: a step already worked (or
+            # closed by the protocol itself) is left as it is.
+            continue
         elif duty.category == "QUARANTINE":
             done = await client.post(f"/api/tasks/{duty.id}/complete", headers=headers)
             assert done.status_code == 200, done.text
@@ -733,7 +737,9 @@ async def test_two_batches_each_get_their_own_catch_up_round(
     # B, still in quarantine, is left to a later round by A's catch-up.
     panel = await progress(client, headers, catch_up_a.id)
     assert (panel["quarantine_animals"], panel["quarantine_joins_on_release"]) == (2, False)
-    await dose_round(client, headers, catch_up_a.id, "CCPP", RELEASE_DUE)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): no
+    # vaccine on the release day; the catch-up doses them the next day.
+    await dose_round(client, headers, catch_up_a.id, "CCPP", RELEASE_DUE + timedelta(days=1))
     assert (await task_row(catch_up_a.id)).status == "DONE"
 
     await release(client, headers, monkeypatch, release_b, RELEASE_DUE + timedelta(days=2))
@@ -1069,7 +1075,9 @@ async def test_catch_up_round_outlives_the_terminal_duty_purge_with_its_evidence
     await dose_round(client, headers, ccpp, "CCPP", date(2026, 1, 10))
     await release(client, headers, monkeypatch, release_id, RELEASE_DUE)
     (catch_up,) = await catch_ups(farm_id)
-    await dose_round(client, headers, catch_up.id, "CCPP", RELEASE_DUE)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): dosed the
+    # day after the release.
+    await dose_round(client, headers, catch_up.id, "CCPP", RELEASE_DUE + timedelta(days=1))
     assert (await task_row(catch_up.id)).status == "DONE"
 
     aged = utcnow() - timedelta(days=500)

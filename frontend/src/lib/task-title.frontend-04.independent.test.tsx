@@ -2,7 +2,8 @@
  * frontend-04 independent verification (round 1): quarantine duty titles name
  * their purchase batch (fe-i18n-telugu-1).
  *
- * Every purchase batch gets the same eleven protocol duties, so the batch is
+ * Every purchase batch gets the same protocol duties (quarantine-v2: its
+ * scheduled steps), so the batch is
  * the only thing that tells two groups in the quarantine ward apart. These
  * cases attack the resolver from the payloads the backend really sends
  * (GET /api/tasks TaskOut and GET /api/purchases/{id} QuarantineScheduleTaskOut,
@@ -18,28 +19,28 @@ import te from "@/lib/i18n/te";
 
 import { BATCH_DUTY_KEYS, resolveTaskTitle, type TaskTitleSource } from "./task-title";
 
-// backend/app/models/helpers.py _QUARANTINE_PROTOCOL: (day, key, English text).
+// quarantine-v2 re-baseline: backend/app/models/helpers.py QUARANTINE_STEPS'
+// scheduled steps (HS included): (day, key, English text).
 const PROTOCOL: readonly (readonly [number, string, string])[] = [
-  [
-    1,
-    "quarantine_arrival_inspection",
-    "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
-  ],
-  [1, "quarantine_rest", "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain"],
-  [4, "quarantine_deworm", "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC"],
+  [1, "quarantine_arrival_inspection", "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and teeth of every goat; skin, mouth, lumps, feet; footbath"],
+  [1, "quarantine_dung_sample", "Day 1: before any drench, one pooled dung sample from 10 goats (every goat if fewer; note the tags) for worm, fluke and coccidia eggs; quarantine dung goes to its own heap"],
+  [1, "quarantine_rest", "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows"],
+  [4, "quarantine_deworm", "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel"],
+  [4, "quarantine_et_dose1", "Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling as the drench"],
   [5, "quarantine_liver_tonic", "Days 5–9: liver tonic in water + Vitamin AD3E injection"],
-  [10, "quarantine_ppr_vaccine", "Day 10: vaccinate PPR (live viral, SC)"],
-  [
-    13,
-    "quarantine_fecal_exam",
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
-  ],
-  [20, "quarantine_et_tetanus_vaccine", "Day 20: vaccinate ET + Tetanus (toxoid, SC)"],
-  [30, "quarantine_goat_pox_vaccine", "Day 30: vaccinate Goat Pox (live viral, SC)"],
-  [30, "quarantine_prerelease_review", "Day 30: fecal recheck + clinical review before release"],
-  [40, "quarantine_fmd_vaccine", "Day 40: vaccinate FMD (killed, SC)"],
+  [11, "quarantine_ppr_vaccine", "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises"],
+  [11, "quarantine_goat_pox_vaccine", "Day 11: Goat Pox vaccine (live), 1 ml under the skin on the other side of the neck, for the goats listed: males and females under 3 months"],
+  [11, "quarantine_fmd_vaccine", "Day 11: FMD dose 1 (killed), 1 ml deep in the neck muscle, for the goats listed — only a fever or a sick goat waits"],
+  [18, "quarantine_dung_counts", "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count"],
+  [18, "quarantine_hs_vaccine", "Day 18: HS dose 1 (killed), 1 ml under the skin, for the goats listed"],
+  [25, "quarantine_et_booster", "Day 25: ET + TT booster, 2 ml under the skin, for the goats listed (their first dose is 14 or more days old)"],
+  [30, "quarantine_vet_visit", "Day 30: vet visit — brucellosis blood test of every female 6 months+ and breeding male; scan every female 3 months+; eyelid and body score; check the males are still penned apart"],
+  [39, "quarantine_fmd_booster", "Day 39: FMD booster, 1 ml deep in the neck muscle, for the goats listed (their first dose is 21 or more days old)"],
+  [39, "quarantine_hs_booster", "Day 39: HS dose 2 (killed), 1 ml under the skin, for the goats listed"],
   [45, "quarantine_release", "Day 45: 10% zinc sulfate footbath → release to FOUNDATION"],
 ];
+const DEWORM_EN =
+  "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)";
 
 const LANGUAGES = ["en", "te"] as const;
 const LABEL = {
@@ -121,20 +122,18 @@ describe("one batch label per protocol duty", () => {
   });
 
   it("prints the largest storable batch id in full", () => {
-    const duty = taskOut(2_147_483_647, "2030-01-01", PROTOCOL[2]);
-    expect(resolveTaskTitle(duty, "en")).toBe(
-      "[Batch #2147483647] Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
-    );
+    const duty = taskOut(2_147_483_647, "2030-01-01", PROTOCOL[3]);
+    expect(resolveTaskTitle(duty, "en")).toBe(`[Batch #2147483647] ${DEWORM_EN}`);
     expect(resolveTaskTitle(duty, "te").startsWith(LABEL.te(2_147_483_647))).toBe(true);
   });
 
   it("does not let a stray 'title' arg replace the protocol instruction", () => {
     const duty = {
-      ...taskOut(12, "2030-01-01", PROTOCOL[1]),
+      ...taskOut(12, "2030-01-01", PROTOCOL[2]),
       title_args: { batch_id: 12, day: 1, due_date: "2030-01-01", title: "Give grain" },
     };
     expect(resolveTaskTitle(duty, "en")).toBe(
-      "[Batch #12] Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+      "[Batch #12] Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows",
     );
     expect(resolveTaskTitle(duty, "te")).not.toContain("Give grain");
     expect(resolveTaskTitle(duty, "te").startsWith(LABEL.te(12))).toBe(true);
@@ -144,22 +143,23 @@ describe("one batch label per protocol duty", () => {
     // A non-callable toString makes the catalog render throw; the payload's
     // own English title still carries the batch prefix.
     const duty = {
-      ...taskOut(12, "2030-01-01", PROTOCOL[4]),
-      title_args: { batch_id: 12, day: { toString: 5 }, due_date: "2030-01-10" },
+      ...taskOut(12, "2030-01-01", PROTOCOL[6]),
+      title_args: { batch_id: 12, day: { toString: 5 }, due_date: "2030-01-11" },
     };
     for (const language of LANGUAGES) {
-      expect(resolveTaskTitle(duty, language)).toBe("[Batch #12] Day 10: vaccinate PPR (live viral, SC)");
+      expect(resolveTaskTitle(duty, language)).toBe(`[Batch #12] ${PROTOCOL[6]![2]}`);
     }
   });
 });
 
 describe("overlapping batches in the quarantine ward", () => {
   // The finding's scenario plus a third group: #12 arrives 20 Nov, #13 and
-  // #14 both arrive 26 Nov and share every protocol day.
+  // #14 both arrive 27 Nov (quarantine-v2 re-baseline: day 11 of #12 is day 4
+  // of the later two) and share every protocol day.
   const ARRIVALS: readonly (readonly [number, string])[] = [
     [12, "2026-11-20"],
-    [13, "2026-11-26"],
-    [14, "2026-11-26"],
+    [13, "2026-11-27"],
+    [14, "2026-11-27"],
   ];
   const duties = ARRIVALS.flatMap(([batchId, arrival]) =>
     PROTOCOL.map((entry) => ({ batchId, duty: taskOut(batchId, arrival, entry) })),
@@ -172,8 +172,8 @@ describe("overlapping batches in the quarantine ward", () => {
       list.push({ batchId, title: resolveTaskTitle(duty, language) });
       byDate.set(duty.title_args.due_date, list);
     }
-    // 29 Nov: #12 day 10 PPR, #13 and #14 day 4 deworm.
-    expect(byDate.get("2026-11-29")?.map(({ batchId }) => batchId).sort()).toEqual([12, 13, 14]);
+    // 30 Nov: #12 day 11 PPR, goat pox and FMD; #13 and #14 day 4 drench and ET + TT.
+    expect([...new Set(byDate.get("2026-11-30")?.map(({ batchId }) => batchId))].sort()).toEqual([12, 13, 14]);
     let sharedDays = 0;
     for (const [date, list] of byDate) {
       if (list.length > 1) sharedDays += 1;
@@ -190,8 +190,8 @@ describe("overlapping batches in the quarantine ward", () => {
     // Same-day arrivals: only the label differs, so it must be there.
     for (const language of LANGUAGES) {
       for (const entry of PROTOCOL) {
-        const a = resolveTaskTitle(taskOut(13, "2026-11-26", entry), language);
-        const b = resolveTaskTitle(taskOut(14, "2026-11-26", entry), language);
+        const a = resolveTaskTitle(taskOut(13, "2026-11-27", entry), language);
+        const b = resolveTaskTitle(taskOut(14, "2026-11-27", entry), language);
         expect(a).not.toBe(b);
         expect(a.slice(LABEL[language](13).length)).toBe(b.slice(LABEL[language](14).length));
       }

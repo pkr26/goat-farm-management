@@ -2222,6 +2222,9 @@ async def fmd_blemish_dose(db: AsyncSession, farm_id: int, animal_id: int, on: d
             product_name=product,
             disease_target=target,
             programmes=templates,
+            # A sale caution, not a dose credit: any recorded FMD dose, a
+            # seller's uncarded one included, may have left a blemish.
+            seller_unverified=False,
         )
         if ref.FMD_PROGRAMME in programmes:
             dosed: date = dosed_on or day

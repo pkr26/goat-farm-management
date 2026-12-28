@@ -47,6 +47,7 @@ from app.services.health_rounds import add_released_animals_to_open_rounds
 from app.utils import business_date
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, make_animal, purchase_batch
 from .test_hfu_02_independent import declare_round
 from .test_hfu_02_release_rounds import (
@@ -245,6 +246,9 @@ async def test_batch_bought_while_the_round_was_open_is_caught_up_when_it_closed
     adds no second one."""
     scenario = await ccpp_round_closed_after_purchase(client, calendar)
     vet_dosed = scenario.arrivals[0]
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the vet's CCPP comes
+    # after the batch's day-4 drench.
+    await seed_quarantine_drench(scenario.batch_id)
     calendar.day = date(2027, 1, 25)
     vet_dose = await dose(client, scenario.headers, vet_dosed, "CCPP", date(2027, 1, 25))
 
@@ -615,6 +619,9 @@ async def test_an_open_round_missing_one_released_animal_leaves_the_catch_up_to_
         title_args={},
     )
     hand_listed = scenario.arrivals[0]
+    # quarantine-v2 round A, repair 1 re-baseline (S3): an addition comes a
+    # week or more after the batch's recorded day-4 drench.
+    await seed_quarantine_drench(scenario.batch_id)
     added = await client.post(
         f"/api/health/rounds/{camp}/targets",
         json={
@@ -638,7 +645,12 @@ async def test_an_open_round_missing_one_released_animal_leaves_the_catch_up_to_
     assert catch_up.title_args["components"] == ["CCPP"]
     assert set(await targets(catch_up.id)) == set(scenario.arrivals)
     assert set(await targets(camp)) == {*scenario.herd, newcomer, *scenario.arrivals}
-    await dose_listed(client, scenario.headers, catch_up.id, scenario.arrivals, "CCPP", RELEASED)
+    # quarantine-v2 round A, repair 1 re-baseline (S8, amendment A1): no
+    # vaccine on the release day; the catch-up doses them the next day.
+    calendar.day = RELEASED + timedelta(days=1)
+    await dose_listed(
+        client, scenario.headers, catch_up.id, scenario.arrivals, "CCPP", calendar.day
+    )
     assert (await task_row(catch_up.id)).status == "DONE"
     camp_coverage = await coverage(camp)
     caught_up = await coverage(catch_up.id)

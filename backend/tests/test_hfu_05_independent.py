@@ -55,6 +55,7 @@ from app.services.health import template_names_for_task
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import (
     age_farm_creation,
     farm_tasks,
@@ -453,6 +454,12 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
     * the day-20 ET dose's booster fell due on day 48, so the ET + HS round's
       ET dose is now the booster, and HS was never given: nothing credited;
     * CCPP was never given: nothing credited.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): PPR, Goat Pox and
+    FMD dose 1 come on day 11 and the FMD booster on day 39, so FMD's course
+    is complete; ET + TT on days 4 and 25 complete ET's, so the ET + HS round
+    credits each arrival's ET by the day-25 booster and still asks HS (not
+    complete); deworming and CCPP as before.
     """
     script = _load()
     headers = await owner_with_farm(client)
@@ -485,17 +492,18 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
             _line(farm_id, rounds["Deworming"], suffix=TITLE_UPDATED),
             _line(farm_id, rounds["Goat Pox"], credited=2, completes=True),
             _line(farm_id, rounds["FMD"], credited=2, completes=True),
-            # Nothing credited (the ET booster is due, HS never given); only
-            # its "— all animals" title is replaced. CCPP's title is current.
-            _line(farm_id, rounds["ET+HS"], suffix=TITLE_UPDATED),
+            # ET credited by the day-25 booster, HS never given; its "— all
+            # animals" title is replaced. CCPP's title is current.
+            _line(farm_id, rounds["ET+HS"], credited=2, suffix=TITLE_UPDATED),
         ]
     ), lines
-    assert (applied.coverage_credited, applied.rounds_completed) == (6, 3)
-    assert (dry.coverage_credited, dry.rounds_completed) == (6, 3)
+    assert (applied.coverage_credited, applied.rounds_completed) == (8, 3)
+    assert (dry.coverage_credited, dry.rounds_completed) == (8, 3)
     protocol_key = {
         "PPR": "quarantine_ppr_vaccine",
         "Goat Pox": "quarantine_goat_pox_vaccine",
-        "FMD": "quarantine_fmd_vaccine",
+        # The course's booster is its latest dose.
+        "FMD": "quarantine_fmd_booster",
     }
     for programme in closing:
         task_id = rounds[programme]
@@ -506,14 +514,19 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
         assert await _exclusions(task_id) == {}
         task = await _task(task_id)
         assert (task.status, task.completed_by_id) == ("DONE", owner_id)
-    for programme in ("Deworming", "ET+HS", "CCPP"):
+    for programme in ("Deworming", "CCPP"):
         assert await _coverage(rounds[programme]) == []
         assert await _exclusions(rounds[programme]) == {}
         assert (await _task(rounds[programme])).status == "PENDING"
-    # The worker's round panel agrees: ET + HS still asks both doses of both.
+    et_hs_coverage = await _coverage(rounds["ET+HS"])
+    assert {component for _a, component, _e in et_hs_coverage} == {ET}
+    assert {event for _a, _c, event in et_hs_coverage} == set(protocol["quarantine_et_booster"])
+    assert await _exclusions(rounds["ET+HS"]) == {}
+    assert (await _task(rounds["ET+HS"])).status == "PENDING"
+    # The worker's round panel agrees: ET + HS still asks HS of both.
     progress = await client.get(f"/api/health/rounds/{rounds['ET+HS']}", headers=headers)
     assert progress.status_code == 200, progress.text
-    assert progress.json()["remaining_units"] == 4
+    assert progress.json()["remaining_units"] == 2
 
     again, lines = await _run(script, [farm_id], apply=True)
     assert (lines, again.rounds_changed) == ([], 0)
@@ -522,15 +535,17 @@ async def test_head_cadence_rounds_credit_a_released_batch_by_each_programmes_ru
 async def test_quarantine_arrivals_with_their_protocol_ppr_are_credited_not_excluded(
     client: httpx.AsyncClient,
 ) -> None:
-    """Day 20 of the quarantine: the day-10 PPR was recorded before the
-    upgrade. The credit pass runs before the quarantine pass, so the arrivals
-    are credited with their real dose (no permanent exclusion), and with the
-    herd doe dosed through the round the PPR round closes."""
+    """Day 20 of the quarantine: the day-11 PPR was recorded before the
+    upgrade (after the day-4 drench: quarantine-v2 round A, repair 1
+    re-baseline, S1, S2). The credit pass runs before the quarantine pass, so
+    the arrivals are credited with their real dose (no permanent exclusion),
+    and with the herd doe dosed through the round the PPR round closes."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     batch_day = today() - timedelta(days=20)
     batch_id, arrivals = await _purchase(client, headers, batch_day, count=2)
+    await seed_quarantine_drench(batch_id)
     ppr_events = await _record_protocol_duty(
         client, headers, farm_id, batch_id, "quarantine_ppr_vaccine"
     )
@@ -975,17 +990,18 @@ async def test_a_lone_fmd_dose_is_credited_up_to_the_day_before_its_booster_date
 async def test_quarantine_arrivals_et_dose_is_credited_and_the_hs_round_stays_manual(
     client: httpx.AsyncClient,
 ) -> None:
-    """Day 30 of the quarantine: the day-20 ET+TT dose's booster (day 45) is
-    still ahead, so the ET half of the HEAD ET + HS round is credited. HS,
-    which the protocol never gives, keeps the arrivals listed: the round is
-    left to the owner (manual), with no exclusion."""
+    """Day 30 of the quarantine: the day-4 ET + TT dose 1's booster date (day
+    32) is still ahead, so the ET half of the HEAD ET + HS round is credited.
+    HS, which the protocol never gives, keeps the arrivals listed: the round
+    is left to the owner (manual), with no exclusion. quarantine-v2 round A,
+    repair 1 re-baseline (S1): v1's day-20 ET + Tetanus dose."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     batch_day = today() - timedelta(days=30)
     batch_id, arrivals = await _purchase(client, headers, batch_day, count=2)
     et_events = await _record_protocol_duty(
-        client, headers, farm_id, batch_id, "quarantine_et_tetanus_vaccine"
+        client, headers, farm_id, batch_id, "quarantine_et_dose1"
     )
     task_id = await _head_round(farm_id, "ET+HS", arrivals, due=batch_day)
 

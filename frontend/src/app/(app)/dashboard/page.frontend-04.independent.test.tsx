@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardOut, TaskOut } from "@/api/generated/models";
 import { addDays, farmToday } from "@/lib/format";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider, translate } from "@/lib/i18n";
+import en from "@/lib/i18n/en";
 import { server } from "@/test/msw-server";
 import { renderWithProviders } from "@/test/render";
 
@@ -68,15 +69,18 @@ function duty(
   };
 }
 
-const PPR = "Day 10: vaccinate PPR (live viral, SC)";
-const DEWORM = "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC";
-const LIVER = "Days 5–9: liver tonic in water + Vitamin AD3E injection";
-const REST = "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain";
+// quarantine-v2 round A, repair 1: the English titles as the catalogue renders
+// them by title_key (the page never shows the stored title), so a protocol
+// change re-baselines this fixture by itself.
+const PPR = en["taskGen.quarantine_ppr_vaccine"];
+const DEWORM = en["taskGen.quarantine_deworm"];
+const LIVER = en["taskGen.quarantine_liver_tonic"];
+const REST = en["taskGen.quarantine_rest"];
 
-// Today: #12 day 10, #13 and #14 day 4. Overdue: the liver tonic of #12 and
+// Today: #12 day 11, #13 and #14 day 4. Overdue: the liver tonic of #12 and
 // the rest period of #13 and #14 (same day, same text).
 const TODAYS: [TaskOut, number][] = [
-  [duty(1, 12, "quarantine_ppr_vaccine", 10, PPR, "VACCINE", TODAY), 12],
+  [duty(1, 12, "quarantine_ppr_vaccine", 11, PPR, "VACCINE", TODAY), 12],
   [duty(2, 13, "quarantine_deworm", 4, DEWORM, "DEWORMING", TODAY), 13],
   [duty(3, 14, "quarantine_deworm", 4, DEWORM, "DEWORMING", TODAY), 14],
 ];

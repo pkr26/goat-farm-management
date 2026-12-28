@@ -62,7 +62,8 @@ describe("new purchase batch dialog, Goat Pox step (te-fu-01)", () => {
       element?.tagName === "P" && (element.textContent ?? "").includes("క్వారంటైన్ ప్రోటోకాల్"),
     );
     const text = hint.textContent ?? "";
-    expect(text).toContain("ET+TT → మేకల మశూచి → FMD");
+    // quarantine-v2 re-baseline: goat pox with PPR and FMD on day 11.
+    expect(text).toContain("11వ రోజు PPR, మేకల మశూచి");
     expect(text).not.toContain("మచ్చలు");
     expect(text).not.toContain("Goat Pox");
     // The Goat Pox step is the duty board's own word for the same dose.
@@ -74,6 +75,7 @@ describe("new purchase batch dialog, Goat Pox step (te-fu-01)", () => {
     renderWithProviders(<PurchasesPage />);
     await user.click(await screen.findByRole("button", { name: "New batch" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("ET+TT → Goat Pox → FMD");
+    // quarantine-v2 re-baseline: the protocol v2's day-11 line.
+    expect(dialog.textContent).toContain("day 11 PPR, goat pox (males and young females) and FMD");
   });
 });

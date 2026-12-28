@@ -112,13 +112,16 @@ async def test_quarantine_release_names_foundation_and_carries_no_pen_arg(
     # The keys whose Telugu frontend-01 rewrote all keep a title key, so the
     # schedule renders the corrected text instead of the English title.
     keys = {task["title_key"] for task in tasks}
+    # quarantine-v2 re-baseline: the protocol v2's steps whose Telugu was
+    # rewritten keep their title keys (the fecal exam and the day-20 ET +
+    # Tetanus duty are gone; ET + TT dose 1 and the dung counts replace them).
     assert {
         "quarantine_arrival_inspection",
         "quarantine_rest",
         "quarantine_deworm",
         "quarantine_ppr_vaccine",
-        "quarantine_fecal_exam",
-        "quarantine_et_tetanus_vaccine",
+        "quarantine_dung_counts",
+        "quarantine_et_dose1",
         "quarantine_goat_pox_vaccine",
         "quarantine_fmd_vaccine",
     } <= keys

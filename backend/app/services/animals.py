@@ -17,6 +17,7 @@ from ..models import (
     AnimalStatus,
     Bucket,
     BucketMove,
+    Farm,
     PurchaseBatch,
     Task,
     TaskCategory,
@@ -35,7 +36,7 @@ from ..schemas.common import (
     MOVEMENT_RESTRICTED_REASON,
     ErrorParams,
 )
-from ..utils import utcnow
+from ..utils import today, utcnow
 
 
 def canonicalize_breed(value: str) -> str:
@@ -642,8 +643,10 @@ def _protocol_row_closed_untouched(task: Task) -> bool:
 def batch_protocol_state(batch: PurchaseBatch, tasks: Sequence[Task]) -> ProtocolState:
     """Where a purchase batch's protocol stands (health-09).
 
-    ``tasks`` are its rows, at most ``len(quarantine_schedule(batch)) + 1`` of
-    them (lock_batch_protocol): the extra row proves an overflow.
+    ``tasks`` are its rows, at most the generated schedule's + 1 of them
+    (lock_batch_protocol); a conditional or goat-list step (quarantine-v2)
+    is no step of the generated schedule, so it makes the protocol
+    ``started`` (only work creates one).
 
     * ``pristine``: exactly the generated schedule (due dates, categories and
       title phrases), every row PENDING with nothing recorded on it.
@@ -682,11 +685,15 @@ async def lock_batch_protocol(
     The caller holds the Animal rows it acts for: the canonical order is
     Animal -> Batch -> Task. Both rows are re-read (``populate_existing``)
     so a session that cached them before a committed correction, completion
-    or closure decides on the committed facts. A valid purchase owns exactly
-    the generated quarantine schedule (services._common._add_protocol_task
-    is the only writer of the link), so only ``expected + 1`` task rows are
-    fetched: corrupt legacy data cannot turn the check into an unbounded
-    request, and the extra row is enough to prove an overflow.
+    or closure decides on the committed facts. A purchase owns its generated
+    quarantine schedule and the conditional and goat-list steps work added
+    (services._common._add_protocol_task is the only writer of the link).
+    The schedule's rows come first (created with the purchase), so only
+    ``expected + 1`` task rows are fetched: corrupt data cannot turn the
+    check into an unbounded request, and the first row past the schedule
+    (quarantine-v2: a step work added, which makes the protocol
+    ``started``, or a legacy overflow) is enough to prove it is no longer
+    the generated schedule.
     """
     batch = (
         await db.execute(
@@ -809,6 +816,20 @@ async def close_quarantine_protocol_if_unoccupied(
         )
     ).scalar_one_or_none()
     if in_quarantine is not None:
+        # quarantine-v2 round A, repair 1 (INV1): the batch is still occupied,
+        # but a goat-list step may now name nobody left in quarantine (the
+        # departure that called this emptied it), or only goats already
+        # dosed: the goat-list steps' own closure rule, in this departure's
+        # transaction, under the batch row just locked (Animal -> Batch ->
+        # Task). The protocol's other duties stay; the return stays 0.
+        from .quarantine_steps import settle_goat_list_steps
+
+        farm_row = await db.get(Farm, farm_id)
+        await settle_goat_list_steps(
+            db,
+            batch,
+            business_day=today(farm_row.timezone if farm_row else "Asia/Kolkata"),
+        )
         return 0
     # breeding-01: kids born in quarantine to the batch's animals still sit
     # out the 45 days and leave only through the release. Nobody is left to

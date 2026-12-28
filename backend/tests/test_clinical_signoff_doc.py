@@ -115,9 +115,8 @@ from app.models.feed_rules import (
     recipe_minerals,
     seeded_flat_kg,
 )
-from app.models.helpers import _QUARANTINE_PROTOCOL, quarantine_schedule
+from app.models.helpers import _QUARANTINE_PROTOCOL, QUARANTINE_STEP_BY_KEY, quarantine_schedule
 from app.models.species import GOAT_PROFILE
-from app.schemas.health import GIVEN_BEFORE_PURCHASE_DATE_DETAIL
 from app.seed import FEED_RECIPES, VACCINE_TEMPLATE_METADATA, VACCINE_TEMPLATES
 from app.services.cadence import (
     _CALENDAR_ROUNDS,
@@ -139,7 +138,6 @@ from app.services.health import (
     vaccination_schedule_for_animal,
 )
 from app.services.health_rounds import (
-    _RELEASE_IGNORES_ROUND_KEYS,
     KID_PEN_WORM_COUNT_KEY,
     PRECREDIT_REACH_TOLERANCE_DAYS,
     WORM_CHECK_PEN_EPG_LIMITS,
@@ -746,6 +744,8 @@ COUNT_WORDS = {
     "ten": 10,
     # herd-round-deferrals-and-spacing: the deferrals table.
     "eleven": 11,
+    # quarantine-v2 round A, repair 1 (QV-DOC05): the quarantine-protocol table.
+    "twelve": 12,
 }
 
 
@@ -1436,13 +1436,14 @@ def test_q4_is_due_from_the_deployment_day_and_states_the_booster_rounds_example
     fields = decision_fields("Q4")
     assert fields["Deadline"].startswith(Q4_DEADLINE), fields["Deadline"]
 
-    # "her quarantine day-20 ET + TT, recorded as ET"
-    day_20 = [
+    # "her quarantine ET + TT, recorded as ET" (quarantine-v2 re-baseline: the
+    # day-4 dose 1 and the day-25 booster, both recorded as ET)
+    et_steps = [
         template_names_for_task(title, category.value)
         for offset, category, _key, title in _QUARANTINE_PROTOCOL
-        if offset == 20 and category == TaskCategory.VACCINE
+        if offset in (4, 25) and category == TaskCategory.VACCINE
     ]
-    assert day_20 == [(ET,)], day_20
+    assert et_steps == [(ET,), (ET,)], et_steps
 
     # The pre-kidding offsets are the checked table's (compared with a
     # confirmed pregnancy above); the booster date is ET's seeded interval.
@@ -2233,7 +2234,9 @@ async def test_q17_states_the_ppr_rounds_interval_and_what_the_template_sets(
         "(`_CALENDAR_ROUNDS` in `backend/app/services/cadence.py`, from `WHOLE_HERD_SERIES` "
         "in `backend/app/services/herd_series.py`; herd-vaccines-01-cadence deleted the "
         "anniversary round)",
-        "the day-10 dose of the quarantine protocol",
+        # quarantine-v2 round A, repair 1 (S10): the protocol's PPR step day.
+        f"the day-{QUARANTINE_STEP_BY_KEY['quarantine_ppr_vaccine'].day} dose of the "
+        "quarantine protocol",
         "PPR is a live vaccine with no booster",
     ):
         assert phrase in current, f"Q17 Current behaviour lacks {phrase!r}"
@@ -2300,67 +2303,45 @@ def q18_duties() -> dict[str, tuple[int, str, tuple[str, ...], bool]]:
 
 
 def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
-    """signoff-fu-01 D2. batch_duty_programmes gives the day-4 deworming,
-    day-10 PPR, day-30 Goat Pox and day-40 FMD duties one programme each and
-    no tetanus, so batch_duty_doses leaves out an animal with any dose of it
-    since the purchase day; only the day-20 ET + Tetanus duty keeps and marks
-    her. The day-4 duty is the combination drench, a resistance barrier,
-    and any deworming record counts against it."""
-    duties = q18_duties()
-    single = {
-        key: (offset, programmes)
-        for key, (offset, _title, programmes, combined) in duties.items()
-        if not combined
-    }
-    assert single == Q18_SINGLE_PROGRAMME_DUTIES, single
-    combined = {
-        key: (offset, programmes)
-        for key, (offset, _title, programmes, combined) in duties.items()
-        if combined
-    }
-    assert combined == {"quarantine_et_tetanus_vaccine": (20, (ET,))}, combined
-    drench_title = duties["quarantine_deworm"][1]
-    drugs = drench_title.split("— ", 1)[1]
-    assert drugs == "Albendazole/Closantel oral + Ivermectin SC", drench_title
+    """quarantine-v2 re-baseline (Q18 as answered, built in round A): the
+    day-4 drench and ET + TT dose 1 keep and mark an animal dosed since
+    arrival; the day-11 vaccine steps leave her out; the booster steps list
+    her once her first dose is old enough. The page states it."""
+    from app.models import QUARANTINE_STEP_BY_KEY
 
+    keeps = {key for key, step in QUARANTINE_STEP_BY_KEY.items() if step.keeps_listed}
+    assert {"quarantine_deworm", "quarantine_et_dose1"} <= keeps
+    assert (
+        not {
+            "quarantine_ppr_vaccine",
+            "quarantine_goat_pox_vaccine",
+            "quarantine_fmd_vaccine",
+        }
+        & keeps
+    )
     text = signoff_text()
     cells = summary_cells(text, "Q18")
     assert cells[0].endswith(Q18_SUMMARY), cells
     assert cells[1:3] == ["Day 4 of the next purchase batch", "Vet"], cells
-    # signoff-answers: decided on 18 December 2026.
     assert cells[3].startswith(f"{DECIDED}: "), cells
     fields = decision_fields("Q18")
     current = fields["Current behaviour"]
-    days = {key: offset for key, (offset, _p) in Q18_SINGLE_PROGRAMME_DUTIES.items()}
     for phrase in (
-        "`_QUARANTINE_PROTOCOL` in `backend/app/models/helpers.py`",
-        "day N is due on the purchase date plus N − 1 days",
-        "`batch_duty_programmes` in `backend/app/services/health_rounds.py`",
-        f'the day-{days["quarantine_deworm"]} deworming ("{drugs}", recorded against the '
-        f"Deworming template), the day-{days['quarantine_ppr_vaccine']} PPR, the "
-        f"day-{days['quarantine_goat_pox_vaccine']} Goat Pox and the "
-        f"day-{days['quarantine_fmd_vaccine']} FMD",
-        "dated from the purchase day, that day included, to the day the duty is recorded "
-        "(`batch_duty_doses` in `backend/app/services/health_rounds.py`",
-        "the record route refuses a set that still includes her",
-        "`inferred_schedule_template` in `backend/app/services/health.py`",
-        "so any single drench counts for the day-4 duty",
-        "The day-20 ET + Tetanus duty is the exception: it keeps such an animal listed and "
-        "marks her",
-        "(1) The day-4 combination drench after a single-drug drench",
-        "albendazole given to a sick arrival on day 2",
-        "She then never gets the protocol's combination",
-        "closantel again within days of a closantel dose",
-        "(2) The purchase day",
-        "(3) FMD and Goat Pox boosters after a herd-round dose early in quarantine",
+        "Built by quarantine-v2 (round A), as answered below.",
+        "`QUARANTINE_STEPS` in `backend/app/models/helpers.py`",
+        "`batch_duty_list` in `backend/app/services/quarantine_steps.py`",
+        "keeps an animal with an earlier single or partial drench since arrival listed and "
+        "marks her with that drench's product and date",
+        "(`FULL_COMBINATION`)",
+        "(`given_before_purchase`, written once and never changed)",
+        "It never counts toward a protocol step or the release",
+        "(`QUARANTINE_DRENCH_SPACING`)",
     ):
         assert phrase in current, f"Q18 Current behaviour lacks {phrase!r}"
     options = fields["Options"]
     for phrase in (
         "Keep it: any drench since arrival leaves the animal out of the day-4 duty",
         "Always give it: the day-4 duty keeps an animal with an earlier drench listed and marks it",
-        "`batch_duty_programmes` treat the day-4 duty (title key `quarantine_deworm`) like the "
-        "ET + Tetanus duty",
     ):
         assert phrase in options, f"Q18 Options lack {phrase!r}"
     assert fields["Deadline"].startswith("Day 4 of the next purchase batch"), fields["Deadline"]
@@ -2368,16 +2349,13 @@ def test_q18_states_which_protocol_duties_leave_a_dosed_animal_out() -> None:
     assert fields["Answer"].startswith(f"{DECIDED}: "), fields["Answer"]
 
 
-async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_day4_duty(
+async def test_q18_any_drench_from_the_purchase_day_keeps_and_marks_on_the_day4_duty(
     client: httpx.AsyncClient,
 ) -> None:
-    """Q18 (1) and (2) on the record route. A sick arrival's albendazole on
-    day 2, recorded on her alone with no programme named (every deworming
-    record is linked to the Deworming template), and a seller's drench
-    dated on the purchase day (the flag is refused that day) both leave the
-    animal out of the day-4 combination drench: its review lists only the
-    third, whose seller's drench the day before never counts, and the record
-    route refuses the whole batch."""
+    """quarantine-v2 re-baseline (Q18 (1) and (2) as answered): a sick
+    arrival's fenbendazole on day 2 keeps her on the day-4 drench, marked; a
+    seller's drench on the purchase day takes the seller's box and never
+    leaves her out; the record route takes the whole batch."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     arrived = today() - timedelta(days=5)
@@ -2398,8 +2376,7 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
         for task in await farm_tasks(farm_id)
         if task.purchase_batch_id == batch_id and task.title_key == "quarantine_deworm"
     ]
-    day_4 = Q18_SINGLE_PROGRAMME_DUTIES["quarantine_deworm"][0]
-    assert deworm.due_date == arrived + timedelta(days=day_4 - 1)
+    assert deworm.due_date == arrived + timedelta(days=3)
 
     async def drench(animal_id: int, on: date, **extra: object) -> httpx.Response:
         return await client.post(
@@ -2408,9 +2385,6 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
                 "scope": "animal",
                 "animal_id": animal_id,
                 "type": "DEWORMING",
-                # medicine-register (H07-VALUES, Q14): albendazole for a
-                # female in quarantine is cautioned; the farm's white drench
-                # is fenbendazole. The subject here is the purchase-day rule.
                 "product_name": "Fenbendazole",
                 "date": on.isoformat(),
                 **extra,
@@ -2418,13 +2392,9 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
             headers=headers,
         )
 
-    day_2 = arrived + timedelta(days=1)
-    written = await drench(sick, day_2)
+    written = await drench(sick, arrived + timedelta(days=1))
     assert written.status_code == 201, written.text
-    refused = await drench(seller_that_day, arrived, given_before_purchase=True)
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == GIVEN_BEFORE_PURCHASE_DATE_DETAIL
-    written = await drench(seller_that_day, arrived)
+    written = await drench(seller_that_day, arrived, given_before_purchase=True)
     assert written.status_code == 201, written.text
     written = await drench(seller_before, arrived - timedelta(days=1), given_before_purchase=True)
     assert written.status_code == 201, written.text
@@ -2436,29 +2406,23 @@ async def test_q18_any_drench_from_the_purchase_day_leaves_an_animal_out_of_the_
     )
     assert review.status_code == 200, review.text
     body = review.json()
-    assert body["target_animal_ids"] == [seller_before]
-    assert [
-        (row["animal_id"], row["component"], row["date"], row["left_out"])
-        for row in body["already_dosed"]
-    ] == [
-        (sick, "Deworming", day_2.isoformat(), True),
-        (seller_that_day, "Deworming", arrived.isoformat(), True),
-    ]
-    everyone = await client.post(
+    assert body["target_animal_ids"] == animals
+    marked = {item["animal_id"] for item in body["already_dosed"] if not item["left_out"]}
+    assert sick in marked
+    assert body["not_listed"] == []
+    recorded = await client.post(
         "/api/health/events",
         json={
             "scope": "batch",
             "purchase_batch_id": batch_id,
             "expected_animal_ids": animals,
             "type": "DEWORMING",
-            "product_name": "Albendazole + Ivermectin",
+            "product_name": "Fenbendazole",
             "task_id": deworm.id,
-            "date": today().isoformat(),
         },
         headers=headers,
     )
-    assert everyone.status_code == 409, everyone.text
-    assert everyone.json()["code"] == "STALE_STATE_CONFLICT"
+    assert recorded.status_code == 201, recorded.text
 
 
 # Q18 (3): a batch bought so that the March FMD round falls on its day 5.
@@ -2467,78 +2431,28 @@ Q18_ROUND = date(2027, 3, 1)
 
 
 def test_q18_states_the_booster_wait_after_a_round_dose_early_in_quarantine() -> None:
-    """Q18 (3). A round dose on day 5 of quarantine leaves the animal out of
-    the day-40 FMD duty, so it stays her only dose. Its booster date falls in
-    quarantine, when no round lists her; the release joins whole-herd rounds
-    only (young-stock rounds are in _RELEASE_IGNORES_ROUND_KEYS) and the
-    sweep issues a month's booster round once, so the booster comes on
-    release day at the earliest (40 days after the dose) or on the next
-    month's 1st (61 days in the page's example, about 70 at most), where
-    the day-40 duty would have given the second dose after 35 days."""
-    seeded = {name: weeks for name, _age, weeks, _repeat, _note in VACCINE_TEMPLATES}
-    fmd_weeks, pox_weeks = seeded["FMD"], seeded["Goat Pox"]
-    # health-07 (register Q3): Goat Pox has no booster; one dose is the course.
-    assert fmd_weeks is not None and pox_weeks is None
+    """quarantine-v2 re-baseline (Q18 (3) as answered): a round FMD dose on
+    day 5 of quarantine is boosted in quarantine: the day-39 FMD booster
+    step lists the animal, her first dose then 21 or more days old (34 days
+    in the example), where v1 left her to the booster rounds after release
+    (40 to 70 days). The page states it."""
+    from app.services.quarantine_steps import COURSE_BOOSTER_MIN_DAYS
+
     batch = PurchaseBatch(id=1, farm_id=1, date=Q18_ARRIVAL)
     due = {spec["title_key"]: spec["due_date"] for spec in quarantine_schedule(batch)}
-    calendar = {
-        key: {month for month, _c, k, _t in _CALENDAR_ROUNDS if k == key}
-        for key in ("fmd_vaccination_round", "goat_pox_round")
-    }
-    assert Q18_ROUND.day == 1 and Q18_ROUND.month in calendar["fmd_vaccination_round"]
     dose_day = (Q18_ROUND - Q18_ARRIVAL).days + 1
-    release_day = next(
-        offset for offset, _c, key, _t in _QUARANTINE_PROTOCOL if key == "quarantine_release"
-    )
-    fmd_day = Q18_SINGLE_PROGRAMME_DUTIES["quarantine_fmd_vaccine"][0]
-    pox_day = Q18_SINGLE_PROGRAMME_DUTIES["quarantine_goat_pox_vaccine"][0]
-    fmd_duty = due["quarantine_fmd_vaccine"]
-    release = due["quarantine_release"]
-    assert (fmd_duty - Q18_ROUND).days == fmd_day - dose_day
-    assert (release - Q18_ROUND).days == release_day - dose_day
-    booster = Q18_ROUND + _booster_interval(float(fmd_weeks))
-    assert Q18_ROUND < booster < release
-    # April's round is declared on its 1st, while the batch is in quarantine;
-    # May's is the next one, and both windows reach the booster date.
-    april = date(release.year, release.month, 1)
-    may = add_months(april, 1)
-    assert april < release < may
-    for anchor in (april, may):
-        start, end = cohort_window(anchor)
-        assert start <= booster <= end, anchor
-    assert YOUNG_STOCK_ROUND_KEYS <= _RELEASE_IGNORES_ROUND_KEYS
-    longest_wait = 31  # release day to the next month's 1st, at most
-    earliest = release_day - dose_day
-    latest = earliest + longest_wait
-    assert (earliest, round(latest, -1)) == (40, 70)
-    # Goat Pox: the round on day 5 is the whole course; the day-30 duty
-    # leaves the animal out. herd-vaccines-01-cadence re-baseline: the Goat
-    # Pox round is the 15 December one.
-    assert 12 in calendar["goat_pox_round"]
-
+    assert dose_day == 5
+    booster_step = due["quarantine_fmd_booster"]
+    assert (booster_step - Q18_ROUND).days == 34 >= COURSE_BOOSTER_MIN_DAYS == 21
+    assert booster_step < due["quarantine_release"]
     current = decision_fields("Q18")["Current behaviour"]
     for phrase in (
-        f"A batch is bought on {day_month(Q18_ARRIVAL)} {Q18_ARRIVAL.year}, so its day "
-        f"{dose_day} is {day_month(Q18_ROUND)}, the day the FMD round is declared",
-        f"The day-{fmd_day} FMD duty, due on {day_month(fmd_duty)} "
-        f"({(fmd_duty - Q18_ROUND).days} days after that dose), then leaves them out",
-        f"Its booster date, {day_month(booster)}, falls while they are still in quarantine",
-        "`round_eligibility_clause` in `backend/app/services/health_rounds.py`",
-        f"The release on day {release_day} ({day_month(release)}, "
-        f"{(release - Q18_ROUND).days} days after the dose) adds them to open whole-herd "
-        "rounds only (`add_released_animals_to_open_rounds` in "
-        "`backend/app/services/health_rounds.py`)",
-        f"the booster comes on {day_month(may)}, {(may - Q18_ROUND).days} days after the first "
-        "dose, unless someone adds them to April's round by hand",
-        f"{(release - Q18_ROUND).days} days after it",
-        f"So a round dose on day {dose_day} is boosted about {earliest} to {round(latest, -1)} "
-        f"days later, where the day-{fmd_day} duty would have given the second dose "
-        f"{fmd_day - dose_day} days after it",
-        f"Goat Pox has no booster since health-07 (Q3): a 15 December Goat Pox round dose on day "
-        f"{dose_day} is the animal's whole course, and the day-{pox_day} duty, which would have "
-        f"given it {pox_day - dose_day} days after that dose, leaves it out",
+        "The day-25 ET + TT and day-39 FMD booster steps list her once her first dose, from any "
+        "list, is old enough (14 days for ET, 21 for FMD)",
+        "so a round dose on day 5 is boosted in quarantine, on the booster step or a catch-up on "
+        "a later handling day",
     ):
-        assert phrase in current, f"Q18 Current behaviour lacks {phrase!r}"
+        assert " ".join(phrase.split()) in " ".join(current.split()), phrase
 
 
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import Task
+from app.models import QUARANTINE_STEP_BY_KEY, Task
 from app.services.health import PRE_KIDDING_VACCINE_TITLE
 from app.services.health_rounds import load_deferral_facts
 from app.services.vaccine_deferrals import ListKind, deferral_for
@@ -2023,9 +2023,13 @@ async def test_a_held_arrival_is_left_out_of_every_batch_vaccine_and_owed_after_
     """Calendar, PPR and young-stock rounds off. A one-goat batch: adult
     male Q bought on 1 Jul 2027 at 14 months, 20 kg (no pen-mates, so no
     in-contact is vaccinated; the in-contact gate is pa-06's and
-    quarantine-v2's). A suspected-PPR hold is placed on day 8. Each protocol
-    vaccine duty's review leaves Q out (DISEASE_HOLD, owed when cleared) and
-    the duty closes DONE with no event; the deworming duty lists him. The
+    quarantine-v2's). A suspected-PPR hold is placed on day 3. Each protocol
+    vaccine step's review leaves Q out (DISEASE_HOLD, owed when cleared), but
+    a booster step, which does not list him (BOOSTER_NOT_DUE: he never had
+    dose 1), and the step closes DONE with no event; the deworming duty lists
+    him. quarantine-v2 round A, repair 1 re-baseline (S1): v2's ET + TT dose 1
+    falls on day 4, so the hold comes on day 3 (v1: day 8), and its booster
+    steps list only goats due a booster. The
     release before clearance is refused; once cleared (20 Aug) it places him
     in MALE_KIDS. 1 Sep lists his [ET, TT], PPR and Goat Pox on owed rounds
     while his FMD waits for that same-day ET ask; his ET + TT is recorded,
@@ -2067,15 +2071,22 @@ async def test_a_held_arrival_is_left_out_of_every_batch_vaccine_and_owed_after_
     pin_routes(monkeypatch, max(deworm.due_date, d(2027, 7, 1)))
     drench_review = await linked_review(client, headers, batch_id, deworm)
     assert drench_review["target_animal_ids"] == [male]
-    pin_routes(monkeypatch, d(2027, 7, 8))
-    await suspicion_record(client, headers, male, d(2027, 7, 8), "PPR")
+    pin_routes(monkeypatch, d(2027, 7, 3))
+    await suspicion_record(client, headers, male, d(2027, 7, 3), "PPR")
     for duty in [task for task in tasks if task.category == "VACCINE"]:
         pin_routes(monkeypatch, duty.due_date)
         review = await linked_review(client, headers, batch_id, duty)
         assert review["target_animal_ids"] == [], duty.title
-        assert {(item["reason"], item["give_from"]) for item in review["deferred"]} == {
-            ("DISEASE_HOLD", None)
-        }, duty.title
+        assert duty.title_key is not None
+        if QUARANTINE_STEP_BY_KEY[duty.title_key].booster_of is not None:
+            assert review["deferred"] == [], duty.title
+            assert {(item["animal_id"], item["reason"]) for item in review["not_listed"]} == {
+                (male, "BOOSTER_NOT_DUE")
+            }, duty.title
+        else:
+            assert {(item["reason"], item["give_from"]) for item in review["deferred"]} == {
+                ("DISEASE_HOLD", None)
+            }, duty.title
         saved = await record_duty(
             client, headers, batch_id, duty, [], date=duty.due_date.isoformat()
         )
@@ -2175,7 +2186,9 @@ async def test_the_day_20_vial_leaves_a_near_term_doe_out_and_her_own_duty_answe
     assert vet_dose.status_code == 201, vet_dose.text
     ekd = today + timedelta(days=9)
     record = await service(farm_id, near, ekd - timedelta(days=150), expected=ekd)
-    duty = duties["quarantine_et_tetanus_vaccine"]
+    # quarantine-v2 round A, repair 1 re-baseline (S1): the day-4 ET + TT
+    # dose 1 step took the day-20 duty's place.
+    duty = duties["quarantine_et_dose1"]
     review = await linked_review(client, headers, batch_id, duty)
     assert review["target_animal_ids"] == [dosed]
     assert {(item["animal_id"], item["programme"]) for item in review["deferred"]} == {

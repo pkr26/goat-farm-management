@@ -296,14 +296,18 @@ describe("te-fu-03: every fact a note states is true of the catalogs", () => {
     for (const key of bareHs) expect(rowOf(key).flag, key).toContain(`'${hs}'`);
     // The acronyms: the hint says them bare; the round panel's warning and the
     // duty titles say what the note quotes.
+    // quarantine-v2 re-baseline: the protocol v2 gives ET + TT with the day-4
+    // drench and FMD on day 11 and 39, so the hint's acronyms sit there.
     const hint = te_("purchases.dialog.createAnimalsHint");
-    expect(hint).toContain("→ ET+TT →");
-    expect(hint).toContain("→ FMD →");
+    expect(hint).toContain("ET + TT →");
+    expect(hint).toContain("FMD బూస్టర్ →");
     const warning = te_("health.round.quarantineAddWarning");
     expect(warning).toContain(te_("taskGen.programme.fmd"));
     expect(warning).toContain(`${te_("taskGen.programme.et")} + ధనుర్వాతం`);
-    expect(te_("taskGen.quarantine_et_tetanus_vaccine")).toContain("ET + ధనుర్వాతం");
-    expect(te_("taskGen.quarantine_fmd_vaccine")).toContain("FMD టీకా");
+    // quarantine-v2 re-baseline: the day-20 ET + Tetanus duty is the day-4
+    // ET + TT dose 1, and the FMD duty names గాలికుంటు (FMD).
+    expect(te_("taskGen.quarantine_et_dose1")).toContain("ET + TT");
+    expect(te_("taskGen.quarantine_fmd_vaccine")).toContain(te_("taskGen.programme.fmd"));
     const acronymNote = rowOf("purchases.dialog.createAnimalsHint").flag;
     for (const text of ["ET+TT", "FMD", `'${te_("taskGen.programme.et")} + ధనుర్వాతం'`, `'${te_("taskGen.programme.fmd")}'`]) {
       expect(acronymNote, text).toContain(text);

@@ -62,15 +62,24 @@ GIVEN_BEFORE_PURCHASE_SCOPE_DETAIL = (
     "given_before_purchase applies only to an unlinked vaccine or deworming record for "
     "one animal, with no cost or suspected scheduled disease"
 )
-# health-fu-04: the record route (api/health.py _record_event_mutation)
-# refuses the flag unless the animal has a purchase date and the dose is dated
-# before it. A farm-born animal has no seller, and a dose dated on or after
-# the purchase is the farm's own: ticked by mistake, it would have been saved
-# without the farm's withdrawal date. A seller's dose on the purchase day
-# needs no flag (chronology accepts it). Byte-pinned for the frontend
-# (server-error-phrases.ts).
+# health-fu-04, quarantine-v2 (R9 (1), Q18 (2)): the record route
+# (api/health.py _record_event_mutation) refuses the flag unless the animal
+# has a purchase date and the dose is dated on or before it. A farm-born
+# animal has no seller, and a dose dated after the purchase is the farm's
+# own. A seller's dose on the purchase day takes the flag (a purchase-day dose
+# never exempts a goat from her quarantine doses) and still gets the server's
+# withdrawal date. Byte-pinned for the frontend (server-error-phrases.ts).
 GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
-    "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
+    "given_before_purchase applies only to a bought animal's dose dated on or before its "
+    "purchase date"
+)
+# quarantine-v2 (R9 (3), pa-41 (6)): 'card seen' is a seller's dose's own fact.
+SELLER_CARD_SEEN_SCOPE_DETAIL = "seller_card_seen applies only to a dose given before purchase"
+# quarantine-v2 (R10): the goats of a quarantine drench that are not drinking
+# today are left out of it and drenched tomorrow. Only on a linked quarantine
+# drench step.
+DRENCH_LATER_SCOPE_DETAIL = (
+    "drench_later_ids applies only to a deworming record linked to a quarantine drench step"
 )
 # health-06: HealthEventIn.schedule_components confirms which of a linked
 # duty's vaccines the dose administered (the health form's ticks on a combined
@@ -215,6 +224,11 @@ class HealthEventOut(BaseModel):
     course_days: int | None = None
     manure_heap_until: dt.date | None = None
     medicine_cautions: list[str] = []
+    # quarantine-v2 (R9): the seller gave this dose before the purchase, and
+    # whether the card was seen (a seller's vaccine with neither the card nor
+    # a certificate number is history only).
+    given_before_purchase: bool = False
+    seller_card_seen: bool = False
     dosed_on: dt.date | None = None
     no_medicine_given: bool = False
     products: list[HealthEventProductOut] = []
@@ -280,9 +294,9 @@ class PregnancyNoteOut(BaseModel):
     herd deworming round) and the doe is below gestation day 45 on the dose
     day, or (health-07) a female 6 months or older in BREEDING, who runs with
     the bucks: no albendazole; fenbendazole with the farm's second drench drug
-    in its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat
-    Pox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list
-    giving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and
+    in its place. LIVE_VACCINE: the quarantine's day-11 PPR or Goat Pox, at
+    any gestation day: ask the vet first. PRE_KIDDING_ET: a list giving ET
+    (the quarantine's ET + TT steps, a herd round's ET), and
     her pre-kidding ET + TT duty is PENDING and due on due_date, within 14
     days of the dose day (or overdue): one ET dose, recorded once. Nobody is
     left off the list.
@@ -694,7 +708,10 @@ class VaccineReviewIn(StrictInputModel):
 
 
 class AlreadyDosedOut(BaseModel):
-    """A batch animal that already had a protocol duty's vaccine (hfu-17)."""
+    """A batch animal that already had a protocol duty's vaccine (hfu-17),
+    or (quarantine-v2) an earlier drench: left_out false keeps and marks her
+    (a drench step, an ET + TT step, a booster step's dose from another
+    list)."""
 
     animal_id: int
     animal_tag: str
@@ -702,6 +719,30 @@ class AlreadyDosedOut(BaseModel):
     # The latest such dose, on or after the purchase date.
     date: dt.date
     left_out: bool
+    # quarantine-v2: a drench mark's product as it was recorded.
+    product_name: str | None = None
+
+
+class BatchDutyNotListedOut(BaseModel):
+    """quarantine-v2: a goat of the batch a protocol step's list leaves out
+    on the record's dose day, and why (services/quarantine_steps
+    batch_duty_list). ``date``: the dose or record that answered it, or the
+    day she reaches the age or booster (None: no first dose yet)."""
+
+    animal_id: int
+    animal_tag: str
+    # A plain string (round A, repair 1): later rounds add reasons, and a
+    # client renders an unknown one with its generic line.
+    reason: str = Field(
+        description=(
+            "Why the step's list leaves her out (services/quarantine_steps "
+            "NOT_LISTED_REASONS): BELOW_AGE, NOT_APPLICABLE, BELOW_DRENCH_AGE, "
+            "FULL_COMBINATION, ALREADY_DOSED, BOOSTER_NOT_DUE or COURSE_COMPLETE; "
+            "a client shows an unknown value with its generic line."
+        )
+    )
+    component: str | None = None
+    date: dt.date | None = None
 
 
 class RecentDoseOut(BaseModel):
@@ -907,6 +948,21 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # and the writer accepts the set without them. left_out false: the
     # ET + Tetanus duty keeps them listed for its tetanus (ask the vet).
     already_dosed: list[AlreadyDosedOut] = []
+    # quarantine-v2, set by a linked batch protocol step's review: every goat
+    # of the batch in quarantine its list leaves out and why (an age not yet
+    # reached, a full quarantine drench already given, a dose already given,
+    # a booster not yet due or a course complete), in animal-id order. The
+    # writer accepts the reviewed set without them.
+    not_listed: list[BatchDutyNotListedOut] = []
+    # quarantine-v2 round A, repair 1 (INV2), set by a linked batch protocol
+    # step's review on or after its due date: true when its empty set closes
+    # it with no dose (quarantine_steps.closes_without_dose: nobody left on
+    # its list once deferred goats are out, and some goat of its scope was
+    # left out). The health page reads it.
+    closes_without_dose: bool = Field(
+        default=False,
+        description="The linked batch step's empty set closes it with no dose.",
+    )
     # health-fu-02, set by a review with repeat_check (and not
     # include_same_day_repeats), for the animals it lists (animal-id order):
     # those with the same type and product recorded within 7 days of its
@@ -1348,6 +1404,19 @@ class HealthEventIn(StrictInputModel):
     # (health-fu-04: a bought animal, a dose dated before its purchase)
     # GIVEN_BEFORE_PURCHASE_DATE_DETAIL.
     given_before_purchase: StrictBool = False
+    # quarantine-v2 (R9 (3), pa-41 (6)): the seller's card was seen for this
+    # dose (or its certificate_number is given). A seller's VACCINE dose with
+    # neither is kept as history only: it counts for no course, credit or
+    # owed dose. Only with given_before_purchase.
+    seller_card_seen: StrictBool = False
+    # quarantine-v2 (R10): the goats of a linked quarantine drench step that
+    # are not drinking today, left out of the record (expected_animal_ids
+    # excludes them) and listed on tomorrow's drench catch-up; a goat left
+    # out twice running gets the vet's look. Only on a linked quarantine
+    # drench step (else 422).
+    drench_later_ids: list[BoundedId] | None = Field(
+        default=None, max_length=MAX_BULK_HEALTH_TARGETS
+    )
     # health-fu-03: a VACCINE record giving ET (Enterotoxaemia (ET) or the
     # pre-kidding ET + TT) is refused (409, reason ET_REPEAT) when a target
     # animal has an ET-giving dose dated within 14 days of the event date,
@@ -1518,6 +1587,22 @@ class HealthEventIn(StrictInputModel):
             raise ValueError("alternatives_given names a medicine twice")
         if self.prohibited_already_given and self.product_ids is not None:
             raise ValueError("prohibited_already_given applies only to a typed product name")
+        return self
+
+    @model_validator(mode="after")
+    def _seller_and_drench_fields(self) -> "HealthEventIn":
+        if self.seller_card_seen and not self.given_before_purchase:
+            raise ValueError(SELLER_CARD_SEEN_SCOPE_DETAIL)
+        if self.drench_later_ids is not None:
+            if (
+                self.type != "DEWORMING"
+                or self.task_id is None
+                or self.scope != "batch"
+                or self.given_before_purchase
+            ):
+                raise ValueError(DRENCH_LATER_SCOPE_DETAIL)
+            if len(set(self.drench_later_ids)) != len(self.drench_later_ids):
+                raise ValueError("drench_later_ids names a goat twice")
         return self
 
     @model_validator(mode="after")

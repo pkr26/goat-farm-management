@@ -40,6 +40,7 @@ from app.main import create_app
 from app.models import (
     Animal,
     Farm,
+    HealthEvent,
     HealthRound,
     HealthRoundCoverage,
     HealthRoundTarget,
@@ -49,7 +50,7 @@ from app.models import (
 from app.services.cadence import CADENCE_HERD_ROUND_KEYS
 from app.services.health import programme_components_for_task, target_matches_programme
 from app.services.health_rounds import ensure_round_snapshot, round_cohort_for_task, round_counts
-from app.utils import today
+from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
 from .test_cadence import farm_tasks, make_animal, purchase_batch
@@ -360,38 +361,22 @@ async def counts(task_id: int) -> tuple[int, int, int, int]:
 # ---------------------------------------------------------------------------
 # (a) Rounds still open at release
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("et_days_late", "et_credited"),
-    [
-        # health-07: ET's booster is 28 days, so the batch is released 3 days
-        # after its day-45 due date, on 5 Feb. ET+TT given on its day-20 due
-        # date (8 Jan): its booster falls on 5 Feb, the release day itself,
-        # so the round's ET dose is that booster and the round asks for it.
-        (0, False),
-        # ET+TT given 3 days late (11 Jan): the booster is 8 Feb, still ahead
-        # on release day, so the lone protocol dose covers ET for now.
-        (3, True),
-    ],
-    ids=["et-booster-due-on-release-day", "et-booster-ahead"],
-)
 async def test_premonsoon_round_open_at_release_credits_et_by_its_booster_and_asks_hs(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    et_days_late: int,
-    et_credited: bool,
 ) -> None:
+    """quarantine-v2 round A, repair 1 re-baseline (S1, S9): the ET course is
+    complete in quarantine (ET + TT on days 4 and 25), so the ET + HS round
+    open at the release credits each arrival's ET by the day-25 booster and
+    still asks HS, which the protocol never gives (v1's lone day-20 dose was
+    credited only while its booster date was ahead: the parametrised
+    et-booster-due-on-release-day and et-booster-ahead cases)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     await herd(client, headers)
     batch_id = await purchase_batch(client, headers, ARRIVAL, count=3)
     arrivals = await batch_animals(batch_id)
-    protocol, release_id = await work_protocol(
-        client,
-        headers,
-        farm_id,
-        batch_id,
-        late_days={"quarantine_et_tetanus_vaccine": et_days_late},
-    )
+    protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
     et_hs = await herd_round(
         farm_id,
         title_key="et_hs_premonsoon_round",
@@ -409,10 +394,7 @@ async def test_premonsoon_round_open_at_release_credits_et_by_its_booster_and_as
         assert joined[animal_id].inclusion_reason == release_reason(batch_id)
         # HS is never given in quarantine: the round still asks for it.
         assert (animal_id, HS) not in covered
-        if et_credited:
-            assert covered[(animal_id, ET)] == protocol["quarantine_et_tetanus_vaccine"][animal_id]
-        else:
-            assert (animal_id, ET) not in covered
+        assert covered[(animal_id, ET)] == protocol["quarantine_et_booster"][animal_id]
     assert (await task_row(et_hs)).status == "PENDING"
     # Nothing was DONE during quarantine, so no catch-up round is issued.
     assert await catch_up_rounds(farm_id) == []
@@ -422,17 +404,31 @@ async def test_release_never_joins_a_young_stock_round_even_when_its_rule_admits
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A February ET booster round, declared on 1 Feb while the batch is in
-    quarantine. On release day (2 Feb) the arrivals' lone day-20 ET+TT dose
-    has its booster due, inside the round's window, so the round's own rule
+    quarantine. On release day (2 Feb) the arrivals' lone ET + TT dose has
+    its booster due, inside the round's window, so the round's own rule
     would take them; the course is out of scope for the release (next
-    month's round takes released stock), so it is left alone."""
+    month's round takes released stock), so it is left alone.
+    quarantine-v2 round A, repair 1 re-baseline (S9): the protocol completes
+    the ET course on days 4 and 25, so for the premise the day-25 booster's
+    records are voided (a lone day-4 dose, its booster overdue)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     (kid,) = await herd(client, headers, count=1)
     await dose(client, headers, kid, ET, date(2026, 1, 5))
     batch_id = await purchase_batch(client, headers, ARRIVAL, count=3)
     arrivals = await batch_animals(batch_id)
-    _protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
+    protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
+    async with get_sessionmaker()() as db:
+        await db.execute(
+            update(HealthEvent)
+            .where(HealthEvent.id.in_(list(protocol["quarantine_et_booster"].values())))
+            .values(
+                voided_at=utcnow(),
+                voided_by_id=None,
+                void_reason="Premise: the booster was never given",
+            )
+        )
+        await db.commit()
     booster = await herd_round(
         farm_id,
         title_key="young_stock_booster_round",

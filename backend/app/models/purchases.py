@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -53,6 +54,14 @@ class PurchaseBatch(Base):
             "purpose IN ('FATTENING', 'BREEDING_SIRE') AND (purpose = 'FATTENING' OR sex = 'M')",
             name="ck_purchase_batches_purpose",
         ),
+        # quarantine-v2 (R53): day 4 and later of the protocol count from this
+        # anchor, never before the purchase date nor more than
+        # LATE_LOAD_MAX_SHIFT_DAYS (3) after it.
+        CheckConstraint(
+            "protocol_anchor_date IS NULL OR "
+            "(protocol_anchor_date >= date AND protocol_anchor_date <= date + 3)",
+            name="ck_purchase_batches_protocol_anchor",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -90,6 +99,14 @@ class PurchaseBatch(Base):
         default=utcnow, server_default=text("timezone('UTC', now())")
     )
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # quarantine-v2 (models/helpers QUARANTINE_STEPS). The day the protocol's
+    # day 4 and later count from (a late load's cycle anchor, round C), else
+    # the purchase date (None). And whether its protocol gives HS (days 18 and
+    # 39), fixed at purchase from the farm's HS programme (Q7, OD-20; the
+    # per-farm switch is herd-vaccines-02's, so every batch is bought without
+    # HS until then): a batch whose protocol gave no HS never claims it.
+    protocol_anchor_date: Mapped[dt.date | None]
+    hs_in_protocol: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     animals: Mapped[list[Animal]] = relationship(
         back_populates="purchase_batch", foreign_keys="Animal.purchase_batch_id"

@@ -87,6 +87,11 @@ const ALL_TELUGU: readonly { key: string; en: string; te: string }[] = [
  * dewormer(s), de-worm, wormer. */
 const DEWORM_ENGLISH = /\bde-?worm|\bwormers?\b/i;
 
+/** quarantine-v2 re-baseline: the protocol v2's English says 'drench' for the
+ * quarantine dewormer (the four drugs, the catch-up, the fluke drench), which
+ * the Telugu writes with the deworming word. */
+const DEWORM_OR_DRENCH_ENGLISH = /\bde-?worm|\bwormers?\b|\bdrench(?:es|ed|ing)?\b|\bre-drench\b/i;
+
 /** The insecticide word in any spelling, never preceded by నులి. */
 const INSECTICIDE = /(?<!నులి)పురుగు(?:ల)?\s*మందు/u;
 
@@ -101,7 +106,8 @@ const CHANGED_KEYS: readonly MessageKey[] = [
   "taskGen.kid_weaning_parasite_check",
   "taskGen.deworming_round",
   "taskGen.quarantine_deworm",
-  "taskGen.quarantine_fecal_exam",
+  // quarantine-v2 re-baseline: taskGen.quarantine_fecal_exam is gone (the
+  // protocol v2 has no day-13 fecal exam).
   "health.page.description",
   "health.log.emptyDescription",
   // health-fu-04 rewrote serverErrors.healthBeforePurchaseOther (it names the
@@ -173,7 +179,7 @@ describe("one Telugu word for deworming (te-fu-02 D1, independent)", () => {
 
   it("uses the deworming word only where the English is about deworming", () => {
     const strays = ALL_TELUGU.filter(
-      (row) => row.te.includes("నులిపురుగు") && !DEWORM_ENGLISH.test(row.en),
+      (row) => row.te.includes("నులిపురుగు") && !DEWORM_OR_DRENCH_ENGLISH.test(row.en),
     ).map((row) => `${row.key}: ${row.en}`);
     expect(strays).toEqual([]);
   });
@@ -241,7 +247,10 @@ describe("the strings te-fu-02 changed keep their meaning and their placeholders
     expect(EN["taskGen.deworming_round"]).toBe(
       "Worm check ({month} {year}) — FAMACHA and Five Point Check, every goat from 1 month (list: 2 months+); one pooled dung sample per pen; deworm only by the rules: kid pens by the 3rd, all by the 5th",
     );
-    expect(EN["taskGen.quarantine_deworm"]).toBe("Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC");
+    // quarantine-v2 re-baseline: the day-4 duty is the four-drug quarantine drench.
+    expect(EN["taskGen.quarantine_deworm"]).toBe(
+      "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)",
+    );
     expect(EN["kidding.dialog.navelLabel"]).toBe("{young} {index} navel dipped (7% iodine)");
     expect(EN["finance.loading"]).toMatch(/^Loading/);
   });

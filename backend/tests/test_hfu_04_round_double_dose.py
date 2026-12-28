@@ -57,6 +57,7 @@ from app.services.health_rounds import ROUND_HAS_NO_MEMBERS_DETAIL
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import freeze_business_date, make_animal, round_target_ids, run_ensure
 from .test_health_03_independent import new_farm
 from .test_health_03_withdrawn_course_asks import course_round, herd_round
@@ -375,7 +376,17 @@ async def test_adding_a_batch_animal_in_quarantine_needs_the_vets_order(
     headers = await owner_with_farm(client)
     await make_herd_animal(client, headers, tag="HERD-1")
     task_id = await _seed_herd_round_task(headers, "Goat Pox round (2025)")
-    batch = await make_batch(client, headers, count=1, create_animals=True)
+    # quarantine-v2 round A, repair 1 re-baseline (S3): bought 11 days ago,
+    # its day-4 drench a week old, so the vet's addition is not refused as
+    # near her drench.
+    batch = await make_batch(
+        client,
+        headers,
+        count=1,
+        create_animals=True,
+        date=(today() - timedelta(days=11)).isoformat(),
+    )
+    await seed_quarantine_drench(batch["id"])
     (arrival,) = await batch_animal_ids(batch["id"])
     latecomer = json_int((await make_herd_animal(client, headers, tag="LATE-1"))["id"])
     before = await target_count(task_id)

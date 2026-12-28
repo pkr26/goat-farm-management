@@ -71,6 +71,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select, update
 
+from app.api.health import QUARANTINE_PEN_VACCINE_DETAIL
 from app.core.config import Settings
 from app.db import get_sessionmaker
 from app.models import (
@@ -143,6 +144,7 @@ from .herd_round_deferrals_helpers import (
     withdrawal_record,
 )
 from .herd_round_deferrals_helpers import farm as farm_since
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_animals_01_release_by_sex import finish_prerequisites, new_batch
 from .test_breeding_unrecorded_service import buy_batch, recorded
 from .test_cadence import (
@@ -285,16 +287,19 @@ def test_a_bought_does_open_scan_ends_her_purchase_clause_until_a_later_service(
     assert deferral_for(ended, GOAT_POX, date(2026, 8, 20), ListKind.HERD) is None
 
 
-def test_the_purchase_clause_starts_at_exactly_six_months_old_on_the_purchase_day() -> None:
-    """R2 (c): bought at 6 months or older (or of unknown age). A doeling
-    bought one day short of 6 months is never possibly pregnant from her
-    purchase, even once she is older; one bought on the day she turns 6
-    months is."""
+def test_the_purchase_clause_starts_at_exactly_three_months_old_on_the_purchase_day() -> None:
+    """R2 (c): bought at 3 months or older (or of unknown age). A doeling
+    bought one day short of 3 months is never possibly pregnant from her
+    purchase, even once she is older; one bought on the day she turns 3
+    months is. quarantine-v2 round A, repair 1 re-baseline (S6, design 4 (f),
+    BOUGHT_FEMALE_POSSIBLE_PREGNANCY_MIN_AGE_MONTHS): the line was 6 months
+    (this test was
+    test_the_purchase_clause_starts_at_exactly_six_months_old_on_the_purchase_day)."""
     bought = date(2026, 7, 1)
     judged = date(2026, 9, 1)
-    young = adult_doe(dob=date(2026, 1, 2), purchase_on=bought)
+    young = adult_doe(dob=date(2026, 4, 2), purchase_on=bought)
     assert deferral_for(young, GOAT_POX, judged, ListKind.HERD) is None
-    of_age = adult_doe(dob=date(2026, 1, 1), purchase_on=bought)
+    of_age = adult_doe(dob=date(2026, 4, 1), purchase_on=bought)
     found = deferral_for(of_age, GOAT_POX, judged, ListKind.HERD)
     assert found is not None and found.reason == R.LIVE_VACCINE_POSSIBLE_PREGNANCY
     # Only the purchase clause: owed at purchase + 214 (estimated).
@@ -819,12 +824,13 @@ async def test_r_animal_duty_a_pre_kidding_dose_at_ekd_minus_10_is_refused_unles
 async def test_b_quarantine_fitness_days_a_fever_mark_waits_7_days_and_an_eyelid_mark_14(
     client: httpx.AsyncClient,
 ) -> None:
-    """On the day-10 PPR duty, goat A is marked FEVER (40.5) and goat B
-    FAMACHA 4-5: the duty's rows owe A's PPR from day 17 (a batch fever mark
-    lasts 7 days, OD-18) and B's from day 24 (14 days); the duty's review
+    """On the day-11 PPR step, goat A is marked FEVER (40.5) and goat B
+    FAMACHA 4-5: the step's rows owe A's PPR from day 18 (a batch fever mark
+    lasts 7 days, OD-18) and B's from day 25 (14 days); the step's review
     leaves both out and the rest record and close it. The killed ET + TT of
-    the day-20 duty waits for A's fever (inside its 7 days) but never for
-    B's eyelid score.
+    the day-4 dose 1 step, still pending, waits for A's fever (inside its 7
+    days) but never for B's eyelid score. quarantine-v2 round A, repair 1
+    re-baseline (S1, S2): the day-4 drench is given first.
 
     matrix: HRDS-B-QUARANTINE-FITNESS-DAYS
     """
@@ -834,6 +840,7 @@ async def test_b_quarantine_fitness_days_a_fever_mark_waits_7_days_and_an_eyelid
     farm_id = int(headers["X-Farm-Id"])
     day = farm_today()
     batch_id, goats = await buy_batch(client, headers, day - timedelta(days=10), count=3)
+    await seed_quarantine_drench(batch_id)
     fevered, eyelid, fit = goats
     duties = {
         task.title_key: task
@@ -888,7 +895,7 @@ async def test_b_quarantine_fitness_days_a_fever_mark_waits_7_days_and_an_eyelid
     async with get_sessionmaker()() as db:
         closed = await db.get(Task, ppr_duty.id)
         assert closed is not None and closed.status == "DONE"
-        et_duty = await db.get(Task, duties["quarantine_et_tetanus_vaccine"].id)
+        et_duty = await db.get(Task, duties["quarantine_et_dose1"].id)
         assert et_duty is not None
         held = await batch_duty_deferrals(db, et_duty, goats, day, today=day)
     assert set(held) == {fevered}, held
@@ -1596,11 +1603,12 @@ async def test_only_health_managers_mark_void_and_check(client: httpx.AsyncClien
 async def test_s_hold_quarantine_the_batch_vaccine_duty_leaves_a_held_goat_out_but_not_the_drench(
     client: httpx.AsyncClient,
 ) -> None:
-    """R14, R25: batch goat Q is put under a suspected-PPR hold on day 8.
-    The day-10 PPR duty's review leaves her out (DISEASE_HOLD, owed when the
-    hold is cleared), the rest are recorded and the duty closes DONE with
+    """R14, R25: batch goat Q is put under a suspected-PPR hold on day 9.
+    The day-11 PPR step's review leaves her out (DISEASE_HOLD, owed when the
+    hold is cleared), the rest are recorded and the step closes DONE with
     her author-less row; the batch's day-4 drench still lists her (I7: a
-    drench is never deferred).
+    drench is never deferred). quarantine-v2 round A, repair 1 re-baseline
+    (S1, S2): the day-4 drench is in the log first (its step left pending).
 
     matrix: HRDS-S-HOLD-QUARANTINE, HRDS-S-HOLD-QUARANTINE-REVIEW
     """
@@ -1608,6 +1616,7 @@ async def test_s_hold_quarantine_the_batch_vaccine_duty_leaves_a_held_goat_out_b
     farm_id = int(headers["X-Farm-Id"])
     day = farm_today()
     batch_id, goats = await buy_batch(client, headers, day - timedelta(days=10), count=3)
+    await seed_quarantine_drench(batch_id)
     held, *others = goats
     await suspicion_record(client, headers, held, day - timedelta(days=2), "PPR")
     duties = {
@@ -1907,10 +1916,12 @@ async def test_b_et_duty_a_doe_near_kidding_is_left_out_of_both_halves_of_the_vi
     client: httpx.AsyncClient,
 ) -> None:
     """R14, H06-PARTIAL: a doe bought in kid, recorded at gestation day 140
-    (EKD in 10 days), is in her quiet period on the day-20 ET + Tetanus
-    duty: the review leaves her out, the rest of the batch is recorded and
-    the duty closes DONE; her rows name both halves of the combined vial
-    (ET and Tetanus), owed from EKD + 14.
+    (EKD in 10 days), is in her quiet period on the batch's ET + TT dose 1
+    step, reviewed today: the review leaves her out, the rest of the batch is
+    recorded and the step closes DONE; her rows name both halves of the
+    combined vial (ET and Tetanus), owed from EKD + 14. quarantine-v2 round A,
+    repair 1 re-baseline (S1): the day-4 ET + TT dose 1 took the day-20
+    duty's place.
 
     matrix: HRDS-B-ET-DUTY, HRDS-B-ET-DUTY-QUIET
     """
@@ -1928,7 +1939,7 @@ async def test_b_et_duty_a_doe_near_kidding_is_left_out_of_both_halves_of_the_vi
         for task in await farm_tasks(farm_id)
         if task.purchase_batch_id == batch_id
     }
-    et_duty = duties["quarantine_et_tetanus_vaccine"]
+    et_duty = duties["quarantine_et_dose1"]
     assert et_duty.due_date <= day
     review = await client.post(
         PREVIEW,
@@ -2022,6 +2033,9 @@ async def test_o_settle_by_source_a_camp_dose_entered_late_settles_the_herd_and_
     batch_id, (male, _other) = await buy_batch(
         client, headers, day - timedelta(days=15), count=2, sex="M"
     )
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench
+    # first, and the late PPR dose a week after it (day 11).
+    await seed_quarantine_drench(batch_id)
     ppr_duty = next(
         task
         for task in await farm_tasks(farm_id)
@@ -2053,7 +2067,7 @@ async def test_o_settle_by_source_a_camp_dose_entered_late_settles_the_herd_and_
             "type": "VACCINE",
             "schedule_template_name": "PPR",
             "disease_target": "PPR",
-            "date": (day - timedelta(days=12)).isoformat(),
+            "date": (day - timedelta(days=5)).isoformat(),
         },
         headers=headers,
     )
@@ -2135,14 +2149,17 @@ async def test_s_void_catch_up_voiding_the_settling_dose_makes_it_owed_again_wit
 # ---------------------------------------------------------------------------
 # B-FMD-SPACING: the day-40 FMD duty and a pregnant arrival's ET + TT
 # ---------------------------------------------------------------------------
-async def test_b_fmd_spacing_the_day_40_fmd_duty_waits_for_a_pending_et_dose_of_any_age(
+async def test_b_fmd_spacing_the_day_11_fmd_step_waits_for_a_pending_et_dose_of_any_age(
     client: httpx.AsyncClient,
 ) -> None:
-    """R7, R14: on the day-40 FMD duty, a doe bought in kid whose pre-kidding
-    ET + TT duty is due in 3 days, and one whose ET + TT duty is 20 days
-    overdue, are both left out with FMD_CLOSTRIDIAL_SPACING (owed 7 days
-    after the ET dose, estimated); the third goat is recorded and the duty
-    closes.
+    """R7, R14: on the day-11 FMD dose 1 step, a doe bought in kid whose
+    pre-kidding ET + TT duty is due in 3 days, and one whose ET + TT duty is
+    20 days overdue, are both left out with FMD_CLOSTRIDIAL_SPACING (owed 7
+    days after the ET dose, estimated); the third goat is recorded and the
+    step closes. quarantine-v2 round A, repair 1 re-baseline (S1, S2): the
+    batch's day-4 drench and ET + TT dose 1 are given on day 4, 7 days before
+    (this test was
+    test_b_fmd_spacing_the_day_40_fmd_duty_waits_for_a_pending_et_dose_of_any_age).
 
     matrix: HRDS-B-FMD-SPACING
     """
@@ -2152,22 +2169,23 @@ async def test_b_fmd_spacing_the_day_40_fmd_duty_waits_for_a_pending_et_dose_of_
     farm_id = int(headers["X-Farm-Id"])
     day = farm_today()
     batch_id, (soon, overdue, plain) = await buy_batch(
-        client, headers, day - timedelta(days=40), count=3
+        client, headers, day - timedelta(days=10), count=3
     )
     estimate = day - timedelta(days=107)
-    await recorded(client, headers, soon, estimate, day - timedelta(days=30))
+    await recorded(client, headers, soon, estimate, day - timedelta(days=9))
     pre_kidding = [
         task
         for task in await farm_tasks(farm_id)
         if task.animal_id == soon and task.title_key == "pre_kidding_vaccine"
     ]
     assert [task.due_date for task in pre_kidding] == [day + timedelta(days=3)]
-    # The batch's day-20 ET + Tetanus duty was given on day 20 (else its
-    # pending ask would hold every goat's FMD).
+    # The batch's day-4 ET + TT dose 1 was given on day 4 (else its pending
+    # ask would hold every goat's FMD), with the day-4 drench.
+    await seed_quarantine_drench(batch_id)
     et_duty = next(
         task
         for task in await farm_tasks(farm_id)
-        if task.purchase_batch_id == batch_id and task.title_key == "quarantine_et_tetanus_vaccine"
+        if task.purchase_batch_id == batch_id and task.title_key == "quarantine_et_dose1"
     )
     et_saved = await client.post(
         EVENTS,
@@ -2178,7 +2196,7 @@ async def test_b_fmd_spacing_the_day_40_fmd_duty_waits_for_a_pending_et_dose_of_
             "type": "VACCINE",
             "product_name": "ET + TT vaccine",
             "task_id": et_duty.id,
-            "date": (day - timedelta(days=20)).isoformat(),
+            "date": (day - timedelta(days=7)).isoformat(),
         },
         headers=headers,
     )
@@ -2242,15 +2260,20 @@ async def test_r_unlinked_batch_a_goat_pox_review_leaves_out_the_bought_females(
     client: httpx.AsyncClient,
 ) -> None:
     """R22, R2: an unlinked batch-scope VACCINE review of Goat Pox (with the
-    vaccine field) leaves out the batch's adult females (bought at 6 months
-    or older: possibly pregnant for 213 days) with their reason, and the
-    writer accepts the males; naming a female refuses the record (409).
+    vaccine field) leaves out the batch's adult females (bought at 3 months
+    or older: possibly pregnant for 213 days) with their reason.
+    quarantine-v2 round A, repair 1 re-baseline (S2, S13): the day-4 drench
+    is in the log first, and the writer refuses an unlinked batch-scope
+    vaccine record while the batch has goats in QUARANTINE (422; their
+    vaccines come from their steps), with the female named or not; it writes
+    nothing.
 
     matrix: HRDS-R-UNLINKED-BATCH
     """
     headers = await owner_with_farm(client)
     day = farm_today()
     batch_id, goats = await buy_batch(client, headers, day - timedelta(days=12), count=3)
+    await seed_quarantine_drench(batch_id)
     female, male_1, male_2 = goats
     async with get_sessionmaker()() as db:
         await db.execute(update(Animal).where(Animal.id.in_([male_1, male_2])).values(sex="M"))
@@ -2278,21 +2301,23 @@ async def test_r_unlinked_batch_a_goat_pox_review_leaves_out_the_bought_females(
         "disease_target": GOAT_POX,
         "date": day.isoformat(),
     }
-    refused = await client.post(
-        EVENTS, json={**record, "expected_animal_ids": sorted(goats)}, headers=headers
-    )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["params"]["animal_ids"] == [str(female)]
-    saved = await client.post(
-        EVENTS, json={**record, "expected_animal_ids": sorted([male_1, male_2])}, headers=headers
-    )
-    assert saved.status_code == 201, saved.text
-    assert sorted(row["animal_id"] for row in saved.json()) == sorted([male_1, male_2])
-    # An unlinked record writes no deferral rows (no list to settle).
+    for expected in (sorted(goats), sorted([male_1, male_2])):
+        refused = await client.post(
+            EVENTS, json={**record, "expected_animal_ids": expected}, headers=headers
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"] == QUARANTINE_PEN_VACCINE_DETAIL
     async with get_sessionmaker()() as db:
         assert (
             await db.execute(select(func.count()).select_from(VaccineDeferral))
         ).scalar_one() == 0
+        assert (
+            await db.execute(
+                select(func.count())
+                .select_from(HealthEvent)
+                .where(HealthEvent.purchase_batch_id == batch_id)
+            )
+        ).scalar_one() == len(goats)
 
 
 # ---------------------------------------------------------------------------
@@ -4522,23 +4547,29 @@ async def test_r6_a_male_the_weight_route_shows_ready_for_sale_waits_60_days_for
     assert await listed_for(farm_id, session, FMD) == {males["READY"]}
 
 
-async def test_r6_a_male_marked_feverish_on_his_day_10_ppr_is_owed_it_at_the_session_after_release(
+async def test_r6_a_male_marked_feverish_on_his_day_11_ppr_is_caught_up_on_day_18(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """P4 and OD-18 on a real purchase (the purchase route's protocol).
     Calendar, PPR and young-stock rounds off. Two 14-month males bought on
-    1 Jul 2027. On the day-10 PPR duty the crew marks HOT 'Not fit today'
-    (fever 40.5) from the duty's review: the review then leaves him out
-    (FITNESS, a batch fever lasting 7 days) and the duty records COOL and
-    closes. A week later the fever no longer counts: the day-20 vial, the
-    day-30 goat pox and the day-40 FMD duties list both and record both. The
-    release places both in the male kids' pen, and the first PPR session on
-    or after it (a worm-check month: the 15th) lists HOT alone; his record
-    there settles it."""
+    1 Jul 2027, drenched and given ET + TT dose 1 on day 4. On the day-11 PPR
+    step the crew marks HOT 'Not fit today' (fever 40.5) from the step's
+    review: the review then leaves him out (FITNESS, a batch fever lasting 7
+    days), and the day-11 PPR, Goat Pox and FMD steps record COOL and close.
+    A week later the fever no longer counts: the catch-up planner lists HOT
+    on day 18 for PPR, Goat Pox and FMD dose 1, the day-25 ET + TT booster
+    and the day-39 FMD booster list both, and the release places both in the
+    male kids' pen with nothing owed.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S2, S14): v1 left HOT's
+    PPR to the first owed-dose session after the release (this test was
+    test_r6_a_male_marked_feverish_on_his_day_10_ppr_is_owed_it_at_the_session_after_release);
+    v2 catches him up on the next handling day in quarantine (P4 step 2)."""
     no_other_herd_rounds(monkeypatch)
-    pin_routes(monkeypatch, date(2027, 7, 1))
+    bought = date(2027, 7, 1)
+    pin_routes(monkeypatch, bought)
     headers, farm_id = await farm_since(client)
-    batch_id = await new_batch(client, headers, sex="M", count=2, batch_date=date(2027, 7, 1))
+    batch_id = await new_batch(client, headers, sex="M", count=2, batch_date=bought)
     async with get_sessionmaker()() as db:
         hot, cool = list(
             (
@@ -4556,18 +4587,72 @@ async def test_r6_a_male_marked_feverish_on_his_day_10_ppr_is_owed_it_at_the_ses
         )
         await db.commit()
     for male in (hot, cool):
-        await weigh(farm_id, male, date(2027, 7, 1), 20.0)
-    duties = sorted(
-        (task for task in await farm_tasks(farm_id) if task.purchase_batch_id == batch_id),
-        key=lambda task: (task.due_date, task.id),
+        await weigh(farm_id, male, bought, 20.0)
+
+    def protocol_day(number: int) -> date:
+        return bought + timedelta(days=number - 1)
+
+    async def steps_due(day: date) -> list[Task]:
+        return sorted(
+            (
+                task
+                for task in await farm_tasks(farm_id)
+                if task.purchase_batch_id == batch_id
+                and task.status == "PENDING"
+                and task.category in ("VACCINE", "DEWORMING")
+                and task.due_date == day
+            ),
+            key=lambda task: task.id,
+        )
+
+    async def work(day: date, expected: dict[str, list[int]]) -> None:
+        pin_routes(monkeypatch, day)
+        due = await steps_due(day)
+        assert {task.title_key for task in due} == set(expected), (day, due)
+        for task in due:
+            assert task.title_key is not None
+            review = await client.post(
+                PREVIEW,
+                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task.id},
+                headers=headers,
+            )
+            assert review.status_code == 200, (task.title_key, review.text)
+            listed = expected[task.title_key]
+            assert review.json()["target_animal_ids"] == listed, (task.title_key, review.json())
+            combined = task.title_key in ("quarantine_et_dose1", "quarantine_et_booster")
+            dose = await client.post(
+                EVENTS,
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": task.id,
+                    "type": task.category,
+                    "product_name": "Fenbendazole"
+                    if task.category == "DEWORMING"
+                    else "Protocol dose",
+                    "expected_animal_ids": listed,
+                    "date": day.isoformat(),
+                    **(
+                        {"disease_target": "Enterotoxaemia (ET) + Tetanus (TT)"} if combined else {}
+                    ),
+                },
+                headers=headers,
+            )
+            assert dose.status_code == 201, (task.title_key, dose.text)
+            assert await status_of(task.id) == "DONE", task.title_key
+
+    await work(
+        protocol_day(4), {"quarantine_deworm": [hot, cool], "quarantine_et_dose1": [hot, cool]}
     )
-    vaccine_duties = [task for task in duties if task.category == "VACCINE"]
-    ppr_duty = next(task for task in vaccine_duties if "PPR" in task.title)
-    pin_routes(monkeypatch, ppr_duty.due_date)
+    day_11 = protocol_day(11)
+    pin_routes(monkeypatch, day_11)
+    ppr_step = next(
+        task for task in await steps_due(day_11) if task.title_key == "quarantine_ppr_vaccine"
+    )
     marked = await client.post(
         MARKS,
         json={
-            "task_id": ppr_duty.id,
+            "task_id": ppr_step.id,
             "animal_ids": [hot],
             "signs": ["FEVER"],
             "temperature_c": 40.5,
@@ -4577,59 +4662,33 @@ async def test_r6_a_male_marked_feverish_on_his_day_10_ppr_is_owed_it_at_the_ses
     assert marked.status_code == 200, marked.text
     review = await client.post(
         PREVIEW,
-        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": ppr_duty.id},
+        json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": ppr_step.id},
         headers=headers,
     )
     assert review.status_code == 200, review.text
-    assert review.json()["target_animal_ids"] == [cool]
     assert [
         (row["animal_id"], row["reason"], row["give_from"]) for row in review.json()["deferred"]
-    ] == [(hot, "FITNESS", (ppr_duty.due_date + timedelta(days=7)).isoformat())]
-    saved = await client.post(
-        EVENTS,
-        json={
-            "scope": "batch",
-            "purchase_batch_id": batch_id,
-            "task_id": ppr_duty.id,
-            "type": "VACCINE",
-            "product_name": "Protocol dose",
-            "expected_animal_ids": [cool],
-            "date": ppr_duty.due_date.isoformat(),
+    ] == [(hot, "FITNESS", protocol_day(18).isoformat())]
+    await work(
+        day_11,
+        {
+            "quarantine_ppr_vaccine": [cool],
+            "quarantine_goat_pox_vaccine": [cool],
+            "quarantine_fmd_vaccine": [cool],
         },
-        headers=headers,
     )
-    assert saved.status_code == 201, saved.text
-    assert await status_of(ppr_duty.id) == "DONE"
-    for duty in vaccine_duties:
-        if duty.id == ppr_duty.id:
-            continue
-        pin_routes(monkeypatch, duty.due_date)
-        later = await client.post(
-            PREVIEW,
-            json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": duty.id},
-            headers=headers,
-        )
-        assert later.status_code == 200, (duty.title, later.text)
-        assert later.json()["target_animal_ids"] == [hot, cool], (duty.title, later.json())
-        assert later.json()["deferred"] == [], duty.title
-        combined = "Tetanus" in duty.title or "TT" in duty.title
-        dose = await client.post(
-            EVENTS,
-            json={
-                "scope": "batch",
-                "purchase_batch_id": batch_id,
-                "task_id": duty.id,
-                "type": "VACCINE",
-                "product_name": "Protocol dose",
-                "expected_animal_ids": [hot, cool],
-                "date": duty.due_date.isoformat(),
-                **({"disease_target": "Enterotoxaemia (ET) + Tetanus (TT)"} if combined else {}),
-            },
-            headers=headers,
-        )
-        assert dose.status_code == 201, (duty.title, dose.text)
+    await work(
+        protocol_day(18),
+        {
+            "quarantine_catch_up_ppr": [hot],
+            "quarantine_catch_up_goat_pox": [hot],
+            "quarantine_catch_up_fmd": [hot],
+        },
+    )
+    await work(protocol_day(25), {"quarantine_et_booster": [hot, cool]})
+    await work(protocol_day(39), {"quarantine_fmd_booster": [hot, cool]})
     release_id = await finish_prerequisites(batch_id)
-    release_day = date(2027, 7, 1) + timedelta(days=45)
+    release_day = protocol_day(45)
     pin_routes(monkeypatch, release_day)
     released = await client.post(f"/api/tasks/{release_id}/complete", headers=headers)
     assert released.status_code == 200, released.text
@@ -4638,30 +4697,7 @@ async def test_r6_a_male_marked_feverish_on_his_day_10_ppr_is_owed_it_at_the_ses
             placed = await db.get(Animal, male)
             assert placed is not None and placed.current_bucket == MALE_PEN, male
         owed = await owed_doses(db, farm_id, animal_ids=[hot, cool])
-    assert sorted(owed) == [(hot, PPR)], sorted(owed)
-    session = release_day
-    while session.day != 15:
-        session += timedelta(days=1)
-    await sweep_on(monkeypatch, farm_id, session)
-    assert await listed_for(farm_id, session, PPR) == {hot}
-    pin_routes(monkeypatch, session)
-    owed_ppr = await owed_round_of(farm_id, session, [PPR])
-    pen = await pen_review(client, headers, owed_ppr.id, MALE_PEN, PPR)
-    assert pen["target_animal_ids"] == [hot], pen
-    dosed = await client.post(
-        EVENTS,
-        json=pen_record(
-            owed_ppr.id,
-            [hot],
-            session,
-            bucket=MALE_PEN,
-            disease_target=PPR,
-            schedule_template_name=PPR,
-        ),
-        headers=headers,
-    )
-    assert dosed.status_code == 201, dosed.text
-    assert await status_of(owed_ppr.id) == "DONE"
+    assert owed == {}, sorted(owed)
 
 
 async def test_r6_an_open_doe_moved_out_of_breeding_by_the_route_is_owed_her_goat_pox(

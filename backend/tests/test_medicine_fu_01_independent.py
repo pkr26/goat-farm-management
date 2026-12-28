@@ -906,7 +906,13 @@ async def test_r2_a_failure_entered_by_correction_after_the_release_re_treats_th
     )
     await _release_batch(client, owner, farm_id, batch_id)
     protocol_after_release = await _protocol_rows(farm_id, batch_id)
-    assert len(protocol_after_release) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        assert len(protocol_after_release) == len(quarantine_schedule(bought))
     (check,) = await farm_checks(farm_id)
     worked = await recheck(client, owner, check.id, [(goat, 0) for goat in goat_ids])
     assert worked.json()["result"] == "WORKED"

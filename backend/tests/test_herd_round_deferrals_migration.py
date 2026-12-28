@@ -63,9 +63,13 @@ def test_the_frozen_literals_are_the_enums_and_the_revision_is_registered() -> N
     # dated-repeats-and-young-stock-guards re-baseline: revision b9d1f3a5c7e2
     # widened the reasons by JUVENILE_SECOND_DOSE_SEASON (the owed second
     # dose's June-September block); this revision's frozen list is the rest.
+    # quarantine-v2 re-baseline: revision e7a9c1d3f5b8 widened them again by
+    # QUARANTINE_DRENCH_SPACING and RELEASED_TODAY.
     assert tuple(reason.value for reason in DeferralReason) == (
         *module.DEFERRAL_REASONS,
         DeferralReason.JUVENILE_SECOND_DOSE_SEASON.value,
+        DeferralReason.QUARANTINE_DRENCH_SPACING.value,
+        DeferralReason.RELEASED_TODAY.value,
     )
     assert tuple(sign.value for sign in FitnessSign) == module.FITNESS_SIGNS
     assert tuple(kind.value for kind in ExclusionKind) == module.EXCLUSION_KINDS
@@ -247,6 +251,10 @@ async def test_m1_valid_rows_are_stored_and_each_check_refuses_its_violation(
         # (JUVENILE_SECOND_DOSE_SEASON, an owed list's row) gets its own round.
         owed_round = await _task(connection, world.farm_id, "VACCINE")
         await _round(connection, world.farm_id, owed_round, '["PPR"]', [world.goat])
+        # quarantine-v2 re-baseline: two more reasons (QUARANTINE_DRENCH_SPACING,
+        # RELEASED_TODAY), each a row of its own round.
+        later_round = await _task(connection, world.farm_id, "VACCINE")
+        await _round(connection, world.farm_id, later_round, '["PPR", "FMD"]', [world.goat])
         units = [
             (world.round_task, world.round_task, world.goat, "FMD"),
             (world.round_task, world.round_task, world.goat, "PPR"),
@@ -266,6 +274,8 @@ async def test_m1_valid_rows_are_stored_and_each_check_refuses_its_violation(
                 )
             ),
             (owed_round, owed_round, world.goat, "PPR"),
+            (later_round, later_round, world.goat, "PPR"),
+            (later_round, later_round, world.goat, "FMD"),
         ]
         for (task, round_task, animal, programme), reason in zip(
             units, DeferralReason, strict=True

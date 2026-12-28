@@ -19153,7 +19153,7 @@
           "purchases"
         ],
         "summary": "Batch Detail",
-        "description": "One batch with its quarantine schedule and purpose-scoped animals.\n\nThe schedule itself belongs to procurement, but task assignment and\ncompletion attribution remain task-module data. Likewise, a batch animal\ncan be tracked through quarantine without granting its complete profile.\n\nA batch may legitimately hold ``MAX_BATCH_COUNT`` animals, so its animals\nare a bounded page like every other list in the API; the exact occupancy\nstays available as the batch's ``animals_created``. The protocol schedule\nneeds no bound \u2014 ``QUARANTINE_PROTOCOL`` is 11 steps.",
+        "description": "One batch with its quarantine schedule and purpose-scoped animals.\n\nThe schedule itself belongs to procurement, but task assignment and\ncompletion attribution remain task-module data. Likewise, a batch animal\ncan be tracked through quarantine without granting its complete profile.\n\nA batch may legitimately hold ``MAX_BATCH_COUNT`` animals, so its animals\nare a bounded page like every other list in the API; the exact occupancy\nstays available as the batch's ``animals_created``. The protocol schedule\n(quarantine-v2: its scheduled steps and the conditional and goat-list\nsteps work added) is bounded by MAX_PROTOCOL_ROWS, in due-date order.",
         "operationId": "batch_detail_api_purchases__batch_id__get",
         "security": [
           {
@@ -28430,6 +28430,17 @@
           "left_out": {
             "type": "boolean",
             "title": "Left Out"
+          },
+          "product_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Name"
           }
         },
         "type": "object",
@@ -28441,7 +28452,7 @@
           "left_out"
         ],
         "title": "AlreadyDosedOut",
-        "description": "A batch animal that already had a protocol duty's vaccine (hfu-17)."
+        "description": "A batch animal that already had a protocol duty's vaccine (hfu-17),\nor (quarantine-v2) an earlier drench: left_out false keeps and marks her\n(a drench step, an ET + TT step, a booster step's dose from another\nlist)."
       },
       "AmortizationRowModel": {
         "properties": {
@@ -30042,6 +30053,54 @@
         ],
         "title": "BackwardPlanReport",
         "description": "Everything the Planner page renders: feasibility (``plan``, in engine\nmonths \u2014 pair its ``targets``/``probabilities`` with ``targets_echo`` by\nindex for calendar labels), the dated stage plan, the action list and the\nper-target requirement chains."
+      },
+      "BatchDutyNotListedOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why the step's list leaves her out (services/quarantine_steps NOT_LISTED_REASONS): BELOW_AGE, NOT_APPLICABLE, BELOW_DRENCH_AGE, FULL_COMBINATION, ALREADY_DOSED, BOOSTER_NOT_DUE or COURSE_COMPLETE; a client shows an unknown value with its generic line."
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "reason"
+        ],
+        "title": "BatchDutyNotListedOut",
+        "description": "quarantine-v2: a goat of the batch a protocol step's list leaves out\non the record's dose day, and why (services/quarantine_steps\nbatch_duty_list). ``date``: the dose or record that answered it, or the\nday she reaches the age or booster (None: no first dose yet)."
       },
       "BreedingCandidateAvailabilityOut": {
         "properties": {
@@ -35015,6 +35074,20 @@
             "title": "Already Dosed",
             "default": []
           },
+          "not_listed": {
+            "items": {
+              "$ref": "#/components/schemas/BatchDutyNotListedOut"
+            },
+            "type": "array",
+            "title": "Not Listed",
+            "default": []
+          },
+          "closes_without_dose": {
+            "type": "boolean",
+            "title": "Closes Without Dose",
+            "description": "The linked batch step's empty set closes it with no dose.",
+            "default": false
+          },
           "recent_doses": {
             "items": {
               "$ref": "#/components/schemas/RecentDoseOut"
@@ -35509,6 +35582,28 @@
             "type": "boolean",
             "title": "Given Before Purchase",
             "default": false
+          },
+          "seller_card_seen": {
+            "type": "boolean",
+            "title": "Seller Card Seen",
+            "default": false
+          },
+          "drench_later_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 4.611686018427388e+18,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drench Later Ids"
           },
           "et_repeat_acknowledged": {
             "type": "boolean",
@@ -36264,6 +36359,16 @@
             "type": "array",
             "title": "Medicine Cautions",
             "default": []
+          },
+          "given_before_purchase": {
+            "type": "boolean",
+            "title": "Given Before Purchase",
+            "default": false
+          },
+          "seller_card_seen": {
+            "type": "boolean",
+            "title": "Seller Card Seen",
+            "default": false
           },
           "dosed_on": {
             "anyOf": [
@@ -43374,7 +43479,7 @@
           "kind"
         ],
         "title": "PregnancyNoteOut",
-        "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday, or (health-07) a female 6 months or older in BREEDING, who runs with\nthe bucks: no albendazole; fenbendazole with the farm's second drench drug\nin its place. LIVE_VACCINE: the quarantine's day-10 PPR or day-30 Goat\nPox, at any gestation day: ask the vet first. PRE_KIDDING_ET: a list\ngiving ET (the quarantine's day-20 ET + Tetanus, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list."
+        "description": "health-fu-03: a pregnant doe on a dosing list, and what to watch.\n\nkind NO_BENZIMIDAZOLE: a deworming list (the quarantine's day-4 duty, a\nherd deworming round) and the doe is below gestation day 45 on the dose\nday, or (health-07) a female 6 months or older in BREEDING, who runs with\nthe bucks: no albendazole; fenbendazole with the farm's second drench drug\nin its place. LIVE_VACCINE: the quarantine's day-11 PPR or Goat Pox, at\nany gestation day: ask the vet first. PRE_KIDDING_ET: a list giving ET\n(the quarantine's ET + TT steps, a herd round's ET), and\nher pre-kidding ET + TT duty is PENDING and due on due_date, within 14\ndays of the dose day (or overdue): one ET dose, recorded once. Nobody is\nleft off the list."
       },
       "PrescriptionAskOut": {
         "properties": {

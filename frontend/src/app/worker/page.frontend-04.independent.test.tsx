@@ -20,6 +20,7 @@ import { permissionsHandler, server } from "@/test/msw-server";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 import { setAccessToken, setCurrentFarmId } from "@/lib/api-client";
 import { LANGUAGE_STORAGE_KEY, LanguageProvider } from "@/lib/i18n";
+import en from "@/lib/i18n/en";
 import { readOfflineShift } from "@/lib/worker-offline-shift";
 
 import WorkerBoardPage from "./page";
@@ -53,22 +54,39 @@ vi.mock("@/lib/auth-context", async (importOriginal) => ({
 
 type Entry = readonly [day: number, key: string, category: TaskOut["category"], english: string];
 
-// backend/app/models/helpers.py _QUARANTINE_PROTOCOL, days 1–10.
+// quarantine-v2 re-baseline: backend/app/models/helpers.py QUARANTINE_STEPS,
+// days 1-11 (the backend's English titles).
 const ARRIVAL_INSPECTION: Entry = [
   1,
   "quarantine_arrival_inspection",
   "QUARANTINE",
-  "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
+  "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and teeth of every goat; skin, mouth, lumps, feet; footbath",
 ];
 const REST: Entry = [
   1,
   "quarantine_rest",
   "QUARANTINE",
-  "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+  "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows",
 ];
-const DEWORM: Entry = [4, "quarantine_deworm", "DEWORMING", "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC"];
+const DEWORM: Entry = [
+  4,
+  "quarantine_deworm",
+  "DEWORMING",
+  "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel",
+];
 const LIVER: Entry = [5, "quarantine_liver_tonic", "QUARANTINE", "Days 5–9: liver tonic in water + Vitamin AD3E injection"];
-const PPR: Entry = [10, "quarantine_ppr_vaccine", "VACCINE", "Day 10: vaccinate PPR (live viral, SC)"];
+const PPR: Entry = [
+  11,
+  "quarantine_ppr_vaccine",
+  "VACCINE",
+  "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises",
+];
+/** The two duties whose card shows the catalog's whole instruction, which
+ * the backend's 200-character title shortens. */
+const SHOWN_IN_FULL: Readonly<Record<string, string>> = {
+  quarantine_arrival_inspection: en["taskGen.quarantine_arrival_inspection"],
+  quarantine_deworm: en["taskGen.quarantine_deworm"],
+};
 
 function dueOn(arrival: string, day: number): string {
   const date = new Date(`${arrival}T00:00:00Z`);
@@ -116,8 +134,10 @@ function duty(id: number, batchId: number, arrival: string, [day, key, category,
 }
 
 const B12 = "2026-11-20";
-const B13 = "2026-11-26";
-const B14 = "2026-11-26";
+// quarantine-v2 re-baseline: #13 and #14 arrive on 27 Nov, so their day 4 is
+// #12's day 11 (30 Nov).
+const B13 = "2026-11-27";
+const B14 = "2026-11-27";
 
 /** id → batch, for every card on the board. */
 const OVERDUE: [TaskOut, number][] = [
@@ -208,7 +228,7 @@ describe("worker board with three overlapping quarantine batches (frontend-04, i
   it("names every card's own batch in Telugu, with no two cards alike", async () => {
     renderBoard("te");
     // Wait for the Telugu catalog before reading titles.
-    await waitFor(async () => expect(await cardTitle(105)).toMatch(/^\[బ్యాచ్ #12\] రోజు 10: /));
+    await waitFor(async () => expect(await cardTitle(105)).toMatch(/^\[బ్యాచ్ #12\] రోజు 11: /));
 
     const titles = new Map<number, string>();
     for (const [task, batchId] of ALL) {
@@ -219,15 +239,16 @@ describe("worker board with three overlapping quarantine batches (frontend-04, i
       expect(title, title).not.toMatch(/Batch|Day \d/);
     }
     expect(new Set(titles.values()).size).toBe(ALL.length);
-    // 29 Nov: #13 and #14 are both on day-4 deworming; only the label differs.
+    // 30 Nov: #13 and #14 are both on the day-4 drench; only the label differs.
     expect(titles.get(113)?.slice(LABEL.te(13).length)).toBe(titles.get(123)?.slice(LABEL.te(14).length));
     expect(titles.get(113)).not.toBe(titles.get(123));
   });
 
   it("names every card's own batch in English, exactly as the backend titled it", async () => {
     renderBoard("en");
-    for (const [task] of ALL) {
-      expect(await cardTitle(task.id)).toBe(task.title);
+    for (const [task, batchId] of ALL) {
+      const full = task.title_key ? SHOWN_IN_FULL[task.title_key] : undefined;
+      expect(await cardTitle(task.id)).toBe(full === undefined ? task.title : `[Batch #${batchId}] ${full}`);
     }
   });
 
@@ -250,7 +271,7 @@ describe("worker board with three overlapping quarantine batches (frontend-04, i
     const legacy = TODAY.map(([task]) => ({ ...task, title_args: { day: task.title_args.day } }));
     board = tabs([], legacy);
     renderBoard("te");
-    await waitFor(async () => expect(await cardTitle(105)).toMatch(/^\[బ్యాచ్ #12\] రోజు 10: /));
+    await waitFor(async () => expect(await cardTitle(105)).toMatch(/^\[బ్యాచ్ #12\] రోజు 11: /));
     expect(await cardTitle(113)).toMatch(/^\[బ్యాచ్ #13\] రోజు 4: /);
     expect(await cardTitle(123)).toMatch(/^\[బ్యాచ్ #14\] రోజు 4: /);
   });

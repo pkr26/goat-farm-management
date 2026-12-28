@@ -28,6 +28,7 @@ from app.services.tasks import task_scope
 from app.utils import today
 
 from .conftest import owner_with_farm, provisioned_worker_login
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_health_extended import _backdated_batch_with_tasks, get_batch, post_event
 from .test_tasks_extended import (
     WORKER_PW,
@@ -254,6 +255,9 @@ async def test_the_manager_records_the_vets_batch_vaccine_from_its_duty(
     manager, manager_id = await worker_headers(client, owner, "MANAGER", "d03-health-mgr@farm.in")
     detail = await _backdated_batch_with_tasks(client, owner)
     batch_id = detail["batch"]["id"]
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench is
+    # given before the batch's PPR.
+    await seed_quarantine_drench(batch_id)
     ppr = next(t for t in detail["tasks"] if "PPR" in t["title"])
     assert ppr["assigned_role_name"] == "Veterinarian"
 

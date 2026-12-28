@@ -49,8 +49,11 @@ from .type_helpers import Headers, json_int, json_object, json_objects
 GROWER_BOUGHT = date(2026, 11, 10)
 # Byte-pinned to schemas/health.py GIVEN_BEFORE_PURCHASE_DATE_DETAIL (the
 # frontend's server-error-phrases.ts maps it to serverErrors.beforePurchaseNotBought).
+# quarantine-v2 round A, repair 1 re-baseline (S5): the flag is accepted on
+# or before the purchase date (Q18 (2)), so the detail says so.
 GIVEN_BEFORE_PURCHASE_DATE_DETAIL = (
-    "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
+    "given_before_purchase applies only to a bought animal's dose dated on or before its "
+    "purchase date"
 )
 
 
@@ -126,21 +129,32 @@ async def test_the_r1_probe_a_farm_dewormer_after_the_purchase_is_refused_with_t
     assert await event_ids(farm_id) == []
 
 
-async def test_the_flag_on_the_purchase_day_is_refused_and_the_dose_needs_no_flag(
+async def test_the_flag_on_the_purchase_day_is_accepted_and_the_farms_dose_needs_none(
     client: httpx.AsyncClient,
 ) -> None:
-    """A dose dated on the purchase day is no earlier than it: the flag is
-    refused, and without it chronology accepts the dose."""
+    """quarantine-v2 round A, repair 1 re-baseline (S5, Q18 (2)): a seller's
+    dose is recorded with the flag on or before the purchase date, so a dose
+    dated on the purchase day takes it (the seller's, history only); without
+    it, chronology accepts the farm's own dose that day. A day after the
+    purchase the flag is refused (this test was
+    test_the_flag_on_the_purchase_day_is_refused_and_the_dose_needs_no_flag)."""
     headers, farm_id = await new_farm(client, "hfu04-sameday@farm.in")
-    grower = await bought(client, headers, "GR-SAMEDAY", purchased=GROWER_BOUGHT)
+    seller = await bought(client, headers, "GR-SAMEDAY", purchased=GROWER_BOUGHT)
+    farms = await bought(client, headers, "GR-SAMEDAY-2", purchased=GROWER_BOUGHT)
     flagged = await post(
-        client, headers, dose(grower, "PPR", GROWER_BOUGHT, given_before_purchase=True)
+        client, headers, dose(seller, "PPR", GROWER_BOUGHT, given_before_purchase=True)
     )
-    assert flagged.status_code == 422, flagged.text
-    assert flagged.json()["detail"] == GIVEN_BEFORE_PURCHASE_DATE_DETAIL
-    assert await event_ids(farm_id) == []
-    plain = await post(client, headers, dose(grower, "PPR", GROWER_BOUGHT))
+    assert flagged.status_code == 201, flagged.text
+    (event,) = json_objects(flagged.json())
+    assert event["given_before_purchase"] is True
+    plain = await post(client, headers, dose(farms, "PPR", GROWER_BOUGHT))
     assert plain.status_code == 201, plain.text
+    assert json_objects(plain.json())[0]["given_before_purchase"] is False
+    day_after = GROWER_BOUGHT + timedelta(days=1)
+    refused = await post(client, headers, dose(farms, "PPR", day_after, given_before_purchase=True))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == GIVEN_BEFORE_PURCHASE_DATE_DETAIL
+    assert len(await event_ids(farm_id)) == 2
 
 
 async def test_a_sellers_dose_the_day_before_the_purchase_still_takes_the_flag(

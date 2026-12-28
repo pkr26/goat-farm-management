@@ -421,6 +421,14 @@ class DeferralReason(str, enum.Enum):
     # dated-repeats-and-young-stock-guards (register Q6, Q17): a kid's owed
     # second PPR or Goat Pox dose waits out June to September.
     JUVENILE_SECOND_DOSE_SEASON = "JUVENILE_SECOND_DOSE_SEASON"
+    # quarantine-v2 (register H08-GAP 'quarantine keeps 7 days'; R11): a goat
+    # in batch quarantine gets no PPR, goat pox, FMD, HS or CCPP within 7 days
+    # after a drench, while her quarantine drench is owed, or in the 7 days
+    # before a drench step listing her.
+    QUARANTINE_DRENCH_SPACING = "QUARANTINE_DRENCH_SPACING"
+    # quarantine-v2 (OD-18 3.3; R32): no vaccine on the day a goat leaves
+    # quarantine.
+    RELEASED_TODAY = "RELEASED_TODAY"
 
 
 # The signs a crew's 'Not fit today' mark records (register Q17 decision 6:

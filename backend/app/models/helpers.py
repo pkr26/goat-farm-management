@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, TypedDict
 
 from ..characters import FORBIDDEN_TEXT_CHARS
@@ -14,7 +17,7 @@ from .constants import (
     QUARANTINE_RELEASE_TITLE_KEY,
     QUARANTINE_REST_TITLE_KEY,
 )
-from .enums import BreedingOutcome, Bucket, ServiceOrigin, TaskCategory
+from .enums import BreedingOutcome, Bucket, PurchasePurpose, ServiceOrigin, TaskCategory
 from .species import GOAT_PROFILE
 
 if TYPE_CHECKING:
@@ -97,102 +100,529 @@ def conception_rate(records: Iterable[BreedingRecord]) -> float | None:
     return round(100.0 * conceived / len(completed), 1)
 
 
-# 45-day quarantine protocols (day offsets relative to batch arrival date).
-# Two duties may share one day offset (arrival day carries both the clinical
-# inspection and the start of the rest period; day 30 pairs the Goat Pox
-# vaccine with the pre-release fecal recheck) — everything downstream that
-# derives work from this table must key on the entry, not the offset alone.
+# ---------------------------------------------------------------------------
+# Quarantine protocol v2 (quarantine-v2, the owner's research register of 18
+# December 2026: H08-QUARANTINE, Q7, Q14, Q18, H06-PARTIAL, as amended by the
+# decided owner decisions of 22 December 2026, OD-18 among them). The v1
+# 45-day table is gone (greenfield: no batch was ever in quarantine on v1), so
+# there is no protocol-version column: every purchase batch follows this one.
 #
-# ``_QUARANTINE_PROTOCOL`` carries each duty's localization key as a fourth
-# element; the public QUARANTINE_PROTOCOL keeps the historical 3-tuple shape
-# (offset, category, title) for consumers that predate title keys.
-_QUARANTINE_PROTOCOL = [
-    (
+# QUARANTINE_STEPS is the only source of the protocol's days, keys, scopes and
+# close paths (I1). Day N of a SCHEDULED step is due on its start + N - 1:
+# days 1-3 count from the purchase date, day 4 and later from the batch's
+# protocol anchor (``protocol_anchor_date``, the cycle's when a late load
+# joins it; the purchase date when unset). CONDITIONAL steps are created by a
+# result (the fluke drench, the re-drench) and GOAT_LIST steps by the
+# catch-up planner (services/quarantine_plan) for the goats their
+# ``title_args.animal_ids`` name: a catch-up dose, a drench a goat could not
+# drink for, the follow-up of a one-vaccine ET + TT record. Every step is a
+# protocol step (services._common._add_protocol_task links it to its batch).
+#
+# Several steps may share one day (day 1 carries the arrival check, the
+# pooled dung sample and the rest; day 4 the drench and ET + TT dose 1; day
+# 11 PPR, goat pox and FMD dose 1): everything downstream keys on the step,
+# never on the day alone.
+# ---------------------------------------------------------------------------
+# The earliest release day (OD-18: day 45 stays the earliest release).
+QUARANTINE_RELEASE_DAY = 45
+# OD-18 sections 1, 3.7 and 4: the handling days a catch-up dose may fall on
+# (day 30 is the vet visit's), then every QUARANTINE_LATER_HANDLING_DAYS after
+# the last one. Day 45, the release day, is never one: no goat is vaccinated
+# on the day she leaves (OD-18 3.3).
+QUARANTINE_HANDLING_DAYS: tuple[int, ...] = (11, 18, 25, 30, 32, 39, 53)
+QUARANTINE_LATER_HANDLING_DAYS = 7
+# OD-3 via OD-2 (sexes apart): intact males 4 months or older are penned apart
+# from females 3 months or older for the whole quarantine.
+QUARANTINE_MALE_SEPARATION_AGE_MONTHS = 4
+QUARANTINE_FEMALE_SEPARATION_AGE_MONTHS = 3
+# Design 4 (f), OD-2 evidence (conception at 3-5 months): a bought female 3
+# months or older (or of unknown age) may be in kid from her purchase.
+BOUGHT_FEMALE_POSSIBLE_PREGNANCY_MIN_AGE_MONTHS = 3
+# R16: a goat's post-drench count is taken 14 or more days after her drench.
+POST_DRENCH_COUNT_DAYS = 14
+# R53: a late load may move the protocol anchor up to 3 days after the
+# purchase date (ck_purchase_batches_protocol_anchor).
+LATE_LOAD_MAX_SHIFT_DAYS = 3
+# R7, H07-VALUES (deworming from 2 months): a bought goat under 2 months is
+# not on the quarantine drench; she gets it on the first handling day after
+# she turns 2 months if that is by day 25.
+QUARANTINE_DRENCH_MIN_AGE_MONTHS = 2
+QUARANTINE_LATE_DRENCH_LAST_DAY = 25
+# R12 (3): a bought kid under 2 months whose dam's ET status is unknown gets
+# ET from 7 days old, as the litter's early ET (register Q6).
+BOUGHT_KID_ET_MIN_AGE_DAYS = 7
+BOUGHT_KID_ET_MAX_AGE_MONTHS = 2
+# R27: a bought goat below a protocol vaccine's valid first-dose age is owed
+# it in quarantine only when she reaches that age by this day; later, the
+# kids' course gives it after release.
+QUARANTINE_LAST_AGE_DAY = 39
+# R25 (2): the catch-up planner walks no further than the release day plus
+# this many days, and stops at a guard (services/quarantine_plan).
+PLAN_HORIZON_DAYS = 60
+# lock_batch_protocol and the batch read are bounded: a batch's protocol is
+# its scheduled steps plus the conditional and goat-list steps work creates
+# (one per programme and handling day at most), well under this.
+MAX_PROTOCOL_ROWS = 300
+
+
+class QuarantineStepKind(StrEnum):
+    SCHEDULED = "SCHEDULED"
+    CONDITIONAL = "CONDITIONAL"
+    GOAT_LIST = "GOAT_LIST"
+
+
+class QuarantineStepScope(StrEnum):
+    """Which goats a step lists (services/quarantine_steps.batch_duty_list):
+    BATCH, the batch's goats in QUARANTINE; GOATS, those of its
+    ``title_args.animal_ids`` still there; COHORT, the batch (the day-30 vet
+    visit; the ward cycle's cohort from round C); FMD_BOOSTER_DUE,
+    ET_BOOSTER_DUE and HS_BOOSTER_DUE, the batch's goats whose course is due
+    its booster (R12, R21, R23)."""
+
+    BATCH = "BATCH"
+    GOATS = "GOATS"
+    COHORT = "COHORT"
+    FMD_BOOSTER_DUE = "FMD_BOOSTER_DUE"
+    ET_BOOSTER_DUE = "ET_BOOSTER_DUE"
+    HS_BOOSTER_DUE = "HS_BOOSTER_DUE"
+
+
+class QuarantineStepClose(StrEnum):
+    """How a step is closed: DONE, the duty's Done; HEALTH_RECORD, the linked
+    batch VACCINE or DEWORMING record (requires_form). The arrival, samples,
+    check, release and clean-out forms come with their rounds."""
+
+    DONE = "DONE"
+    HEALTH_RECORD = "HEALTH_RECORD"
+
+
+# What enables an optional step: HS where the farm's HS programme is on
+# (``PurchaseBatch.hs_in_protocol``, set at purchase; Q7, OD-20).
+HS_STEP_SWITCH = "HS"
+# Who the day-30 vet visit is for (R19): a batch holding females, or bought
+# as breeding sires. An all-male fattening batch gets none.
+FEMALES_OR_SIRES = "FEMALES_OR_SIRES"
+
+
+@dataclass(frozen=True)
+class QuarantineStep:
+    """One step of quarantine protocol v2.
+
+    ``day``: a SCHEDULED step's protocol day (None for a CONDITIONAL or
+    GOAT_LIST step, which work dates). ``keeps_listed``: the step keeps a
+    goat dosed with its programme since arrival on its list and marks her
+    (the drenches, Q18; the ET + TT steps, whose ET-only doses gave no
+    tetanus); every other vaccine step leaves her out as already dosed
+    (hfu-17). ``booster_of``: the course whose booster the step gives (its
+    list keeps the goats due it: BOOSTER_NOT_DUE, COURSE_COMPLETE).
+    ``enabled_by``: the switch a step needs (HS_STEP_SWITCH); ``only_for``:
+    the batches a scheduled step is for (FEMALES_OR_SIRES)."""
+
+    day: int | None
+    category: TaskCategory
+    title_key: str
+    title: str
+    kind: QuarantineStepKind
+    scope: QuarantineStepScope
+    keeps_listed: bool = False
+    close: QuarantineStepClose = QuarantineStepClose.DONE
+    enabled_by: str | None = None
+    only_for: str | None = None
+    booster_of: str | None = None
+
+
+_SCHEDULED = QuarantineStepKind.SCHEDULED
+_CONDITIONAL = QuarantineStepKind.CONDITIONAL
+_GOAT_LIST = QuarantineStepKind.GOAT_LIST
+_BATCH = QuarantineStepScope.BATCH
+_GOATS = QuarantineStepScope.GOATS
+_RECORD = QuarantineStepClose.HEALTH_RECORD
+
+# The arrival duty's rider after a journey over 6 hours in April-June (R66:
+# 'vet to check at day 4 and day 11'; title_args.long_hot_journey).
+QUARANTINE_LONG_JOURNEY_HOURS = 6
+QUARANTINE_HOT_MONTHS: frozenset[int] = frozenset({4, 5, 6})
+_LONG_HOT_JOURNEY_RIDER = " — hot journey: vet on days 4 and 11"
+
+# The goat-list steps' fixed phrases (services/health protocol_phrase_of reads
+# them as fixed phrases, so a tag naming a disease never decides the step's
+# programme). Each title is "<phrase>: <tags>".
+QUARANTINE_DRENCH_CATCH_UP_TITLE = (
+    "Quarantine drench catch-up (the four drugs by each goat's weight, by mouth)"
+)
+QUARANTINE_CATCH_UP_PPR_TITLE = "PPR catch-up in quarantine (live, 1 ml under the skin)"
+QUARANTINE_CATCH_UP_GOAT_POX_TITLE = (
+    "Goat Pox catch-up in quarantine (live, 1 ml under the skin, other side of the neck)"
+)
+QUARANTINE_CATCH_UP_FMD_TITLE = "FMD dose 1 catch-up in quarantine (1 ml deep in the neck muscle)"
+QUARANTINE_CATCH_UP_FMD_BOOSTER_TITLE = (
+    "FMD booster catch-up in quarantine (1 ml deep in the neck muscle)"
+)
+QUARANTINE_CATCH_UP_ET_TITLE = "ET + TT dose 1 catch-up in quarantine (2 ml under the skin)"
+QUARANTINE_CATCH_UP_ET_BOOSTER_TITLE = (
+    "ET + TT booster catch-up in quarantine (2 ml under the skin)"
+)
+QUARANTINE_CATCH_UP_HS_TITLE = "HS catch-up in quarantine (1 ml under the skin)"
+# H06-PARTIAL in quarantine (R24): the missing half of a one-vaccine ET + TT
+# record. Each names its one vaccine only.
+QUARANTINE_TT_FOLLOW_UP_TITLE = (
+    "Tetanus (TT) follow-up in quarantine (her last dose had no tetanus)"
+)
+QUARANTINE_ET_FOLLOW_UP_TITLE = "ET follow-up in quarantine (her last dose had no ET)"
+
+QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
+    QuarantineStep(
         1,
         TaskCategory.QUARANTINE,
         "quarantine_arrival_inspection",
-        "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, "
-        "lameness, temperature; isolate sick immediately; handle quarantine "
-        "animals LAST (dedicated boots/tools)",
+        "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and "
+        "teeth of every goat; skin, mouth, lumps, feet; footbath",
+        _SCHEDULED,
+        _BATCH,
     ),
-    (
+    QuarantineStep(
+        1,
+        TaskCategory.QUARANTINE,
+        "quarantine_dung_sample",
+        "Day 1: before any drench, one pooled dung sample from 10 goats (every goat if fewer; "
+        "note the tags) for worm, fluke and coccidia eggs; quarantine dung goes to its own heap",
+        _SCHEDULED,
+        _BATCH,
+    ),
+    QuarantineStep(
         1,
         TaskCategory.QUARANTINE,
         QUARANTINE_REST_TITLE_KEY,
-        "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+        "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the "
+        "feeding plan shows",
+        _SCHEDULED,
+        _BATCH,
     ),
-    (
+    QuarantineStep(
         4,
         TaskCategory.DEWORMING,
         "quarantine_deworm",
-        "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC",
+        "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, "
+        "never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel",
+        _SCHEDULED,
+        _BATCH,
+        keeps_listed=True,
+        close=_RECORD,
     ),
-    (
+    QuarantineStep(
+        4,
+        TaskCategory.VACCINE,
+        "quarantine_et_dose1",
+        "Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling as the "
+        "drench",
+        _SCHEDULED,
+        _BATCH,
+        keeps_listed=True,
+        close=_RECORD,
+    ),
+    QuarantineStep(
         5,
         TaskCategory.QUARANTINE,
         "quarantine_liver_tonic",
         "Days 5–9: liver tonic in water + Vitamin AD3E injection",
+        _SCHEDULED,
+        _BATCH,
     ),
-    (10, TaskCategory.VACCINE, "quarantine_ppr_vaccine", "Day 10: vaccinate PPR (live viral, SC)"),
-    (
-        13,
-        TaskCategory.QUARANTINE,
-        "quarantine_fecal_exam",
-        "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy "
-        "(record result as a FECAL_EXAM health event)",
-    ),
-    (
-        20,
+    QuarantineStep(
+        11,
         TaskCategory.VACCINE,
-        "quarantine_et_tetanus_vaccine",
-        "Day 20: vaccinate ET + Tetanus (toxoid, SC)",
+        "quarantine_ppr_vaccine",
+        "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check "
+        "first; the vet supervises",
+        _SCHEDULED,
+        _BATCH,
+        close=_RECORD,
     ),
-    (
-        30,
+    QuarantineStep(
+        11,
         TaskCategory.VACCINE,
         "quarantine_goat_pox_vaccine",
-        "Day 30: vaccinate Goat Pox (live viral, SC)",
+        "Day 11: Goat Pox vaccine (live), 1 ml under the skin on the other side of the neck, "
+        "for the goats listed: males and females under 3 months",
+        _SCHEDULED,
+        _BATCH,
+        close=_RECORD,
     ),
-    (
+    QuarantineStep(
+        11,
+        TaskCategory.VACCINE,
+        "quarantine_fmd_vaccine",
+        "Day 11: FMD dose 1 (killed), 1 ml deep in the neck muscle, for the goats listed — only "
+        "a fever or a sick goat waits",
+        _SCHEDULED,
+        _BATCH,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        18,
+        TaskCategory.QUARANTINE,
+        "quarantine_dung_counts",
+        "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered "
+        "pot, to the lab for a worm egg count",
+        _SCHEDULED,
+        _BATCH,
+    ),
+    QuarantineStep(
+        18,
+        TaskCategory.VACCINE,
+        "quarantine_hs_vaccine",
+        "Day 18: HS dose 1 (killed), 1 ml under the skin, for the goats listed",
+        _SCHEDULED,
+        _BATCH,
+        close=_RECORD,
+        enabled_by=HS_STEP_SWITCH,
+    ),
+    QuarantineStep(
+        25,
+        TaskCategory.VACCINE,
+        "quarantine_et_booster",
+        "Day 25: ET + TT booster, 2 ml under the skin, for the goats listed (their first dose "
+        "is 14 or more days old)",
+        _SCHEDULED,
+        QuarantineStepScope.ET_BOOSTER_DUE,
+        keeps_listed=True,
+        close=_RECORD,
+        booster_of="Enterotoxaemia (ET)",
+    ),
+    QuarantineStep(
         30,
         TaskCategory.QUARANTINE,
-        "quarantine_prerelease_review",
-        "Day 30: fecal recheck + clinical review before release",
+        "quarantine_vet_visit",
+        "Day 30: vet visit — brucellosis blood test of every female 6 months+ and breeding "
+        "male; scan every female 3 months+; eyelid and body score; check the males are still "
+        "penned apart",
+        _SCHEDULED,
+        QuarantineStepScope.COHORT,
+        only_for=FEMALES_OR_SIRES,
     ),
-    (40, TaskCategory.VACCINE, "quarantine_fmd_vaccine", "Day 40: vaccinate FMD (killed, SC)"),
-    (
-        45,
+    QuarantineStep(
+        39,
+        TaskCategory.VACCINE,
+        "quarantine_fmd_booster",
+        "Day 39: FMD booster, 1 ml deep in the neck muscle, for the goats listed (their first "
+        "dose is 21 or more days old)",
+        _SCHEDULED,
+        QuarantineStepScope.FMD_BOOSTER_DUE,
+        close=_RECORD,
+        booster_of="FMD",
+    ),
+    QuarantineStep(
+        39,
+        TaskCategory.VACCINE,
+        "quarantine_hs_booster",
+        "Day 39: HS dose 2 (killed), 1 ml under the skin, for the goats listed",
+        _SCHEDULED,
+        QuarantineStepScope.HS_BOOSTER_DUE,
+        close=_RECORD,
+        enabled_by=HS_STEP_SWITCH,
+        booster_of="Haemorrhagic Septicaemia (HS)",
+    ),
+    QuarantineStep(
+        QUARANTINE_RELEASE_DAY,
         TaskCategory.BUCKET_MOVE,
         QUARANTINE_RELEASE_TITLE_KEY,
         "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
+        _SCHEDULED,
+        _BATCH,
     ),
+    # Created by a result (round B's hooks; services/quarantine_steps
+    # add_conditional_step): their drench days move the catch-ups booked on
+    # them or the 6 days after (R25 (3)).
+    QuarantineStep(
+        None,
+        TaskCategory.DEWORMING,
+        "quarantine_fluke_drench",
+        "Fluke drench: triclabendazole by mouth, by each goat's own weight, for the goats "
+        "listed — no vaccine today",
+        _CONDITIONAL,
+        _BATCH,
+        keeps_listed=True,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.DEWORMING,
+        "quarantine_redrench",
+        "Re-drench after a failed worm count: the four drugs again by each goat's own weight, "
+        "one after another (oral moxidectin for ivermectin if you have it)",
+        _CONDITIONAL,
+        _BATCH,
+        keeps_listed=True,
+        close=_RECORD,
+    ),
+    # Created by the catch-up planner and the record route (goat lists).
+    QuarantineStep(
+        None,
+        TaskCategory.DEWORMING,
+        "quarantine_drench_catch_up",
+        QUARANTINE_DRENCH_CATCH_UP_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        keeps_listed=True,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_ppr",
+        QUARANTINE_CATCH_UP_PPR_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_goat_pox",
+        QUARANTINE_CATCH_UP_GOAT_POX_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_fmd",
+        QUARANTINE_CATCH_UP_FMD_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_fmd_booster",
+        QUARANTINE_CATCH_UP_FMD_BOOSTER_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+        booster_of="FMD",
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_et",
+        QUARANTINE_CATCH_UP_ET_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_et_booster",
+        QUARANTINE_CATCH_UP_ET_BOOSTER_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        keeps_listed=True,
+        close=_RECORD,
+        booster_of="Enterotoxaemia (ET)",
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_catch_up_hs",
+        QUARANTINE_CATCH_UP_HS_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+        enabled_by=HS_STEP_SWITCH,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_tt_follow_up",
+        QUARANTINE_TT_FOLLOW_UP_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.VACCINE,
+        "quarantine_et_follow_up",
+        QUARANTINE_ET_FOLLOW_UP_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_RECORD,
+    ),
+)
+# The steps that give a live vaccine (PPR, Goat Pox): a 'Not fit today' mark
+# made on one makes a later batch mark a re-check (R25 (4); tests tie this to
+# the title rule).
+LIVE_VACCINE_STEP_KEYS: frozenset[str] = frozenset(
+    {
+        "quarantine_ppr_vaccine",
+        "quarantine_goat_pox_vaccine",
+        "quarantine_catch_up_ppr",
+        "quarantine_catch_up_goat_pox",
+    }
+)
+# quarantine-v2 round A, repair 1 (INV5; H06-PARTIAL, R24 (4)): the steps the
+# one deferral rule never counts as an FMD-spacing ask. A quarantine tetanus
+# follow-up may stay open until the release closes it (TT waiting for stock),
+# and the register holds FMD for an ET-containing dose only (CAL-FMD (3)
+# gap-fill 'given or listed for an ET-containing dose within 7 days'; OD-18 row
+# 8 'FMD never within 7 days of an ET dose'), so an open tetanus follow-up
+# never keeps FMD from the batch. A given tetanus dose still holds FMD 7 days
+# (the rule's dose variant).
+FMD_SPACING_EXEMPT_STEP_KEYS: frozenset[str] = frozenset({"quarantine_tt_follow_up"})
+# The quarantine drench's day (R7) and the last day a late drench of a goat
+# that turns 2 months in quarantine is given in it (QUARANTINE_LATE_DRENCH_LAST_DAY).
+QUARANTINE_DRENCH_DAY = 4
+QUARANTINE_STEP_BY_KEY: Mapping[str, QuarantineStep] = MappingProxyType(
+    {step.title_key: step for step in QUARANTINE_STEPS}
+)
+# The goat-list steps' fixed phrases, longest first (none is a prefix of
+# another; services/health protocol_phrase_of).
+QUARANTINE_GOAT_LIST_PHRASES: tuple[str, ...] = tuple(
+    sorted(
+        (step.title for step in QUARANTINE_STEPS if step.kind == QuarantineStepKind.GOAT_LIST),
+        key=len,
+        reverse=True,
+    )
+)
+
+# The scheduled steps every batch gets with no switch, as (offset, category,
+# key, English title) and the historical 3-tuple (offset, category, title):
+# the simulation's quarantine duties (simulation/daily_ops, R87).
+_QUARANTINE_PROTOCOL: list[tuple[int, TaskCategory, str, str]] = [
+    (step.day, step.category, step.title_key, step.title)
+    for step in QUARANTINE_STEPS
+    if step.kind == QuarantineStepKind.SCHEDULED
+    and step.day is not None
+    and step.enabled_by is None
 ]
 
 QUARANTINE_PROTOCOL = [
     (offset, category, title) for offset, category, _title_key, title in _QUARANTINE_PROTOCOL
 ]
 
-# Protocol steps a later protocol creates only on a result (quarantine-v2's
-# re-drench, its counts, the fluke doses). Empty until quarantine-v2 enrols
-# them; they are protocol steps, so they carry the batch link too.
-QUARANTINE_CONDITIONAL_TITLE_KEYS: frozenset[str] = frozenset()
+# Protocol steps created only by work (a result, the catch-up planner, a
+# one-vaccine record): never at purchase. They are protocol steps, so they
+# carry the batch link too.
+QUARANTINE_CONDITIONAL_TITLE_KEYS: frozenset[str] = frozenset(
+    step.title_key for step in QUARANTINE_STEPS if step.kind != QuarantineStepKind.SCHEDULED
+)
 
 # The title keys of a purchase batch's quarantine protocol (medicine-fu-01
 # repair): the only generated duties services._common._add_protocol_task
 # links to their batch (Task.purchase_batch_id), the link the day-45 release,
 # the occupied-batch skip guard, batch_protocol_state and the protocol
-# closure read as "a step of this protocol". Legacy rows written before
-# title keys (b7c1d5e9f3a2) also carry the link with no key: they are
-# protocol steps too. A duty that is about a batch but not a step of its
-# protocol names the batch in its title_args instead (hfu-02's catch-up
-# round, medicine-fu-01's tick recheck and re-treat). Every version's table
-# and every conditional step belongs here, and in the frontend's
-# BATCH_DUTY_KEYS (tests/test_task_batch_link_writers.py, RB09, ties them).
-QUARANTINE_PROTOCOL_TITLE_KEYS: frozenset[str] = (
-    frozenset({title_key for _offset, _category, title_key, _title in _QUARANTINE_PROTOCOL})
-    | {QUARANTINE_RELEASE_MALES_TITLE_KEY}
-    | QUARANTINE_CONDITIONAL_TITLE_KEYS
-)
+# closure read as "a step of this protocol". A duty that is about a batch but
+# not a step of its protocol names the batch in its title_args instead
+# (hfu-02's catch-up round, medicine-fu-01's tick recheck and re-treat, the
+# vet's look at a goat that cannot drink). Every step key belongs here, and in
+# the frontend's BATCH_DUTY_KEYS (tests/test_task_batch_link_writers.py, RB09,
+# ties them).
+QUARANTINE_PROTOCOL_TITLE_KEYS: frozenset[str] = frozenset(
+    step.title_key for step in QUARANTINE_STEPS
+) | {QUARANTINE_RELEASE_MALES_TITLE_KEY}
 
 # The release duty's text before its pens (animals-01-fu). The pens follow
 # from quarantine_release_phrase; a legacy title keeps whatever prefix it has.
@@ -422,8 +852,48 @@ def no_control_characters(value: str) -> str:
     return value
 
 
+def quarantine_step_due(batch: PurchaseBatch, day: int) -> date:
+    """The date of protocol day ``day`` for ``batch``: days 1-3 count from its
+    purchase date, day 4 and later from its protocol anchor (its purchase date
+    when unset; R53)."""
+    start = batch.date if day <= 3 else (batch.protocol_anchor_date or batch.date)
+    return start + timedelta(days=day - 1)
+
+
+def quarantine_protocol_day(batch: PurchaseBatch, on: date) -> int:
+    """The protocol day ``on`` is for ``batch``, counted from its anchor (day 1
+    is the anchor day; the inverse of quarantine_step_due for day 4 on)."""
+    anchor = batch.protocol_anchor_date or batch.date
+    return (on - anchor).days + 1
+
+
+def long_hot_journey(batch: PurchaseBatch) -> bool:
+    """R66: a journey over 6 hours in April-June ('vet to check at day 4 and
+    day 11' on the arrival duty)."""
+    hours = batch.transport_hours
+    return (
+        hours is not None
+        and hours > QUARANTINE_LONG_JOURNEY_HOURS
+        and batch.date.month in QUARANTINE_HOT_MONTHS
+    )
+
+
+def _step_applies(step: QuarantineStep, batch: PurchaseBatch) -> bool:
+    if step.enabled_by == HS_STEP_SWITCH and not batch.hs_in_protocol:
+        return False
+    if step.only_for == FEMALES_OR_SIRES:
+        # An unknown (legacy) sex keeps the visit: never fewer checks.
+        return batch.sex != "M" or batch.purpose == PurchasePurpose.BREEDING_SIRE.value
+    return True
+
+
 def quarantine_schedule(batch: PurchaseBatch) -> list[QuarantineTaskSpec]:
-    """Due-dated quarantine task definitions for a purchase batch.
+    """Due-dated quarantine task definitions for a purchase batch: the
+    SCHEDULED steps of QUARANTINE_STEPS it gets (I1: a pure function of its
+    date, protocol anchor, sex, purpose and HS flag). HS steps only with
+    ``hs_in_protocol`` (Q7); the day-30 vet visit only for a batch of females
+    or one bought as breeding sires (R19); a male batch's release carries the
+    male key (animals-01).
 
     Titles reference the batch by its opaque id only. They surface on the
     task board to every role covering the protocol categories, while the
@@ -434,8 +904,13 @@ def quarantine_schedule(batch: PurchaseBatch) -> list[QuarantineTaskSpec]:
     """
     schedule: list[QuarantineTaskSpec] = []
     prefix = f"[Batch #{batch.id}] "
-    for day_offset, category, protocol_key, protocol_title in _QUARANTINE_PROTOCOL:
-        title_key = protocol_key
+    for step in QUARANTINE_STEPS:
+        if step.kind != QuarantineStepKind.SCHEDULED or step.day is None:
+            continue
+        if not _step_applies(step, batch):
+            continue
+        title_key = step.title_key
+        protocol_title = step.title
         if title_key == QUARANTINE_RELEASE_TITLE_KEY and batch.sex == "M":
             # animals-01 / UI decision 7: a male batch is released to
             # MALE_KIDS. The pens actually named are read from the batch's
@@ -443,18 +918,79 @@ def quarantine_schedule(batch: PurchaseBatch) -> list[QuarantineTaskSpec]:
             # a sex can be corrected after purchase.
             title_key = QUARANTINE_RELEASE_MALES_TITLE_KEY
             protocol_title = quarantine_release_phrase([Bucket.MALE_KIDS.value])
-        due_date = batch.date + timedelta(days=day_offset - 1)
+        due_date = quarantine_step_due(batch, step.day)
+        title_args: dict[str, object] = {
+            "batch_id": batch.id,
+            "day": step.day,
+            "due_date": due_date.isoformat(),
+        }
+        if step.title_key == "quarantine_arrival_inspection" and long_hot_journey(batch):
+            # R66: the vet checks the batch on days 4 and 11.
+            title_args["long_hot_journey"] = True
+            protocol_title = f"{protocol_title}{_LONG_HOT_JOURNEY_RIDER}"
         schedule.append(
             {
                 "due_date": due_date,
-                "category": category.value,
+                "category": step.category.value,
                 "title": f"{prefix}{protocol_title}",
                 "title_key": title_key,
-                "title_args": {
-                    "batch_id": batch.id,
-                    "day": day_offset,
-                    "due_date": due_date.isoformat(),
-                },
+                "title_args": title_args,
             }
         )
     return schedule
+
+
+def fitted_tag_list(head: str, tags: Sequence[str], *, limit: int = MAX_TASK_TITLE_LENGTH) -> str:
+    """``head`` followed by ': ' and as many leading ``tags`` as fit within
+    ``limit`` characters, the rest counted ('+3 more'), never cut mid-tag.
+    The title_args keep every tag: only the English title is bounded."""
+    if not tags:
+        return head[:limit]
+    for shown in range(len(tags), -1, -1):
+        rest = len(tags) - shown
+        parts = [*tags[:shown], *([f"+{rest} more"] if rest else [])]
+        title = f"{head}: {', '.join(parts)}"
+        if len(title) <= limit:
+            return title
+    return head[:limit]
+
+
+def quarantine_step_spec(
+    batch: PurchaseBatch,
+    key: str,
+    due: date,
+    *,
+    animals: Sequence[tuple[int, str]] = (),
+    extra: Mapping[str, object] | None = None,
+) -> QuarantineTaskSpec:
+    """The spec of one CONDITIONAL or GOAT_LIST step of ``batch`` due on
+    ``due`` (services/quarantine_steps builds them): a goat-list step names
+    its goats (``animals``: (id, tag) pairs) in title_args ``animal_ids`` and
+    ``tags``, every one of them, and in its English title as many as fit
+    ('+N more'). ``extra`` joins its title_args. Raises KeyError for a key that
+    is no such step."""
+    step = QUARANTINE_STEP_BY_KEY[key]
+    if step.kind == QuarantineStepKind.SCHEDULED:
+        raise KeyError(f"{key!r} is a scheduled step: quarantine_schedule builds it")
+    prefix = f"[Batch #{batch.id}] "
+    ordered = sorted(set(animals))
+    title_args: dict[str, object] = {
+        "batch_id": batch.id,
+        "day": quarantine_protocol_day(batch, due),
+        "due_date": due.isoformat(),
+        **(extra or {}),
+    }
+    head = f"{prefix}{step.title}"
+    if step.kind == QuarantineStepKind.GOAT_LIST:
+        title_args["animal_ids"] = [animal_id for animal_id, _tag in ordered]
+        title_args["tags"] = [tag for _animal_id, tag in ordered]
+        title = fitted_tag_list(head, [tag for _animal_id, tag in ordered])
+    else:
+        title = head[:MAX_TASK_TITLE_LENGTH]
+    return {
+        "due_date": due,
+        "category": step.category.value,
+        "title": title,
+        "title_key": key,
+        "title_args": title_args,
+    }

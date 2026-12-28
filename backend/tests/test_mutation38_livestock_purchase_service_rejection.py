@@ -9,7 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import purchases as purchases_api
 from app.db import get_sessionmaker
-from app.models import Animal, IdempotencyRecord, PurchaseBatch, Task, Transaction, WeightRecord
+from app.models import (
+    Animal,
+    IdempotencyRecord,
+    PurchaseBatch,
+    Task,
+    Transaction,
+    WeightRecord,
+    quarantine_schedule,
+)
 from app.services.purchases import create_purchase_batch
 from app.utils import today
 
@@ -46,9 +54,12 @@ async def test_purchase_service_rejection_returns_400_rolls_back_and_allows_same
                 select(func.count(WeightRecord.id)).where(WeightRecord.farm_id == farm_id)
             )
         ).scalar_one() == 2
+        # quarantine-v2 round A, repair 1 re-baseline (step 18 (c), INV11): the
+        # protocol rows the batch's schedule makes (an injected count that no
+        # longer holds would raise AssertionError, the 500 the plan names).
         assert (
             await db.execute(select(func.count(Task.id)).where(Task.purchase_batch_id == batch.id))
-        ).scalar_one() == 11
+        ).scalar_one() == len(quarantine_schedule(batch))
         assert (
             await db.execute(
                 select(func.count(Transaction.id)).where(Transaction.farm_id == farm_id)
@@ -91,8 +102,10 @@ async def test_purchase_service_rejection_returns_400_rolls_back_and_allows_same
     detail = await client.get(f"/api/purchases/{retried.json()['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
     assert detail.json()["animals_total"] == 2
-    assert len(detail.json()["tasks"]) == 11
     async with get_sessionmaker()() as db:
+        retried_batch = await db.get(PurchaseBatch, retried.json()["id"])
+        assert retried_batch is not None
+        assert len(detail.json()["tasks"]) == len(quarantine_schedule(retried_batch))
         assert (
             await db.execute(
                 select(func.count(Transaction.id)).where(Transaction.farm_id == farm_id)

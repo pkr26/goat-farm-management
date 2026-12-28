@@ -415,7 +415,13 @@ async def test_a_sellers_dose_before_the_purchase_date_needs_the_flag_and_then_c
     assert await event_count(farm_id) == 0
     assert await lacks(animal, "PPR", date(2026, 12, 1))
 
-    recorded = await post(client, headers, seller_ppr | {"given_before_purchase": True})
+    # quarantine-v2 round A, repair 1 re-baseline (S5): a seller's vaccine
+    # counts only with its card seen.
+    recorded = await post(
+        client,
+        headers,
+        seller_ppr | {"given_before_purchase": True, "seller_card_seen": True},
+    )
     assert recorded.status_code == 201, recorded.text
     (event,) = json_objects(recorded.json())
     assert event["date"] == "2026-10-15"
@@ -452,10 +458,17 @@ async def test_a_sellers_doses_recorded_after_the_round_opened_are_credited_to_i
     assert await round_coverage(december) == []
 
     for name in ("FMD", "PPR", "Goat Pox"):
+        # quarantine-v2 round A, repair 1 re-baseline (S5): the card seen.
         recorded = await post(
             client,
             headers,
-            dose(animal, name, date(2026, 10, 15), given_before_purchase=True),
+            dose(
+                animal,
+                name,
+                date(2026, 10, 15),
+                given_before_purchase=True,
+                seller_card_seen=True,
+            ),
         )
         assert recorded.status_code == 201, recorded.text
     assert sorted(row.component for row in await round_coverage(december)) == [

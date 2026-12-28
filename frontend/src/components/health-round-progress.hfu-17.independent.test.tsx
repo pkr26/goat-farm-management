@@ -51,7 +51,8 @@ const goatPoxDuty: RoundAskOut = {
   task_id: 501,
   title_key: "quarantine_goat_pox_vaccine",
   title_args: { batch_id: 9, day: 30, due_date: "2025-05-30" },
-  title: "[Batch #9] Day 30: vaccinate Goat Pox (live viral, SC)",
+  // quarantine-v2 re-baseline: the protocol v2 gives goat pox on day 11.
+  title: "[Batch #9] Day 11: Goat Pox vaccine (live), 1 ml under the skin on the other side of the neck, for the goats listed: males and females under 3 months",
   component: "Goat Pox",
   kind: "batch",
   due_date: "2025-05-30",
@@ -60,9 +61,11 @@ const goatPoxDuty: RoundAskOut = {
 
 const etTetanusDuty: RoundAskOut = {
   task_id: 499,
-  title_key: "quarantine_et_tetanus_vaccine",
+  // quarantine-v2 re-baseline: the day-20 ET + Tetanus duty is the day-4
+  // ET + TT dose 1.
+  title_key: "quarantine_et_dose1",
   title_args: { batch_id: 9, day: 20, due_date: "2025-05-20" },
-  title: "[Batch #9] Day 20: vaccinate ET + Tetanus (toxoid, SC)",
+  title: "[Batch #9] Day 4: ET + TT dose 1, 2 ml under the skin of the neck, in the same handling as the drench",
   component: ET,
   kind: "batch",
   due_date: "2025-05-20",

@@ -570,7 +570,8 @@ async def test_rb08_only_the_protocol_writer_links_a_duty_to_its_batch(
                 for item in expected
             }
         rows = await batch_tasks(farm_id, each)
-        assert len(rows) == len(expected) == 11
+        # quarantine-v2 re-baseline: the protocol v2's steps (13 for a male).
+        assert len(rows) == len(expected) in (13, 14)
         got = sorted(
             ((r.due_date, r.title_key or "", r.title, r.category, r.title_args) for r in rows),
             key=lambda item: (item[0], item[1]),
@@ -602,11 +603,15 @@ def _frontend_batch_duty_keys() -> set[str]:
 
 def test_rb09_the_protocol_keys_are_every_schedules_keys_and_the_frontends() -> None:
     scheduled: set[str] = set()
+    # quarantine-v2 re-baseline: a batch bought with HS in its protocol too.
     for sex in ("F", "M", None):
-        batch = PurchaseBatch(id=7, farm_id=1, date=date(2027, 1, 4), sex=sex)
-        keys = {item["title_key"] for item in quarantine_schedule(batch)}
-        assert keys <= QUARANTINE_PROTOCOL_TITLE_KEYS, sex
-        scheduled |= keys
+        for hs in (False, True):
+            batch = PurchaseBatch(
+                id=7, farm_id=1, date=date(2027, 1, 4), sex=sex, hs_in_protocol=hs
+            )
+            keys = {item["title_key"] for item in quarantine_schedule(batch)}
+            assert keys <= QUARANTINE_PROTOCOL_TITLE_KEYS, sex
+            scheduled |= keys
     assert scheduled | QUARANTINE_CONDITIONAL_TITLE_KEYS == QUARANTINE_PROTOCOL_TITLE_KEYS
     assert not set(TICK_KEYS) & QUARANTINE_PROTOCOL_TITLE_KEYS
     assert _frontend_batch_duty_keys() == QUARANTINE_PROTOCOL_TITLE_KEYS

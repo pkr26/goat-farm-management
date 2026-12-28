@@ -22,6 +22,7 @@ from app.services.health_rounds import ensure_round_snapshot
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, purchase_batch
 from .test_health_extended import make_animal as make_herd_animal
 from .type_helpers import Headers, json_int
@@ -31,8 +32,11 @@ HS = "Haemorrhagic Septicaemia (HS)"
 PREVIEW = "/api/health/events/preview"
 EVENTS = "/api/health/events"
 # Day N of the protocol falls due on arrival + N - 1: 35 days after arrival
-# the day-4 deworm, day-10 PPR, day-20 ET + Tetanus and day-30 Goat Pox
-# duties are due and the day-40 FMD duty is four days ahead.
+# (quarantine-v2 round A, repair 1: S1) the day-4 drench and ET + TT dose 1
+# and the day-11 PPR, Goat Pox and FMD dose 1 steps are due and the day-39
+# FMD booster is three days ahead. The scene records the day-4 drench first
+# (S2, S3: a goat in batch quarantine takes no PPR, Goat Pox, FMD, HS or CCPP,
+# nor a herd round's addition, while her quarantine drench is owed).
 ARRIVED_DAYS_AGO = 35
 
 
@@ -119,16 +123,20 @@ async def scene(
     category: str = "VACCINE",
     email: str = "owner@farm.in",
     farm_name: str = "Alpha Farm",
+    arrived_days_ago: int = ARRIVED_DAYS_AGO,
+    drench_on_day: int | None = 4,
 ) -> Scene:
     headers = await owner_with_farm(client, email=email, farm_name=farm_name)
     farm_id = int(headers["X-Farm-Id"])
     await make_herd_animal(client, headers, tag="HERD-1")
     round_id = await seed_round(headers, round_title, category)
-    arrived = today() - timedelta(days=ARRIVED_DAYS_AGO)
+    arrived = today() - timedelta(days=arrived_days_ago)
     # herd-round-deferrals-and-spacing re-baseline: bought males, whom no
     # pregnancy rule leaves off the batch's or the round's vaccine (a bought
     # doe may be in kid: no goat pox, register CAL-GOAT-POX).
     batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
+    if drench_on_day is not None:
+        await seed_quarantine_drench(batch_id, on=arrived + timedelta(days=drench_on_day - 1))
     animals, tags = await batch_members(batch_id)
     if add:
         await add_to_round(client, headers, round_id, animals[:add])
@@ -298,7 +306,13 @@ async def ledger_total(farm_id: int) -> int:
 async def test_a_deworming_round_dose_leaves_the_animal_out_of_the_day4_deworm_duty(
     client: httpx.AsyncClient,
 ) -> None:
-    s = await scene(client, "Deworming round (May 2025) — adults", category="DEWORMING")
+    """Re-baselined by quarantine-v2 round A, repair 1 (S7, Q18 (1)): the day-4
+    quarantine drench keeps a goat drenched through the round on its list and
+    marks her (the four drug groups are always given); only a full
+    combination since arrival would leave her out."""
+    s = await scene(
+        client, "Deworming round (May 2025) — adults", category="DEWORMING", drench_on_day=None
+    )
     first, second, third = s.animals
     deworm = s.duties["quarantine_deworm"]
     assert deworm.status == "PENDING"
@@ -315,32 +329,38 @@ async def test_a_deworming_round_dose_leaves_the_animal_out_of_the_day4_deworm_d
     review = await duty_review(client, s, deworm)
     assert review.status_code == 200, review.text
     body = review.json()
-    assert body["target_animal_ids"] == [second, third]
+    assert body["target_animal_ids"] == [first, second, third]
     assert [
         (row["animal_id"], row["component"], row["left_out"]) for row in body["already_dosed"]
-    ] == [(first, "Deworming", True)]
-    written = await record_duty(client, s, deworm, [second, third])
+    ] == [(first, "Deworming", False)]
+    written = await record_duty(client, s, deworm, [first, second, third])
     assert written.status_code == 201, written.text
     assert await status_of(deworm.id) == "DONE"
-    assert [await dose_count(animal_id, "Deworming") for animal_id in s.animals] == [1, 1, 1]
+    assert [await dose_count(animal_id, "Deworming") for animal_id in s.animals] == [2, 1, 1]
 
 
 async def test_the_fmd_marker_names_the_day40_duty_before_it_falls_due(
     client: httpx.AsyncClient,
 ) -> None:
-    s = await scene(client, "FMD round (September 2025)", add=0)
+    """Re-baselined by quarantine-v2 round A, repair 1 (S1, S2, S3): FMD dose
+    1 is the day-11 step, here one day ahead (the batch arrived 9 days ago);
+    the drench was given on day 2, so the vet's addition on day 10 is clear of
+    the drench spacing."""
+    s = await scene(
+        client, "FMD round (September 2025)", add=0, arrived_days_ago=9, drench_on_day=2
+    )
     first, second, third = s.animals
     fmd = s.duties["quarantine_fmd_vaccine"]
     assert fmd.due_date > today()
-    # herd-round-deferrals-and-spacing re-baseline: the day-20 ET + Tetanus
-    # duty, overdue here, is closed before the vet's addition: while it stays
+    # herd-round-deferrals-and-spacing re-baseline: the ET + TT dose 1 step,
+    # overdue here, is closed before the vet's addition: while it stays
     # pending the one deferral rule holds every arrival's FMD until 7 days
     # after it (register CAL-FMD), on the round too, and a deferred unit is
     # not asked.
     async with get_sessionmaker()() as db:
         await db.execute(
             update(Task)
-            .where(Task.id == s.duties["quarantine_et_tetanus_vaccine"].id)
+            .where(Task.id == s.duties["quarantine_et_dose1"].id)
             .values(status="DONE", completed_at=func.now())
         )
         await db.commit()
@@ -469,6 +489,7 @@ async def test_a_second_batch_is_reviewed_and_marked_on_its_own_doses(
 ) -> None:
     s = await scene(client, "Goat Pox round (2025)", add=0)
     other_batch = await purchase_batch(client, s.headers, s.arrived, count=2, sex="M")
+    await seed_quarantine_drench(other_batch, on=s.arrived + timedelta(days=3))
     others, _tags = await batch_members(other_batch)
     other_duties = await batch_duties(s.farm_id, other_batch)
     await add_to_round(client, s.headers, s.round_id, [others[0]])
@@ -688,7 +709,7 @@ async def test_the_et_tetanus_duty_never_closes_empty_when_every_animal_had_et(
     client: httpx.AsyncClient,
 ) -> None:
     s = await scene(client, "ET + HS pre-monsoon round (2025)", count=2, add=2)
-    et_tt = s.duties["quarantine_et_tetanus_vaccine"]
+    et_tt = s.duties["quarantine_et_dose1"]
     assert await record_through_round(client, s, ET) == s.animals
 
     review = await duty_review(client, s, et_tt)
@@ -714,7 +735,7 @@ async def test_an_hs_only_round_dose_leaves_the_et_tetanus_duty_alone(
 ) -> None:
     s = await scene(client, "ET + HS pre-monsoon round (2025)")
     first = s.animals[0]
-    et_tt = s.duties["quarantine_et_tetanus_vaccine"]
+    et_tt = s.duties["quarantine_et_dose1"]
 
     pen = await round_pen_review(client, s, HS)
     assert pen.status_code == 200, pen.text
@@ -751,7 +772,7 @@ async def test_a_combined_et_hs_record_through_the_round_marks_the_et_tetanus_re
     picked): the ET + Tetanus duty still lists the animal, marked."""
     s = await scene(client, "ET + HS pre-monsoon round (2025)")
     first = s.animals[0]
-    et_tt = s.duties["quarantine_et_tetanus_vaccine"]
+    et_tt = s.duties["quarantine_et_dose1"]
     reviewed = await round_pen_review(client, s, ET)
     assert reviewed.status_code == 200, reviewed.text
     written = await client.post(

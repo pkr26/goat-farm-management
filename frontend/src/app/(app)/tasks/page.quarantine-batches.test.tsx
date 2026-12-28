@@ -61,13 +61,21 @@ function batchDuty(id: number, batchId: number, key: string, day: number, englis
   } as TaskOut;
 }
 
-const PPR = "Day 10: vaccinate PPR (live viral, SC)";
-const DEWORM = "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC";
+// quarantine-v2 re-baseline: the protocol v2's backend titles; the arrival
+// check and the drench rows show the catalog's whole instruction, which the
+// backend's column shortens.
+const PPR =
+  "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises";
+const DEWORM =
+  "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel";
 const INSPECTION =
-  "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)";
+  "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and teeth of every goat; skin, mouth, lumps, feet; footbath";
+const DEWORM_SHOWN = `${DEWORM} (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)`;
+const INSPECTION_SHOWN =
+  "Day 1: once they have drunk and rested in shade — every goat's temperature, weight, eyelid (FAMACHA), body score and age by teeth; skin, ears, legs, udder or scrotum (pull ticks with gloves), lips, lumps, testicles and feet; then the 10% zinc sulfate footbath (5-10 minutes, then 1 hour on a dry floor); handle quarantine animals LAST (their own boots and tools)";
 
 const TODAY_DUTIES = [
-  batchDuty(61, 12, "quarantine_ppr_vaccine", 10, PPR, "VACCINE"),
+  batchDuty(61, 12, "quarantine_ppr_vaccine", 11, PPR, "VACCINE"),
   batchDuty(62, 13, "quarantine_deworm", 4, DEWORM, "DEWORMING"),
   // Same protocol line for two batches that arrived the same day.
   batchDuty(63, 14, "quarantine_arrival_inspection", 1, INSPECTION, "QUARANTINE"),
@@ -126,9 +134,9 @@ describe("Duties page quarantine rows for two batches (frontend-04)", () => {
     expect(titles).toEqual(
       expect.arrayContaining([
         `[Batch #12] ${PPR}`,
-        `[Batch #13] ${DEWORM}`,
-        `[Batch #14] ${INSPECTION}`,
-        `[Batch #15] ${INSPECTION}`,
+        `[Batch #13] ${DEWORM_SHOWN}`,
+        `[Batch #14] ${INSPECTION_SHOWN}`,
+        `[Batch #15] ${INSPECTION_SHOWN}`,
       ]),
     );
   });
@@ -137,10 +145,10 @@ describe("Duties page quarantine rows for two batches (frontend-04)", () => {
     const titles = await tableTitles("te");
     expect(titles).toHaveLength(4);
     expect(new Set(titles).size).toBe(4);
-    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #12] రోజు 10: PPR టీకా"))).toBeDefined();
+    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #12] రోజు 11: PPR టీకా"))).toBeDefined();
     expect(titles.find((title) => title.startsWith("[బ్యాచ్ #13] రోజు 4: "))).toBeDefined();
-    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #14] రోజు 0–1: "))).toBeDefined();
-    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #15] రోజు 0–1: "))).toBeDefined();
+    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #14] రోజు 1: "))).toBeDefined();
+    expect(titles.find((title) => title.startsWith("[బ్యాచ్ #15] రోజు 1: "))).toBeDefined();
     for (const title of titles) expect(title).not.toMatch(/Batch|Day /);
   });
 });

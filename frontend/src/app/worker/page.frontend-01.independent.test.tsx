@@ -105,12 +105,14 @@ const EN_TITLES = {
   wean: `Wean kids of ${TAG}; doe → RESTING`,
   morning: "Morning routine: sweep bunks before the 6:30 AM feeding; check and refill water troughs",
   shed: "Shed disinfection round — disinfect + lime; extra attention to kidding pens",
-  rest: "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain",
+  // quarantine-v2 re-baseline: the protocol v2's backend titles (the day-13
+  // fecal exam became the day-18 dung counts).
+  rest: "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows",
   inspection:
-    "Day 0–1: arrival inspection — dehydration (skin tent/gums), injuries, lameness, temperature; isolate sick immediately; handle quarantine animals LAST (dedicated boots/tools)",
-  fecal:
-    "Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record result as a FECAL_EXAM health event)",
-  ppr: "Day 10: vaccinate PPR (live viral, SC)",
+    "Day 1: after rest in shade with water: temperature, weight, FAMACHA, body score and teeth of every goat; skin, mouth, lumps, feet; footbath",
+  counts:
+    "Day 18: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count",
+  ppr: "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises",
   release: "Day 45: 10% zinc sulfate footbath → release to FOUNDATION",
 } as const;
 
@@ -194,18 +196,18 @@ const BOARD = {
       title_args: batch(1),
     }),
     duty(41, {
-      title: EN_TITLES.fecal,
+      title: EN_TITLES.counts,
       category: "QUARANTINE",
       purchase_batch_id: 9,
-      title_key: "quarantine_fecal_exam",
-      title_args: batch(13),
+      title_key: "quarantine_dung_counts",
+      title_args: batch(18),
     }),
     duty(42, {
       title: EN_TITLES.ppr,
       category: "VACCINE",
       purchase_batch_id: 9,
       title_key: "quarantine_ppr_vaccine",
-      title_args: batch(10),
+      title_args: batch(11),
     }),
     duty(43, {
       title: EN_TITLES.release,
@@ -308,16 +310,16 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     );
 
     const rest = await cardText(39);
-    expect(rest).toContain("ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి");
+    expect(rest).toContain("మేత ప్రణాళికలో చూపినదే పెట్టండి");
     expect(rest).not.toContain("దృఢమేత");
 
     const inspection = await cardText(40);
     expect(inspection).toContain("క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి");
     expect(inspection).not.toContain("చివరగా నడపండి");
 
-    const fecal = await cardText(41);
-    expect(fecal).toContain("'మల పరీక్ష'");
-    expect(fecal).not.toContain("FECAL_EXAM");
+    const counts = await cardText(41);
+    expect(counts).toContain("పురుగుల గుడ్ల లెక్క");
+    expect(counts).not.toContain("FECAL_EXAM");
 
     const ppr = await cardText(42);
     expect(ppr).toContain("చర్మం కింద");
@@ -334,7 +336,7 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     }
   });
 
-  it("names pens and the fecal-exam record by their labels in English, never the wire codes", async () => {
+  it("names pens by their labels in English, never the wire codes", async () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, "en");
     renderBoard();
 
@@ -346,13 +348,14 @@ describe("worker tablet duty cards (frontend-01, independent round 1)", () => {
     expect(await cardText(43)).toBe(
       "[Batch #9] Day 45: 10% zinc sulfate footbath → release to the Foundation pen",
     );
-    expect(await cardText(41)).toBe(
-      "[Batch #9] Day 13: fecal/dung sample exam — confirm day-4 deworm efficacy (record the result as a 'Fecal exam' health event)",
-    );
+    expect(await cardText(41)).toBe(`[Batch #9] ${EN_TITLES.counts}`);
     // The untouched English duties still read exactly as before.
     expect(await cardText(38)).toBe(EN_TITLES.shed);
     expect(await cardText(39)).toBe(`[Batch #9] ${EN_TITLES.rest}`);
-    expect(await cardText(40)).toBe(`[Batch #9] ${EN_TITLES.inspection}`);
+    // quarantine-v2: the arrival check shows its whole instruction, which the
+    // backend's 200-character title shortens.
+    expect(await cardText(40)).toContain("[Batch #9] Day 1: once they have drunk and rested in shade");
+    expect(await cardText(40)).toContain("handle quarantine animals LAST");
     expect(await cardText(42)).toBe(`[Batch #9] ${EN_TITLES.ppr}`);
     expect(await cardText(33)).toBe(EN_TITLES.stall);
     expect(await cardText(32)).toBe(EN_TITLES.damCheck);

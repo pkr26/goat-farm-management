@@ -2,7 +2,7 @@
 purchase batch's quarantine protocol and its reopening.
 
 The finding: the owner's history correction could take a bought goat out of
-QUARANTINE while its batch's protocol was untouched, and the batch's eleven
+QUARANTINE while its batch's protocol was untouched, and the batch's
 duties then stayed PENDING with no way to close them (a linked dose reaches
 only the batch's ACTIVE animals in QUARANTINE, the skip route refused a batch
 duty while any batch animal was ACTIVE, the empty-batch sweep ran only once
@@ -83,6 +83,20 @@ def iso(day: date) -> str:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+async def _protocol_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): the batch's protocol rows
+    as its schedule makes them (14 for a batch with a female, the day-30 vet
+    visit's; 13 for males), never a fixed count."""
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        batch = await db.get(PurchaseBatch, batch_id)
+        assert batch is not None
+        return len(quarantine_schedule(batch))
+
+
 async def _managed_purchase(
     client: httpx.AsyncClient,
     owner: Headers,
@@ -92,7 +106,7 @@ async def _managed_purchase(
     sex: str = "F",
 ) -> tuple[int, int]:
     """A goat bought through Add animal > New purchase: always a one-head
-    batch with the eleven protocol duties. Returns (animal id, batch id)."""
+    batch with the protocol's duties. Returns (animal id, batch id)."""
     created = await client.post(
         "/api/animals",
         json={
@@ -321,7 +335,7 @@ async def test_the_probe_clears_board_and_dashboard_and_the_mirror_correction_re
     client: httpx.AsyncClient,
 ) -> None:
     """be-animals-1's probe: a doe bought through Add animal 50 days ago and
-    corrected to FOUNDATION. All eleven duties were overdue; afterwards none
+    corrected to FOUNDATION. All the duties were overdue; afterwards none
     is on the board's open tabs or the dashboard, each one answers 'not
     pending' to a skip and a completion, and the Done tab gives the reason.
     The mirror correction restores the protocol exactly, row for row. A
@@ -332,7 +346,8 @@ async def test_the_probe_clears_board_and_dashboard_and_the_mirror_correction_re
     sibling_before = await _batch_facts(sibling_batch)
     before = await _duties(batch_id)
     protocol = {duty.id for duty in before}
-    assert len(before) == 11 and all(_untouched(duty) for duty in before)
+    rows = await _protocol_rows(batch_id)
+    assert len(before) == rows and all(_untouched(duty) for duty in before)
     board = await _board(client, owner)
     assert protocol <= {json_int(task["id"]) for task in board["overdue"]}
     overdue_total, overdue_preview = await _dashboard_overdue(client, owner)
@@ -354,7 +369,7 @@ async def test_the_probe_clears_board_and_dashboard_and_the_mirror_correction_re
     assert protocol <= set(done_tab)
     assert all(done_tab[task_id]["skip_reason"] == LEFT for task_id in protocol)
     total_after, preview_after = await _dashboard_overdue(client, owner)
-    assert total_after == overdue_total - 11
+    assert total_after == overdue_total - rows
     assert protocol.isdisjoint(preview_after)
     for duty in closed:
         skipped = await _skip(client, owner, duty.id)
@@ -400,7 +415,9 @@ async def test_a_reopened_protocol_is_worked_and_released_like_a_fresh_one(
     released = await client.post(f"/api/tasks/{release_id}/complete", headers=owner)
     assert released.status_code == 200, released.text
     duties = await _duties(batch_id)
-    assert [duty.status for duty in duties] == ["DONE"] * 11, _states(duties)
+    assert [duty.status for duty in duties] == ["DONE"] * await _protocol_rows(batch_id), _states(
+        duties
+    )
     assert await _bucket(goat) == "FOUNDATION"
 
     refused = await _override(client, owner, goat, "QUARANTINE", "Put her back")
@@ -557,7 +574,7 @@ async def test_a_corrected_goat_dying_leaves_her_quarantined_sisters_protocol_ru
     assert dosed.status_code == 201, dosed.text
     after = await _duties(batch_id)
     assert [duty.status for duty in after].count("DONE") == 1
-    assert [duty.status for duty in after].count("PENDING") == 10
+    assert [duty.status for duty in after].count("PENDING") == await _protocol_rows(batch_id) - 1
 
 
 async def test_a_departed_sister_leaves_a_closed_protocol_reopenable_by_the_survivor(
@@ -823,7 +840,7 @@ async def test_a_duty_done_while_the_correction_waits_refuses_the_correction(
     assert await _bucket(goat) == "QUARANTINE"
     duties = await _duties(batch_id)
     assert [duty.status for duty in duties].count("DONE") == 1
-    assert [duty.status for duty in duties].count("PENDING") == 10
+    assert [duty.status for duty in duties].count("PENDING") == (await _protocol_rows(batch_id) - 1)
 
 
 async def test_a_completion_waiting_behind_the_correction_finds_the_duty_closed(
@@ -895,7 +912,7 @@ async def test_a_users_skip_worded_like_the_system_closure_is_never_reopened(
     assert refused.json()["detail"] == NOT_PRISTINE
 
     totals, lines = await _run_script(_load_script(), farm_id, apply=True)
-    assert totals.duties_closed == 10, lines
+    assert totals.duties_closed == await _protocol_rows(batch_id) - 1, lines
     after = await _duties(batch_id)
     assert all(_system_closed(duty, LEFT_AFTER_WORK) for duty in after if duty.id != deworm.id), (
         _states(after)
@@ -945,7 +962,7 @@ async def test_the_last_kid_dying_after_its_dam_was_taken_out_lets_her_back_in(
     """The dam is corrected out (her doses closed untouched, the release kept
     for her kid); the kid then dies in quarantine. The release has nobody to
     move and closes as untouched too, so putting the dam back reopens all
-    eleven duties."""
+    duties."""
     owner = await owner_with_farm(client)
     batch_id, dam, (kid,) = await _dam_with_kids_in_quarantine(client, owner, [{"sex": "F"}])
     out = await _override(client, owner, dam, "RECOVERY", "Recorded in the wrong pen")
@@ -1056,7 +1073,7 @@ async def test_a_kid_release_after_work_started_still_moves_the_kid_and_keeps_th
     (release,) = [duty for duty in duties if duty.category == "BUCKET_MOVE"]
     assert _untouched(release)
     rest = [duty for duty in duties if duty.id not in {release.id, deworm.id}]
-    assert len(rest) == 9
+    assert len(rest) == await _protocol_rows(batch_id) - 2
     assert all(_system_closed(duty, LEFT_AFTER_WORK) for duty in rest), _states(rest)
     released = await client.post(f"/api/tasks/{release.id}/complete", headers=owner)
     assert released.status_code == 200, released.text
@@ -1150,18 +1167,19 @@ async def test_the_repair_closes_only_the_stranded_batch_and_leaves_every_other_
     everything = await _farm_task_facts(farm_id)
     script = _load_script()
 
+    rows = await _protocol_rows(stranded_batch)
     dry, lines = await _run_script(script, farm_id, apply=False, verbose=True)
     assert lines[0] == (
-        f"farm={farm_id} batch={stranded_batch} closed=11 release_kept=False "
+        f"farm={farm_id} batch={stranded_batch} closed={rows} release_kept=False "
         f'outside_quarantine="IND-STRAND" reason="{LEFT}"'
     ), lines
-    assert len(lines) == 12, lines
-    assert (dry.batches_scanned, dry.batches_closed, dry.duties_closed) == (1, 1, 11)
+    assert len(lines) == rows + 1, lines
+    assert (dry.batches_scanned, dry.batches_closed, dry.duties_closed) == (1, 1, rows)
     assert await _farm_task_facts(farm_id) == everything
 
     applied, lines = await _run_script(script, farm_id, apply=True)
     assert len(lines) == 1 and f"batch={stranded_batch} " in lines[0], lines
-    assert (applied.batches_closed, applied.duties_closed, applied.batches_applied) == (1, 11, 1)
+    assert (applied.batches_closed, applied.duties_closed, applied.batches_applied) == (1, rows, 1)
     assert all(_system_closed(duty, LEFT) for duty in await _duties(stranded_batch))
     for batch, facts in kept.items():
         assert await _batch_facts(batch) == facts, batch
@@ -1197,10 +1215,11 @@ async def test_the_repair_reads_a_sent_back_duty_as_started_work(
         )
         await db.commit()
 
+    rows = await _protocol_rows(batch_id)
     totals, lines = await _run_script(_load_script(), farm_id, apply=True)
-    assert totals.duties_closed == 11, lines
+    assert totals.duties_closed == rows, lines
     assert lines == [
-        f"farm={farm_id} batch={batch_id} closed=11 release_kept=False "
+        f"farm={farm_id} batch={batch_id} closed={rows} release_kept=False "
         f'outside_quarantine="IND-SENT" reason="{LEFT_AFTER_WORK}"'
     ]
     closed = await _duties(batch_id)
@@ -1225,7 +1244,10 @@ async def test_the_repair_keeps_a_kids_release_and_a_second_run_changes_nothing(
     script = _load_script()
 
     first, lines = await _run_script(script, farm_id, apply=True)
-    assert (first.duties_closed, first.releases_kept) == (10, 1), lines
+    assert (first.duties_closed, first.releases_kept) == (
+        await _protocol_rows(batch_id) - 1,
+        1,
+    ), lines
     closed = await _batch_facts(batch_id)
     (release,) = [duty for duty in await _duties(batch_id) if duty.category == "BUCKET_MOVE"]
     assert _untouched(release)
@@ -1320,7 +1342,7 @@ async def test_legacy_supplier_titles_close_untouched_and_reopen_unchanged(
     await _strand_the_old_way(buck, "BREEDING")
 
     totals, lines = await _run_script(_load_script(), farm_id, apply=True)
-    assert totals.duties_closed == 11, lines
+    assert totals.duties_closed == await _protocol_rows(batch_id), lines
     assert all(_system_closed(duty, LEFT) for duty in await _duties(batch_id))
     back = await _override(client, owner, buck, "QUARANTINE", "Still in quarantine")
     assert back.status_code == 200, back.text

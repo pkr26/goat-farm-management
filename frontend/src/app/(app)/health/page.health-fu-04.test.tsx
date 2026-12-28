@@ -190,10 +190,11 @@ describe("HealthPage: a seller's dose (health-fu-04)", () => {
     expect(sellerBox(dialog)).not.toBeInTheDocument();
     setDate(dialog, "2026-09-15");
     expect(await within(dialog).findByRole("checkbox", { name: SELLER_BOX })).not.toBeChecked();
-    // The purchase day itself is the farm's (a seller's dose that day needs no box).
-    setDate(dialog, "2026-11-10");
+    // quarantine-v2 re-baseline (R9 (1)): a seller's dose on the purchase day
+    // takes the box too; the day after is the farm's.
+    setDate(dialog, "2026-11-11");
     await waitFor(() => expect(sellerBox(dialog)).not.toBeInTheDocument());
-    setDate(dialog, "2026-11-09");
+    setDate(dialog, "2026-11-10");
     expect(await within(dialog).findByRole("checkbox", { name: SELLER_BOX })).toBeInTheDocument();
 
     // A kid born on the farm has no purchase date, so no seller's dose.
@@ -223,6 +224,41 @@ describe("HealthPage: a seller's dose (health-fu-04)", () => {
     await waitFor(() => expect(recordBodies).toHaveLength(1));
     expect(recordBodies[0]).toMatchObject({ animal_id: 3, date: "2026-11-12" });
     expect(recordBodies[0]).not.toHaveProperty("given_before_purchase");
+  });
+
+  // -------------------------------------------------------------------------
+  // quarantine-v2 (R9 (3)): a seller's vaccine with no card is history only
+  // -------------------------------------------------------------------------
+  it("offers a seller's vaccine the 'card seen' tick with the history-only note, and sends it", async () => {
+    const { user, dialog } = await openDialog();
+    setDate(dialog, "2026-11-10");
+    expect(within(dialog).queryByTestId("health-seller-card-seen")).not.toBeInTheDocument();
+    await user.click(await within(dialog).findByRole("checkbox", { name: SELLER_BOX }));
+    const card = await within(dialog).findByTestId("health-seller-card-seen");
+    expect(card).not.toBeChecked();
+    expect(within(dialog).getByTestId("health-seller-history-only")).toHaveTextContent(
+      EN("health.form.sellerHistoryOnly"),
+    );
+    await user.click(card);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save event" })).toBeEnabled());
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
+    await waitFor(() => expect(recordBodies).toHaveLength(1));
+    expect(recordBodies[0]).toMatchObject({
+      animal_id: 3,
+      date: "2026-11-10",
+      given_before_purchase: true,
+      seller_card_seen: true,
+    });
+  });
+
+  it("never offers the card tick on a seller's drench, nor once the seller's box is unticked", async () => {
+    const { user, dialog } = await openDialog(/G-003/, "Deworming");
+    setDate(dialog, "2026-11-01");
+    await user.click(await within(dialog).findByRole("checkbox", { name: SELLER_BOX }));
+    expect(within(dialog).queryByTestId("health-seller-card-seen")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save event" }));
+    await waitFor(() => expect(recordBodies).toHaveLength(1));
+    expect(recordBodies[0]).not.toHaveProperty("seller_card_seen");
   });
 
   // -------------------------------------------------------------------------
@@ -435,17 +471,20 @@ describe("HealthPage: a seller's dose (health-fu-04)", () => {
     expect(TE("serverErrors.healthBeforePurchaseOther", { tag: "G-17" })).toBe(
       "G-17ను ఈ తేదీ తర్వాతే కొన్నారు, కాబట్టి ఈ మోతాదు దానికి ఇక్కడ వేయలేదు. తేదీ సరిచూడండి, లేదా మిగతా మేకలకు ఒక్కొక్కటిగా నమోదు చేయండి.",
     );
+    // quarantine-v2 re-baseline (R9): a seller's vaccine counts only with its
+    // card or certificate, never for a quarantine duty; the purchase day
+    // itself takes the box.
     expect(EN("health.form.givenBeforePurchaseHint")).toBe(
-      "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. It counts like a dose given on the farm, by each round's own rule: a round still asks when the dose was given too young or is no longer recent.",
+      "Use this only for a dose the seller's card or the vet confirms, and write the source in the notes. A seller's vaccine counts for its course and the rounds, by each round's own rule, only with its certificate number or the card seen (otherwise it is kept as history only); a seller's dose never counts for a quarantine duty.",
     );
     expect(TE("health.form.givenBeforePurchaseHint")).toBe(
-      "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. ఫారంలో వేసిన మోతాదులాగే ప్రతి రౌండ్ తన నియమం ప్రకారం దీన్ని లెక్కిస్తుంది: చాలా చిన్న వయసులో వేసినా, ఇటీవలిది కాకపోయినా రౌండ్ మళ్లీ అడుగుతుంది.",
+      "అమ్మకందారు కార్డు లేదా పశువైద్యుడు నిర్ధారించిన మోతాదుకే దీన్ని వాడండి, ఆధారాన్ని గమనికలో రాయండి. అమ్మకందారు వేసిన టీకాను సర్టిఫికెట్ నంబరు ఉంటేనో, కార్డు చూస్తేనో మాత్రమే ప్రతి రౌండ్ తన నియమం ప్రకారం దాని కోర్సుకు లెక్కిస్తుంది (లేకపోతే చరిత్రగా మాత్రమే ఉంచుతారు); అమ్మకందారు వేసిన మోతాదు ఏ క్వారంటైన్ పనికీ లెక్కలోకి రాదు.",
     );
     expect(EN("serverErrors.beforePurchaseNotBought")).toBe(
-      "Only a bought animal's dose, dated before its purchase date, can be marked ‘Given before this animal was bought’. Untick the box.",
+      "Only a bought animal's dose, dated on or before its purchase date, can be marked ‘Given before this animal was bought’. Untick the box.",
     );
     expect(TE("serverErrors.beforePurchaseNotBought")).toBe(
-      "కొన్న మేకకు, కొన్న తేదీకి ముందు వేసిన మోతాదుకే ‘ఈ మేకను కొనక ముందే వేశారు’ పెట్టవచ్చు. పెట్టెలో టిక్ తీసేయండి.",
+      "కొన్న మేకకు, కొన్న తేదీన లేదా దానికి ముందు వేసిన మోతాదుకే ‘ఈ మేకను కొనక ముందే వేశారు’ పెట్టవచ్చు. పెట్టెలో టిక్ తీసేయండి.",
     );
   });
 });

@@ -159,6 +159,9 @@ describe("bucket args in generated duty titles", () => {
       // dam's drying-off udder check its number of days.
       dam_tag: "G-1",
       days: 14,
+      // quarantine-v2: the vet's look at a quarantine goat whose owed dose no
+      // handling day can give names the plan's last day.
+      last_date: "2027-01-10",
       // herd-round-deferrals-and-spacing: an owed-doses round names its
       // session day and, for a long one, its part; the vet's fitness review
       // names the vaccines the goat failed the check for.

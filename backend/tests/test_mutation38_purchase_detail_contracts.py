@@ -71,7 +71,7 @@ async def test_purchase_detail_succeeds_with_the_authorized_profile_and_task_sco
     assert detail["batch"]["id"] == batch["id"]
     assert detail["batch"]["animals_created"] == detail["animals_total"] == 1
     assert len(detail["animals"]) == 1
-    assert len(detail["tasks"]) == 11
+    assert len(detail["tasks"]) == 14  # quarantine-v2 re-baseline: the v2 steps
     animal = detail["animals"][0]
     if access == "purchases_only":
         assert set(animal) == ANIMAL_SUMMARY_FIELDS

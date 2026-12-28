@@ -49,15 +49,28 @@
  *   They render after the pens as taskGen.quarantine_release_exceptions
  *   ("; except: B12-02 → Delivery, K-7 → Recovery"), each pen through
  *   enumLabel, before the batch label wraps the title.
- * - `batch_id` names the purchase batch of the eleven quarantine protocol
- *   duties (BATCH_DUTY_KEYS). Two batches in the ward share each day's text,
- *   so the title leads with the batch label (tasks.batchDutyTitle,
+ * - `batch_id` names the purchase batch of a quarantine protocol step
+ *   (quarantine-v2: every key of the backend's QUARANTINE_STEPS,
+ *   BATCH_DUTY_KEYS). Two batches in the ward share each day's text, so the
+ *   title leads with the batch label (tasks.batchDutyTitle,
  *   "[Batch #12] Day 4: …", the same prefix as the backend's English title).
  *   A payload without the arg uses the duty's `purchase_batch_id`; with
  *   neither, the protocol text renders alone, as it did before. The
  *   herd-level catch-up round a batch's release issues (hfu-02,
  *   quarantine_release_catch_up_round) is not a protocol duty: its own text
- *   names the batch ("batch #12"), so it takes no prefix.
+ *   names the batch ("batch #12"), so it takes no prefix, and neither do the
+ *   vet's looks at one quarantine goat (quarantine_not_drinking_vet,
+ *   quarantine_unplanned_dose_vet), which name her by `tag`.
+ * - quarantine-v2: a goat-list step (GOAT_LIST_KEYS: a catch-up, the drench
+ *   catch-up, a TT or ET follow-up) names its goats in `tags`, every one of
+ *   them, joined in the text's `{tags}`; a payload without a list of tags
+ *   renders its own title. Its `animal_ids`, a drench step's
+ *   `drench_later_ids` and `not_drinking_ids`, and the drench catch-up's
+ *   `late_drench` are for the record form, never the text. The arrival check
+ *   carries `long_hot_journey: true` after a journey over 6 hours in
+ *   April-June; it renders taskGen.quarantine_arrival_long_hot_journey after
+ *   the title (" — a long hot journey: the vet checks the batch on days 4
+ *   and 11").
  * - The arrival-rest duty (`quarantine_rest`) may carry
  *   `late_pregnant_tags` (feeding-fu-05): the ear tags of the does recorded
  *   there at gestation day 100 or more. A non-empty list renders
@@ -157,6 +170,15 @@ const PROGRAMME_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   "Johne's Disease": "taskGen.programme.johnes",
   Anthrax: "taskGen.programme.anthrax",
   "Anti-coccidial drench": "taskGen.programme.anti_coccidial",
+};
+
+/** quarantine-v2: the catch-up planner's course boosters (backend
+ * services/quarantine_plan PLAN_ORDER), which only a duty's `programmes`
+ * names: no record takes them as its programme, so programmeLabel leaves a
+ * typed "FMD booster" as typed. */
+const PLAN_ITEM_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  "ET booster": "taskGen.programme.et_booster",
+  "FMD booster": "taskGen.programme.fmd_booster",
 };
 
 /** A seeded programme name in the worker's language (unknown names as
@@ -353,24 +375,73 @@ function destinationBucket(titleKey: string | null | undefined): string | undefi
     : undefined;
 }
 
-/** The purchase-batch quarantine protocol (models/helpers.py
- * _QUARANTINE_PROTOCOL). Every batch gets the same eleven duties, so their
- * text alone cannot say which group in the quarantine ward is on which day;
- * each renders behind its batch label. */
+/** The purchase-batch quarantine protocol (quarantine-v2: every step of
+ * models/helpers.py QUARANTINE_STEPS, scheduled, created by a result, or a
+ * goat list). Every batch gets the same scheduled steps, so their text alone
+ * cannot say which group in the quarantine ward is on which day; each renders
+ * behind its batch label. */
 export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set([
   "quarantine_arrival_inspection",
+  "quarantine_dung_sample",
   "quarantine_rest",
   "quarantine_deworm",
+  "quarantine_et_dose1",
   "quarantine_liver_tonic",
   "quarantine_ppr_vaccine",
-  "quarantine_fecal_exam",
-  "quarantine_et_tetanus_vaccine",
   "quarantine_goat_pox_vaccine",
-  "quarantine_prerelease_review",
   "quarantine_fmd_vaccine",
+  "quarantine_dung_counts",
+  "quarantine_hs_vaccine",
+  "quarantine_et_booster",
+  "quarantine_vet_visit",
+  "quarantine_fmd_booster",
+  "quarantine_hs_booster",
   "quarantine_release",
   "quarantine_release_males",
+  "quarantine_fluke_drench",
+  "quarantine_redrench",
+  "quarantine_drench_catch_up",
+  "quarantine_catch_up_ppr",
+  "quarantine_catch_up_goat_pox",
+  "quarantine_catch_up_fmd",
+  "quarantine_catch_up_fmd_booster",
+  "quarantine_catch_up_et",
+  "quarantine_catch_up_et_booster",
+  "quarantine_catch_up_hs",
+  "quarantine_tt_follow_up",
+  "quarantine_et_follow_up",
 ]);
+
+/** quarantine-v2: the goat-list steps, whose text names their goats
+ * (`{tags}`, from title_args.tags). */
+export const GOAT_LIST_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_drench_catch_up",
+  "quarantine_catch_up_ppr",
+  "quarantine_catch_up_goat_pox",
+  "quarantine_catch_up_fmd",
+  "quarantine_catch_up_fmd_booster",
+  "quarantine_catch_up_et",
+  "quarantine_catch_up_et_booster",
+  "quarantine_catch_up_hs",
+  "quarantine_tt_follow_up",
+  "quarantine_et_follow_up",
+]);
+
+/** quarantine-v2: the record form's args on a quarantine step, never text. */
+const QUARANTINE_FORM_ARGS: ReadonlySet<string> = new Set([
+  "drench_later_ids",
+  "not_drinking_ids",
+  "late_drench",
+  "long_hot_journey",
+]);
+
+/** A goat-list step's tags (every non-blank one, in order), or undefined
+ * when its payload carries no list of tags. */
+function goatListTags(args: Record<string, unknown> | null | undefined): string | undefined {
+  const raw = args?.tags;
+  if (!Array.isArray(raw) || !raw.every((tag) => typeof tag === "string")) return undefined;
+  return (raw as string[]).map((tag) => tag.trim()).filter((tag) => tag !== "").join(", ");
+}
 
 /** A batch id as text, or undefined unless it is a positive whole id
  * (a JSON number, or its digits as a string). */
@@ -396,7 +467,13 @@ function localizedArg(
     // herd-round-deferrals-and-spacing: the vet review names the vaccines a
     // goat failed the check for (programmes), as the rounds name theirs.
     return value
-      .map((item: unknown) => (typeof item === "string" ? programmeLabel(item, language) : String(item)))
+      .map((item: unknown) =>
+        typeof item !== "string"
+          ? String(item)
+          : name === "programmes" && Object.hasOwn(PLAN_ITEM_LABEL_KEYS, item)
+            ? translate(language, PLAN_ITEM_LABEL_KEYS[item])
+            : programmeLabel(item, language),
+      )
       .join(", ");
   }
   if (name === "month") {
@@ -538,6 +615,7 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         name === "toltrazuril" ||
         name === "animal_ids" ||
         name === "signs" ||
+        QUARANTINE_FORM_ARGS.has(name) ||
         PRE_KIDDING_ET_ARGS.includes(name)
       ) {
         continue;
@@ -545,6 +623,11 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       args[name] = localizedArg(name, value, language);
     }
     if (medicineArgs !== undefined) Object.assign(args, medicineArgs);
+    if (task.title_key && GOAT_LIST_KEYS.has(task.title_key)) {
+      const tags = goatListTags(task.title_args);
+      if (tags === undefined) return task.title;
+      args.tags = tags;
+    }
     // animals-01-fu: a release names the pens its goats go to by sex
     // (animals-fu-01: or the one pen a batch nobody leaves by sex goes to).
     // A payload's own `bucket` (an older shape) still wins.
@@ -596,6 +679,9 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
         : translate(language, "taskGen.quarantine_rest_late_pregnant", {
             tags: lateTags.join(", "),
           })) +
+      (task.title_key === "quarantine_arrival_inspection" && task.title_args?.long_hot_journey === true
+        ? translate(language, "taskGen.quarantine_arrival_long_hot_journey")
+        : "") +
       preKiddingEtClause(task, language);
     if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
     // The args name the batch the backend titled the duty with; older

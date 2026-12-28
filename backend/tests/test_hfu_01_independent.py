@@ -92,7 +92,12 @@ from app.models.feed_rules import (
     acidifier_acknowledgement_required,
     recipe_has_urinary_acidifier,
 )
-from app.models.helpers import _QUARANTINE_PROTOCOL
+from app.models.helpers import (
+    _QUARANTINE_PROTOCOL,
+    HS_STEP_SWITCH,
+    QUARANTINE_STEPS,
+    QuarantineStepKind,
+)
 from app.seed import FEED_RECIPES
 from app.services.health import template_names_for_task, vaccination_schedule_for_animal
 from app.services.young_stock import course_steps, load_course
@@ -903,6 +908,11 @@ async def test_q4_states_as_many_et_containing_doses_as_the_code_gives(
 # Q7: released purchase batches
 # ---------------------------------------------------------------------------
 def test_q7_the_quarantine_protocol_gives_no_ccpp_or_hs() -> None:
+    """quarantine-v2 round A, repair 1 (S1): the protocol's scheduled doses
+    with no switch are the day-4 drench and ET + TT dose 1, the day-11 PPR,
+    Goat Pox and FMD dose 1, the day-25 ET + TT booster and the day-39 FMD
+    booster. HS comes only with the farm's HS switch (its two steps are
+    enabled_by HS); no step gives CCPP."""
     doses = [
         (offset, template_names_for_task(title, category.value))
         for offset, category, _key, title in _QUARANTINE_PROTOCOL
@@ -910,11 +920,26 @@ def test_q7_the_quarantine_protocol_gives_no_ccpp_or_hs() -> None:
     ]
     assert doses == [
         (4, ("Deworming",)),
-        (10, ("PPR",)),
-        (20, (ET,)),
-        (30, ("Goat Pox",)),
-        (40, ("FMD",)),
+        (4, (ET,)),
+        (11, ("PPR",)),
+        (11, ("Goat Pox",)),
+        (11, ("FMD",)),
+        (25, (ET,)),
+        (39, ("FMD",)),
     ]
+    switched = {
+        step.title_key: (step.day, step.enabled_by)
+        for step in QUARANTINE_STEPS
+        if step.kind == QuarantineStepKind.SCHEDULED and step.enabled_by is not None
+    }
+    assert switched == {
+        "quarantine_hs_vaccine": (18, HS_STEP_SWITCH),
+        "quarantine_hs_booster": (39, HS_STEP_SWITCH),
+    }
+    assert not any(
+        "CCPP" in template_names_for_task(step.title, step.category.value)
+        for step in QUARANTINE_STEPS
+    )
     release = [
         offset
         for offset, category, _key, _t in _QUARANTINE_PROTOCOL

@@ -361,13 +361,17 @@ async def test_largest_int32_purchase_batch_id_is_still_treatable(
     assert detail.status_code == 200, detail.text
     animal_ids = sorted(animal["id"] for animal in detail.json()["animals"])
 
+    # quarantine-v2 round A, repair 1 re-baseline (S13): an unlinked
+    # batch-scope vaccine is refused while the batch is in quarantine (its
+    # vaccines come from its steps), so the batch is treated with a drench.
     recorded = await client.post(
         "/api/health/events",
         json={
             "scope": "batch",
             "purchase_batch_id": batch["id"],
             "expected_animal_ids": animal_ids,
-            "type": "VACCINE",
+            "type": "DEWORMING",
+            "product_name": "Fenbendazole",
         },
         headers=owner,
     )
@@ -489,7 +493,7 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
     """History correction stays possible only while the full protocol is pristine.
 
     health-09 (be-animals-1): taking the batch's last goat out of quarantine
-    closes its protocol, all eleven duties system-skipped with the
+    closes its protocol, all its duties system-skipped with the
     correction's reason, so none is left overdue and none can be worked; the
     mirror correction reopens them. Work recorded inside quarantine still
     blocks the correction.
@@ -499,7 +503,8 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
     detail = await client.get(f"/api/purchases/{batch['id']}", headers=owner)
     assert detail.status_code == 200, detail.text
     animal = detail.json()["animals"][0]
-    assert len(detail.json()["tasks"]) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert len(detail.json()["tasks"]) == await _schedule_rows(batch["id"])
 
     move_out = {
         "to_bucket": "FOUNDATION",
@@ -513,7 +518,8 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
     )
     assert moved.status_code == 200, moved.text
     closed = await _protocol_rows(batch["id"])
-    assert len(closed) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert len(closed) == await _schedule_rows(batch["id"])
     assert all(_closed_by_the_correction(task) for task in closed), [
         (task.title, task.status, task.skip_reason) for task in closed
     ]
@@ -553,7 +559,11 @@ async def test_batch_animal_can_reenter_only_before_protocol_work_starts(
     assert refused.status_code == 409, refused.text
     assert "protocol has started, ended, or is incomplete" in refused.json()["detail"]
     after = await _protocol_rows(batch["id"])
-    assert [task.status for task in after].count("PENDING") == 10
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): every row of the
+    # schedule but the one completed.
+    assert [task.status for task in after].count("PENDING") == (
+        await _schedule_rows(batch["id"]) - 1
+    )
 
 
 async def test_two_head_batch_closes_when_last_quarantine_animal_dies_after_override(
@@ -561,7 +571,7 @@ async def test_two_head_batch_closes_when_last_quarantine_animal_dies_after_over
 ) -> None:
     """A is overridden out while B keeps the protocol open; B dies before any
     duty was worked, and the protocol closes (health-09). Before the fix the
-    sweep saw A ACTIVE in FOUNDATION and left all eleven duties PENDING and
+    sweep saw A ACTIVE in FOUNDATION and left all its duties PENDING and
     unworkable. A, put back, reopens them."""
     owner = await owner_with_farm(client)
     batch = await make_batch(client, owner, count=2, create_animals=True)
@@ -582,7 +592,8 @@ async def test_two_head_batch_closes_when_last_quarantine_animal_dies_after_over
     )
     assert died.status_code == 200, died.text
     closed = await _protocol_rows(batch["id"])
-    assert len(closed) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert len(closed) == await _schedule_rows(batch["id"])
     assert all(_closed_by_the_correction(task) for task in closed), [
         (task.title, task.status, task.skip_reason) for task in closed
     ]
@@ -758,7 +769,19 @@ async def test_batch_animal_cannot_reopen_a_closed_row_carrying_completion_facts
     assert refused.status_code == 409, refused.text
     assert "protocol has started, ended, or is incomplete" in refused.json()["detail"]
     after = await _protocol_rows(batch["id"])
-    assert [task.status for task in after] == ["SKIPPED"] * 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1, INV11): the schedule's rows.
+    assert [task.status for task in after] == ["SKIPPED"] * await _schedule_rows(batch["id"])
+
+
+async def _schedule_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): a batch's protocol rows as
+    its schedule makes them (14 with a female, 13 for males)."""
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        bought = await db.get(PurchaseBatch, batch_id)
+        assert bought is not None
+        return len(quarantine_schedule(bought))
 
 
 async def test_batch_reentry_locks_only_its_own_batch(client: httpx.AsyncClient) -> None:

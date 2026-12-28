@@ -46,8 +46,10 @@ from .test_finance_extended import make_animal as make_finance_animal
 from .test_hfu_16_independent import SELLER_DETAIL, bought, dose, event_ids, new_farm, post
 from .type_helpers import Headers, json_int, json_object, json_objects
 
+# quarantine-v2 round A, repair 1 re-baseline (S5): on or before.
 DATE_DETAIL = (
-    "given_before_purchase applies only to a bought animal's dose dated before its purchase date"
+    "given_before_purchase applies only to a bought animal's dose dated on or before its "
+    "purchase date"
 )
 WITHDRAWAL_DETAIL = "Sale/cull is blocked by medicine withdrawal through {until}"
 
@@ -124,12 +126,14 @@ async def test_the_flag_on_a_record_with_no_date_is_refused(client: httpx.AsyncC
     assert recorded.status_code == 201, recorded.text
 
 
-async def test_a_batch_animal_takes_the_flag_only_before_the_batch_date(
+async def test_a_batch_animal_takes_the_flag_on_or_before_the_batch_date(
     client: httpx.AsyncClient,
 ) -> None:
     """A purchase-batch animal's purchase date is the batch date: the seller's
-    dose the week before takes the flag, a dose on the batch day does not
-    (it is the farm's, and chronology accepts it unflagged)."""
+    dose the week before takes the flag. quarantine-v2 round A, repair 1
+    re-baseline (S5, Q18 (2)): a dose on the batch day takes it too (the
+    seller's, history only), and a dose the day after is refused with it
+    (this test was test_a_batch_animal_takes_the_flag_only_before_the_batch_date)."""
     headers, farm_id = await new_farm(client, "hfu04-ind-batch@farm.in")
     batch_day = today() - timedelta(days=10)
     batch_id = await purchase_batch(client, headers, batch_day, count=2)
@@ -137,10 +141,13 @@ async def test_a_batch_animal_takes_the_flag_only_before_the_batch_date(
     (option,) = await options_for(client, headers, first)
     assert option["purchase_date"] == iso(batch_day)
 
-    on_batch_day = await post(client, headers, sellers_dewormer(first, batch_day))
-    assert on_batch_day.status_code == 422, on_batch_day.text
-    assert on_batch_day.json()["detail"] == DATE_DETAIL
+    day_after = await post(client, headers, sellers_dewormer(first, batch_day + timedelta(days=1)))
+    assert day_after.status_code == 422, day_after.text
+    assert day_after.json()["detail"] == DATE_DETAIL
     assert await event_ids(farm_id) == []
+    on_batch_day = await post(client, headers, sellers_dewormer(first, batch_day))
+    assert on_batch_day.status_code == 201, on_batch_day.text
+    assert json_objects(on_batch_day.json())[0]["given_before_purchase"] is True
 
     week_before = batch_day - timedelta(days=7)
     recorded = await post(

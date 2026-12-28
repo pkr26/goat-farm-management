@@ -291,7 +291,7 @@ describe("te-fu-02's additions to the packet", () => {
       "taskCategory.DEWORMING",
       "taskGen.deworming_round",
       "taskGen.quarantine_deworm",
-      "taskGen.quarantine_fecal_exam",
+      // quarantine-v2 re-baseline: the day-13 fecal exam duty is gone.
       "taskGen.kid_weaning_parasite_check",
       "taskGen.programme.deworming",
       "purchases.dialog.createAnimalsHint",

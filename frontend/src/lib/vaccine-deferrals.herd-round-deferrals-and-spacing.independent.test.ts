@@ -100,6 +100,20 @@ const SAMPLES: Readonly<Record<DeferralReasonCode, VaccineDeferralOut[]>> = {
   JUVENILE_SECOND_DOSE_SEASON: [
     deferral("JUVENILE_SECOND_DOSE_SEASON", { programme: "Goat Pox", give_from: "2027-10-10" }),
   ],
+  // quarantine-v2 re-baseline: the quarantine drench spacing (after a drench,
+  // before a drench step listing her, while her drench is owed) and the
+  // release day, the fourteenth and fifteenth reasons.
+  QUARANTINE_DRENCH_SPACING: [
+    deferral("QUARANTINE_DRENCH_SPACING", { programme: "PPR", give_from: "2027-03-18", detail: { variant: "dose", on: "2027-03-11" } }),
+    deferral("QUARANTINE_DRENCH_SPACING", {
+      programme: "FMD",
+      give_from: "2027-03-20",
+      give_from_estimated: true,
+      detail: { variant: "listed", due: "2027-03-13" },
+    }),
+    deferral("QUARANTINE_DRENCH_SPACING", { programme: "Goat Pox", give_from: null, detail: { variant: "owed", since: "2027-03-04" } }),
+  ],
+  RELEASED_TODAY: [deferral("RELEASED_TODAY", { programme: null, give_from: "2027-04-16", detail: { on: "2027-04-15" } })],
 };
 
 const KEYS = new Set(Object.keys(en));

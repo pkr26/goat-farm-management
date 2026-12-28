@@ -95,13 +95,9 @@ const TERM_RULES: readonly TermRule[] = [
   },
   // Hoof is గిట్ట (plural గిట్టలు); గిట్టు is a misspelling.
   { term: "hoof", source: /\bhoo(f|ves)\b/i, canonical: "గిట్ట", banned: ["గిట్టు"] },
-  // The quarantine 'zero grain' rule: దృఢమేత ('firm feed') is not a farm word.
-  {
-    term: "zero grain",
-    source: /\bzero grain\b/i,
-    canonical: "దాణా",
-    banned: ["దృఢమేత"],
-  },
+  // quarantine-v2 re-baseline: the rest duty's 'zero grain' rule is gone (R6:
+  // the duty points to the feeding plan and never contradicts it), so no
+  // English value names it; దృఢమేత stays banned everywhere (below).
   // 'handle quarantine animals LAST' is about the order of work, not walking them.
   {
     term: "handle … LAST",
@@ -177,22 +173,35 @@ describe("Telugu livestock glossary", () => {
       ([key, value]) => key.startsWith("taskGen.") && /\bSC\b/.test(value),
     ).map(([key, value]) => `${key}: ${value}`);
     expect(latin).toEqual([]);
-    // The subcutaneous quarantine doses say so in words a worker reads.
+    // quarantine-v2 re-baseline: the protocol's subcutaneous doses (ET + TT,
+    // PPR, goat pox, HS) say so in words a worker reads, FMD goes deep in the
+    // neck muscle, and the drench is all by mouth (no ivermectin injection).
     for (const key of [
-      "taskGen.quarantine_deworm",
+      "taskGen.quarantine_et_dose1",
+      "taskGen.quarantine_et_booster",
       "taskGen.quarantine_ppr_vaccine",
-      "taskGen.quarantine_et_tetanus_vaccine",
       "taskGen.quarantine_goat_pox_vaccine",
-      "taskGen.quarantine_fmd_vaccine",
+      "taskGen.quarantine_hs_vaccine",
+      "taskGen.quarantine_hs_booster",
     ] as const) {
       expect(TE[key], key).toContain("చర్మం కింద");
     }
+    for (const key of ["taskGen.quarantine_fmd_vaccine", "taskGen.quarantine_fmd_booster"] as const) {
+      expect(TE[key], key).toContain("మెడ కండరంలో లోతుగా");
+      expect(EN[key], key).toContain("deep in the neck muscle");
+    }
+    expect(TE["taskGen.quarantine_deworm"]).toContain("నోటి ద్వారా");
+    expect(TE["taskGen.quarantine_deworm"]).not.toContain("ఇంజెక్షన్");
   });
 
-  it("names the fecal-exam record by the health form's own event-type label", () => {
-    expect(TE["taskGen.quarantine_fecal_exam"]).toContain(enumLabel("eventType", "FECAL_EXAM", "te"));
-    expect(EN["taskGen.quarantine_fecal_exam"]).toContain(enumLabel("eventType", "FECAL_EXAM", "en"));
-    expect(EN["taskGen.quarantine_fecal_exam"]).not.toContain("FECAL_EXAM");
+  it("names no raw event code in the quarantine dung duties (quarantine-v2 re-baseline)", () => {
+    // The day-13 fecal exam duty is gone: the day-18 counts close as done in
+    // round A (their results form is round B), and the day-1 sample too.
+    for (const key of ["taskGen.quarantine_dung_sample", "taskGen.quarantine_dung_counts"] as const) {
+      expect(EN[key], key).not.toContain("FECAL_EXAM");
+      expect(TE[key], key).not.toContain("FECAL_EXAM");
+    }
+    expect(TE["taskGen.quarantine_dung_counts"]).toContain("పురుగుల గుడ్ల లెక్క");
   });
 
   it("spells out the corrected shed, tablet-setup and quarantine instructions", () => {
@@ -201,9 +210,10 @@ describe("Telugu livestock glossary", () => {
       `షెడ్ క్రిమిసంహారక రౌండ్ — క్రిమిసంహారక మందు + సున్నం; ప్రసూతి ${TE_PEN.onMany} ప్రత్యేక శ్రద్ధ`,
     );
     expect(TE["worker.setup.title"]).toBe("ఈ టాబ్లెట్‌ను సెటప్ చేయండి");
-    expect(TE["taskGen.quarantine_rest"]).toContain(
-      "ఎండు మేత మాత్రమే — దాణా/ధాన్యం అస్సలు పెట్టకండి",
-    );
+    // quarantine-v2 re-baseline (R6): the rest duty points to the feeding
+    // plan and never contradicts it.
+    expect(TE["taskGen.quarantine_rest"]).toContain("మేత ప్రణాళికలో చూపినదే పెట్టండి");
+    expect(TE["taskGen.quarantine_rest"]).not.toContain("దాణా/ధాన్యం అస్సలు");
     expect(TE["taskGen.quarantine_arrival_inspection"]).toContain(
       "క్వారంటైన్ మేకల పనులు మిగతా అన్ని మేకల తర్వాత చివర్లో చేయండి",
     );
@@ -244,7 +254,8 @@ describe("Telugu duty and record text (te-fu-01)", () => {
 
   it("names Goat Pox in the purchase batch's protocol hint", () => {
     const hint = TE["purchases.dialog.createAnimalsHint"]!;
-    expect(hint).toContain("ET+TT → మేకల మశూచి → FMD");
+    // quarantine-v2 re-baseline: PPR, goat pox and FMD on day 11.
+    expect(hint).toContain("11వ రోజు PPR, మేకల మశూచి");
     expect(hint).not.toContain("మచ్చలు");
   });
 
@@ -504,9 +515,10 @@ describe("the deworming word and the frontend-03 riders (te-fu-02)", () => {
   });
 
   it("holds every English mention of deworming, dewormings included, to the rule", () => {
+    // quarantine-v2 re-baseline: the day-4 duty's English says 'drench' now
+    // (its Telugu keeps the deworming word, pinned below).
     for (const key of [
       "taskGen.deworming_round",
-      "taskGen.quarantine_deworm",
       "taskGen.kid_weaning_parasite_check",
       "animalDetail.healthEvents.emptyDescription",
       "simulation.help.field.costs.vet_per_animal_per_year",
@@ -522,7 +534,8 @@ describe("the deworming word and the frontend-03 riders (te-fu-02)", () => {
     // (only for the goats and pens the rules pick) is the dewormer.
     expect(TE["taskGen.deworming_round"]).toContain("పురుగుల పరీక్ష");
     expect(TE["taskGen.deworming_round"]).toContain(`నియమాలు ఎంచిన మేకలకు, దొడ్లకు మాత్రమే ${deworm.word}`);
-    expect(TE["taskGen.quarantine_deworm"]).toContain(`రోజు 4: ${deworm.word}`);
+    // quarantine-v2 re-baseline: the day-4 duty is the quarantine drench.
+    expect(TE["taskGen.quarantine_deworm"]).toContain(`రోజు 4: క్వారంటైన్ ${deworm.word}`);
     // The worm check stays a check; only the drench is the dewormer.
     expect(TE["taskGen.kid_weaning_parasite_check"]).toContain("పురుగుల పరీక్ష");
     for (const key of [

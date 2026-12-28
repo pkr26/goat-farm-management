@@ -28,6 +28,7 @@ from app.utils import add_months, today
 
 from .conftest import owner_with_farm, provisioned_worker_login
 from .herd_round_deferrals_helpers import post_vaccine_answering
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_tasks_extended import add_worker, make_custom_role, worker_headers
 from .type_helpers import Headers, JsonObject, json_object, json_objects
 
@@ -61,6 +62,11 @@ async def make_animal(
     resp = await client.post("/api/animals", json=payload, headers=headers)
     assert resp.status_code == 201, resp.text
     return json_object(resp.json())
+
+
+# quarantine-v2: the protocol v2's scheduled steps for a batch of females (or
+# of unknown sex) without HS: 14 (the day-30 vet visit included).
+PROTOCOL_STEPS = 14
 
 
 async def make_batch(
@@ -146,10 +152,18 @@ async def complete_quarantine_prerequisites(
             # its day-30 duty closes on an empty set).
             reviewed = await client.post(
                 "/api/health/events/preview",
-                json={"scope": "batch", "purchase_batch_id": batch_id, "task_id": task["id"]},
+                json={
+                    "scope": "batch",
+                    "purchase_batch_id": batch_id,
+                    "task_id": task["id"],
+                    "event_date": task["due_date"],
+                },
                 headers=headers,
             )
             assert reviewed.status_code == 200, reviewed.text
+            # quarantine-v2 re-baseline: each step recorded on its own day, as
+            # the crew works the protocol (a PPR dose the day of the drench is
+            # held a week by the drench spacing, R11).
             response = await post_event(
                 client,
                 headers,
@@ -158,6 +172,7 @@ async def complete_quarantine_prerequisites(
                 type=task["category"],
                 task_id=task["id"],
                 expected_animal_ids=reviewed.json()["target_animal_ids"],
+                date=task["due_date"],
             )
         else:
             response = await client.post(f"/api/tasks/{task['id']}/complete", headers=headers)
@@ -1176,6 +1191,8 @@ async def _backdated_batch_with_tasks(
 async def test_event_completes_linked_vaccine_task(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
+    # quarantine-v2 re-baseline: the PPR comes after the day-4 drench (R11).
+    await seed_quarantine_drench(detail["batch"]["id"])
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])
     assert ppr_task["status"] == "PENDING"
     events = await record_event(
@@ -1213,7 +1230,8 @@ async def test_event_completes_linked_deworming_task(client: httpx.AsyncClient) 
         task_id=deworm_task["id"],
     )
     batch = await list_batches(client, headers)
-    assert batch[0]["open_tasks"] == 10  # 11 protocol duties minus the completed one
+    # quarantine-v2 re-baseline: the protocol v2's 14 steps minus the drench.
+    assert batch[0]["open_tasks"] == PROTOCOL_STEPS - 1
 
 
 async def test_linked_deworming_duty_validates_target_and_files_the_deworming_template(
@@ -1290,7 +1308,9 @@ async def test_linked_future_health_task_cannot_be_completed_early(
     headers = await owner_with_farm(client)
     batch = await make_batch(client, headers, count=1, date=iso(today()))
     detail = await get_batch(client, headers, batch["id"])
-    future = next(task for task in detail["tasks"] if "PPR" in task["title"])
+    # quarantine-v2 re-baseline: the day-4 ET + TT step (a PPR this week is
+    # held by the day-4 drench's spacing before its due date is read).
+    future = next(task for task in detail["tasks"] if task["title_key"] == "quarantine_et_dose1")
     response = await post_event(
         client,
         headers,
@@ -1298,7 +1318,7 @@ async def test_linked_future_health_task_cannot_be_completed_early(
         purchase_batch_id=batch["id"],
         date=iso(today()),
         type="VACCINE",
-        product_name="PPR vaccine",
+        product_name="ET + TT vaccine",
         task_id=future["id"],
     )
     assert response.status_code == 409, response.text
@@ -1318,6 +1338,7 @@ async def test_a_linked_task_at_the_int32_ceiling_still_completes(
     """task_id == 2**31-1 is a legal int4 key: the ceiling guard is `<=`."""
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers, days=12, count=1)
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])
     ceiling_id = 2**31 - 1
     await renumber_task(ppr_task["id"], ceiling_id)
@@ -1342,6 +1363,7 @@ async def test_a_linked_batch_task_at_the_int32_ceiling_still_rejects_a_subset(
     """The stronger linked-batch snapshot rule still applies at the int4 ceiling."""
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers, days=12, count=2)
+    await seed_quarantine_drench(detail["batch"]["id"])  # quarantine-v2 (R11)
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])
     ceiling_id = 2**31 - 1
     await renumber_task(ppr_task["id"], ceiling_id)
@@ -1362,7 +1384,8 @@ async def test_a_linked_batch_task_at_the_int32_ceiling_still_rejects_a_subset(
     )
     refreshed = await get_batch(client, headers, detail["batch"]["id"])
     assert next(t for t in refreshed["tasks"] if t["id"] == ceiling_id)["status"] == "PENDING"
-    assert await list_events(client, headers) == []
+    # quarantine-v2: only the seeded day-4 drench is in the log.
+    assert [e for e in await list_events(client, headers) if e["type"] != "DEWORMING"] == []
 
 
 async def test_manual_health_category_cannot_forge_a_workflow_task(
@@ -1637,6 +1660,8 @@ async def test_event_with_already_done_task_id_is_rejected(client: httpx.AsyncCl
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])
+    # quarantine-v2 re-baseline: the PPR comes after the day-4 drench (R11).
+    await seed_quarantine_drench(detail["batch"]["id"])
     payload: dict[str, Any] = {
         "scope": "batch",
         "purchase_batch_id": detail["batch"]["id"],
@@ -1691,6 +1716,8 @@ async def test_event_task_closure_enforces_assignment(client: httpx.AsyncClient)
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers)
     batch_id = detail["batch"]["id"]
+    # quarantine-v2 re-baseline: the PPR comes after the day-4 drench (R11).
+    await seed_quarantine_drench(batch_id)
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])  # auto-assigned: VET role
 
     # Worker holding health.manage via a custom role the duty is NOT assigned to.
@@ -1712,7 +1739,8 @@ async def test_event_task_closure_enforces_assignment(client: httpx.AsyncClient)
     )
     assert resp.status_code == 403
     assert resp.json()["detail"] == "This duty is not assigned to you"
-    assert await list_events(client, headers) == []  # the event was not recorded
+    # the event was not recorded (the seeded day-4 drench is the log's only row)
+    assert [e for e in await list_events(client, headers) if e["type"] != "DEWORMING"] == []
     detail = await get_batch(client, headers, batch_id)
     assert next(t for t in detail["tasks"] if t["id"] == ppr_task["id"])["status"] == "PENDING"
 
@@ -2076,7 +2104,7 @@ async def test_create_batch_minimal(client: httpx.AsyncClient) -> None:
     assert batch["total_price"] is None
     assert batch["avg_age_months"] is None
     assert batch["animals_created"] == 2  # create_animals defaults to True
-    assert batch["open_tasks"] == 11
+    assert batch["open_tasks"] == PROTOCOL_STEPS  # quarantine-v2 re-baseline
 
 
 async def test_create_batch_full_fields_roundtrip(client: httpx.AsyncClient) -> None:
@@ -2110,7 +2138,7 @@ async def test_create_batch_full_fields_roundtrip(client: httpx.AsyncClient) -> 
     assert batch["total_price"] == 95000.0
     assert batch["notes"] == "foundation stock"
     assert batch["animals_created"] == 10
-    assert batch["open_tasks"] == 11
+    assert batch["open_tasks"] == PROTOCOL_STEPS  # quarantine-v2 re-baseline
 
 
 async def test_create_batch_without_animals(client: httpx.AsyncClient) -> None:
@@ -2245,9 +2273,10 @@ async def test_batch_detail_counts(client: httpx.AsyncClient) -> None:
     batch = await make_batch(client, headers, count=4)
     detail = await get_batch(client, headers, batch["id"])
     assert detail["batch"]["animals_created"] == 4
-    assert detail["batch"]["open_tasks"] == 11
+    # quarantine-v2 re-baseline: the protocol v2's steps.
+    assert detail["batch"]["open_tasks"] == PROTOCOL_STEPS
     assert len(detail["animals"]) == 4
-    assert len(detail["tasks"]) == 11
+    assert len(detail["tasks"]) == PROTOCOL_STEPS
 
 
 async def test_batch_detail_not_found_404(client: httpx.AsyncClient) -> None:
@@ -2277,22 +2306,26 @@ async def test_quarantine_tasks_match_spec_schedule(client: httpx.AsyncClient) -
     batch = await make_batch(client, headers, count=2, date=iso(batch_date))
     detail = await get_batch(client, headers, batch["id"])
     tasks = detail["tasks"]  # ordered by due_date
-    assert len(tasks) == 11
-    # SPEC: arrival inspection day 0–1, rest days 1–3, deworm day 4, tonic
-    # days 5–9, PPR day 10, fecal exam day 13, ET+TT day 20, Goat Pox + fecal
-    # recheck day 30, FMD day 40, footbath+release day 45.
-    # Due date = arrival + (day - 1).
+    # quarantine-v2 re-baseline (models/helpers.py QUARANTINE_STEPS): day 1
+    # arrival check, dung sample and rest; day 4 drench and ET + TT dose 1;
+    # days 5-9 tonic; day 11 PPR, goat pox and FMD dose 1; day 18 dung counts;
+    # day 25 ET + TT booster; day 30 vet visit (a batch of females); day 39
+    # FMD booster; day 45 footbath and release. Due date = arrival + (day - 1).
+    assert len(tasks) == PROTOCOL_STEPS
     expected = [
-        (0, "QUARANTINE", "arrival inspection"),
+        (0, "QUARANTINE", "temperature, weight"),
+        (0, "QUARANTINE", "pooled dung sample"),
         (0, "QUARANTINE", "rest"),
-        (3, "DEWORMING", "deworm"),
+        (3, "DEWORMING", "quarantine drench"),
+        (3, "VACCINE", "ET + TT dose 1"),
         (4, "QUARANTINE", "liver tonic"),
-        (9, "VACCINE", "PPR"),
-        (12, "QUARANTINE", "fecal"),
-        (19, "VACCINE", "ET + Tetanus"),
-        (29, "VACCINE", "Goat Pox"),
-        (29, "QUARANTINE", "fecal recheck"),
-        (39, "VACCINE", "FMD"),
+        (10, "VACCINE", "PPR"),
+        (10, "VACCINE", "Goat Pox"),
+        (10, "VACCINE", "FMD dose 1"),
+        (17, "QUARANTINE", "worm egg count"),
+        (24, "VACCINE", "ET + TT booster"),
+        (29, "QUARANTINE", "vet visit"),
+        (38, "VACCINE", "FMD booster"),
         (44, "BUCKET_MOVE", "FOUNDATION"),
     ]
     for task, (offset, category, keyword) in zip(tasks, expected, strict=True):
@@ -3025,8 +3058,11 @@ async def test_batch_events_visible_in_health_log_with_batch_link(
     # age, may be in kid for 213 days: no live or unnamed vaccine) does not
     # leave the batch out of the vaccine this test records.
     batch = await make_batch(client, headers, count=2, sex="M")
+    # quarantine-v2 re-baseline: a treatment, since a batch bought today is
+    # held off every vaccine but ET + TT until a week after its day-4 drench
+    # (R11), and an unnamed vaccine is judged as all of them.
     await record_event(
-        client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
+        client, headers, scope="batch", purchase_batch_id=batch["id"], type="TREATMENT"
     )
     events = await list_events(client, headers)
     assert len(events) == 2
@@ -3122,7 +3158,10 @@ async def test_batch_detail_animals_in_entry_order(client: httpx.AsyncClient) ->
 async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers, days=50, count=1)
-    assert (await list_batches(client, headers))[0]["open_tasks"] == 11
+    # quarantine-v2 re-baseline: the protocol v2's steps; its PPR comes after
+    # the day-4 drench (R11).
+    assert (await list_batches(client, headers))[0]["open_tasks"] == PROTOCOL_STEPS
+    await seed_quarantine_drench(detail["batch"]["id"])
     ppr_task = next(t for t in detail["tasks"] if "PPR" in t["title"])
     await record_event(
         client,
@@ -3133,7 +3172,7 @@ async def test_open_tasks_drop_as_protocol_duties_complete(client: httpx.AsyncCl
         product_name="PPR vaccine",
         task_id=ppr_task["id"],
     )
-    assert (await list_batches(client, headers))[0]["open_tasks"] == 10
+    assert (await list_batches(client, headers))[0]["open_tasks"] == PROTOCOL_STEPS - 1
 
 
 async def test_schedule_ppr_has_no_booster(client: httpx.AsyncClient) -> None:
@@ -3184,8 +3223,10 @@ async def test_health_log_orders_across_mixed_scopes(client: httpx.AsyncClient) 
     await record_event(
         client, headers, animal_id=animal["id"], type="TREATMENT", date=iso(old), notes="old"
     )
+    # quarantine-v2 re-baseline: a treatment (a batch bought today waits for
+    # its day-4 drench before an unnamed vaccine, R11).
     await record_event(
-        client, headers, scope="batch", purchase_batch_id=batch["id"], type="VACCINE"
+        client, headers, scope="batch", purchase_batch_id=batch["id"], type="TREATMENT"
     )
     events = await list_events(client, headers)
     assert len(events) == 3
@@ -3224,7 +3265,8 @@ async def test_two_batches_have_independent_counts(client: httpx.AsyncClient) ->
     batches = {b["id"]: b for b in await list_batches(client, headers)}
     assert batches[detail_a["batch"]["id"]]["open_tasks"] == 0
     assert batches[detail_a["batch"]["id"]]["animals_created"] == 2
-    assert batches[batch_b["id"]]["open_tasks"] == 11  # untouched by A's completion
+    # quarantine-v2 re-baseline: the protocol v2's steps, untouched by A's.
+    assert batches[batch_b["id"]]["open_tasks"] == PROTOCOL_STEPS
     assert batches[batch_b["id"]]["animals_created"] == 5
 
 
@@ -3325,10 +3367,14 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
         sex="M",
     )
     detail = await get_batch(client, headers, batch["id"])
-    et_task = next(t for t in detail["tasks"] if "ET + Tetanus" in t["title"])
-    pox_task = next(t for t in detail["tasks"] if "Goat Pox" in t["title"])
-    fmd_task = next(t for t in detail["tasks"] if "FMD" in t["title"])
+    # quarantine-v2 re-baseline: the day-4 ET + TT dose 1 and the day-11
+    # goat pox and FMD dose 1 steps.
+    et_task = next(t for t in detail["tasks"] if t["title_key"] == "quarantine_et_dose1")
+    pox_task = next(t for t in detail["tasks"] if t["title_key"] == "quarantine_goat_pox_vaccine")
+    fmd_task = next(t for t in detail["tasks"] if t["title_key"] == "quarantine_fmd_vaccine")
     assert et_task["title"].startswith("[Batch #")
+    # The batch's goat pox and FMD come after its day-4 drench (R11).
+    await seed_quarantine_drench(batch["id"])
 
     # This is one combined duty: recording ET alone must not silently close
     # the missing Tetanus half merely because the storage template is ET.
@@ -3357,7 +3403,9 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
         product_name="Raksha-ET",
         disease_target="ET + TT",
         task_id=et_task["id"],
-        date=iso(today() - timedelta(days=30)),
+        # quarantine-v2 re-baseline: on the step's own day 4, so the day-25
+        # booster step lists the goat (no booster catch-up holds the FMD).
+        date=iso(today() - timedelta(days=47)),
     )
     assert events[0]["schedule_template_name"] == "Enterotoxaemia (ET)"
 
@@ -3373,6 +3421,21 @@ async def test_supplier_name_cannot_hijack_the_quarantine_vaccine_template(
     )
     assert hijack.status_code == 422, hijack.text
     assert hijack.json()["detail"] == "Disease target does not match the linked task"
+
+    # quarantine-v2 re-baseline: the day-25 ET + TT booster too, on its day
+    # (a pending ET dose holds the FMD a week, the one rule's FMD spacing).
+    booster = next(t for t in detail["tasks"] if t["title_key"] == "quarantine_et_booster")
+    await record_event(
+        client,
+        headers,
+        scope="batch",
+        purchase_batch_id=batch["id"],
+        type="VACCINE",
+        product_name="Raksha-ET",
+        disease_target="ET + TT",
+        task_id=booster["id"],
+        date=iso(today() - timedelta(days=26)),
+    )
 
     # The silent variant: a blank target must still resolve the real template.
     blank = await record_event(
@@ -3646,7 +3709,8 @@ async def test_animal_scoped_event_cannot_close_another_animals_duty(
 async def test_linked_template_must_match_the_duty(client: httpx.AsyncClient) -> None:
     headers = await owner_with_farm(client)
     detail = await _backdated_batch_with_tasks(client, headers, days=50, count=1)
-    et_task = next(t for t in detail["tasks"] if "ET + Tetanus" in t["title"])
+    # quarantine-v2 re-baseline: the day-4 ET + TT dose 1 step.
+    et_task = next(t for t in detail["tasks"] if t["title_key"] == "quarantine_et_dose1")
     response = await post_event(
         client,
         headers,

@@ -308,11 +308,12 @@ async def test_restored_zero_batch_generated_release_preserves_protocol_and_move
                 await db.execute(select(Task).where(Task.purchase_batch_id == 0).order_by(Task.id))
             ).scalars()
         )
-        assert len(duties) == 11 and all(duty.auto_generated for duty in duties)
+        # quarantine-v2 re-baseline: the protocol v2's 14 steps.
+        assert len(duties) == 14 and all(duty.auto_generated for duty in duties)
         ordinary = [duty.id for duty in duties if duty.category == "QUARANTINE"]
         clinical = [duty.id for duty in duties if duty.category in {"VACCINE", "DEWORMING"}]
         release_id = next(duty.id for duty in duties if duty.category == "BUCKET_MOVE")
-        assert len(ordinary) == len(clinical) == 5
+        assert (len(ordinary), len(clinical)) == (6, 7)
     for task_id in ordinary:
         performed = await client.post(f"/api/tasks/{task_id}/complete", headers=owner)
         assert performed.status_code == 200, performed.text
@@ -377,7 +378,7 @@ async def test_restored_zero_batch_generated_release_preserves_protocol_and_move
                 )
             ).scalars()
         )
-        assert len(prerequisites) == 10
+        assert len(prerequisites) == 13  # quarantine-v2 re-baseline: the v2 steps
         assert all(
             duty.status == "DONE" and duty.completed_by_id == owner_id for duty in prerequisites
         )
@@ -386,8 +387,11 @@ async def test_restored_zero_batch_generated_release_preserves_protocol_and_move
                 await db.execute(select(HealthEvent).where(HealthEvent.purchase_batch_id == 0))
             ).scalars()
         )
+        # quarantine-v2 re-baseline: the drench and the six vaccine steps.
         assert sorted(event.type for event in health) == [
             "DEWORMING",
+            "VACCINE",
+            "VACCINE",
             "VACCINE",
             "VACCINE",
             "VACCINE",

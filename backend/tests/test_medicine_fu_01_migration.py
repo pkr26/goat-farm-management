@@ -311,8 +311,9 @@ async def test_m1_a_downgrade_keeps_batch_tick_duties_as_plain_duties(
                 )
             ).all()
             assert {int(row[0]): int(row[1]) for row in linked} == {
-                plain_batch: 11,
-                failed_batch: 11,
+                # quarantine-v2 re-baseline: the protocol v2's 14 steps.
+                plain_batch: 14,
+                failed_batch: 14,
             }
             await connection.run_sync(_apply, "upgrade")
         finally:

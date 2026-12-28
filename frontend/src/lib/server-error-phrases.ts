@@ -188,6 +188,10 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     // her batch's release (her weaning, its skip, a new pregnancy).
     case "AWAITS_QUARANTINE_RELEASE":
       return t("serverErrors.awaitsQuarantineRelease");
+    // quarantine-v2 (R11): a quarantine goat added to a herd vaccine round
+    // within a week of her quarantine drench, or while it is owed.
+    case "QUARANTINE_ADDITION_NEAR_DRENCH":
+      return t("serverErrors.quarantineAdditionNearDrench");
     // security-04: a two-factor account's password change, deletion or farm
     // transfer sent without its authenticator (or recovery) code.
     case "SECOND_FACTOR_REQUIRED":
@@ -411,6 +415,15 @@ const NOTHING_LEFT_TO_RECORD_DETAIL =
 export const COMBINED_TARGET_UNREADABLE_DETAIL =
   "This duty's vaccine gives ET and Tetanus (TT) in one dose, and the disease target names neither: write both (for example 'ET + TT'), leave it blank, or confirm both in schedule_components";
 
+/** 422 from POST /api/health/events (backend services/health.py
+ *  SCHEDULE_COMPONENTS_PRODUCT_DETAIL, quarantine-v2 round A repair 3,
+ *  H06-PARTIAL): a quarantine ET + TT step recorded with one vaccine ticked
+ *  while its vaccine product gives or names the other (the combined ET + TT
+ *  vial gives both). A dose counts only for what it contained, so the crew
+ *  ticks both, or picks the product of the one vaccine given. */
+export const SCHEDULE_COMPONENTS_PRODUCT_DETAIL =
+  "The vaccine product gives other vaccines than schedule_components: confirm every vaccine it gives (the combined ET + TT vial gives both), or record the product of the one vaccine given";
+
 /** 422 from POST /api/feeding/dispense and from a correction's replacement
  *  (backend services/feeding.py ACIDIFIER_FOR_DOES_DETAIL): an
  *  ammonium-chloride ration for a bucket that may hold pregnant or lactating
@@ -521,10 +534,27 @@ export const HEALTH_BEFORE_PURCHASE_PATTERN =
 
 /** 422 from POST /api/health/events (backend schemas/health.py
  *  GIVEN_BEFORE_PURCHASE_DATE_DETAIL, health-fu-04): given_before_purchase on
- *  an animal with no purchase date (born on the farm), or on a dose dated on
- *  or after its purchase date. */
+ *  an animal with no purchase date (born on the farm), or (quarantine-v2,
+ *  R9 (1)) on a dose dated after its purchase date. */
 export const GIVEN_BEFORE_PURCHASE_DATE_DETAIL =
-  "given_before_purchase applies only to a bought animal's dose dated before its purchase date";
+  "given_before_purchase applies only to a bought animal's dose dated on or before its purchase date";
+
+/** quarantine-v2 422s and 409s from POST /api/health/events and the round
+ *  targets route (backend schemas/health.py and api/health.py), byte-pinned:
+ *  'card seen' without the seller's box (R9 (3)); 'Not drinking: drench
+ *  later' off a quarantine drench step, or on a goat its list no longer has
+ *  (R10); a vaccine recorded on the quarantine pen while it holds a batch's
+ *  goats (R11); a quarantine goat added to a herd vaccine round within a
+ *  week of her quarantine drench (R11, reason QUARANTINE_ADDITION_NEAR_DRENCH). */
+export const SELLER_CARD_SEEN_SCOPE_DETAIL = "seller_card_seen applies only to a dose given before purchase";
+export const DRENCH_LATER_SCOPE_DETAIL =
+  "drench_later_ids applies only to a deworming record linked to a quarantine drench step";
+export const DRENCH_LATER_NOT_LISTED_DETAIL =
+  "drench_later_ids may name only goats this quarantine drench step lists today";
+export const QUARANTINE_PEN_VACCINE_DETAIL =
+  "The quarantine pen's bought goats take their vaccines from their batch's quarantine steps: record the dose through the step, or one goat at a time";
+export const QUARANTINE_ADDITION_NEAR_DRENCH_DETAIL =
+  "A selected goat is in purchase-batch quarantine within 7 days of her quarantine drench (or her drench is still owed): her protocol gives this vaccine after it";
 
 /** 400 from POST /api/breeding (backend api/breeding.py create_breeding,
  *  breeding-02): the service is dated on or after the day its buck left the
@@ -760,6 +790,9 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   // health-06: a combined ET + Tetanus duty's dose needs both vaccines named
   // or ticked; the worker reads how, in their language.
   [COMBINED_TARGET_UNREADABLE_DETAIL]: "serverErrors.combinedTargetUnreadable",
+  // quarantine-v2 (H06-PARTIAL): a one-vaccine ET + TT record with a product
+  // that gives the other vaccine too (the combined vial).
+  [SCHEDULE_COMPONENTS_PRODUCT_DETAIL]: "serverErrors.oneVaccineProduct",
   // ui-bug-03: beats the generic PERMISSION_DENIED sentence, so the worker
   // reads why the priced delivery was refused (nothing was added; it can be
   // sent again without the price).
@@ -788,6 +821,13 @@ const PHRASES: Record<string, Parameters<TFn>[0]> = {
   [NEXT_DUE_SHORT_GAP_DETAIL]: "serverErrors.nextDueShortGap",
   // health-fu-04: the seller's box on a farm-born animal or a farm dose.
   [GIVEN_BEFORE_PURCHASE_DATE_DETAIL]: "serverErrors.beforePurchaseNotBought",
+  // quarantine-v2: the seller's card, the drench-later ticks, the quarantine
+  // pen's vaccines and a quarantine goat's round addition near her drench.
+  [SELLER_CARD_SEEN_SCOPE_DETAIL]: "serverErrors.sellerCardScope",
+  [DRENCH_LATER_SCOPE_DETAIL]: "serverErrors.drenchLaterScope",
+  [DRENCH_LATER_NOT_LISTED_DETAIL]: "serverErrors.drenchLaterNotListed",
+  [QUARANTINE_PEN_VACCINE_DETAIL]: "serverErrors.quarantinePenVaccine",
+  [QUARANTINE_ADDITION_NEAR_DRENCH_DETAIL]: "serverErrors.quarantineAdditionNearDrench",
   // ui-bug-05: a typed tag in the batches' B12-01 shape, on the add-animal,
   // kidding and batch forms.
   [TAG_RESERVED_DETAIL]: "serverErrors.tagReserved",

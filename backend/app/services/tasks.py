@@ -19,6 +19,7 @@ from ..core.config import get_settings
 from ..models import (
     GOAT_PROFILE,
     MAX_RECUR_DAYS,
+    QUARANTINE_STEP_BY_KEY,
     Animal,
     AnimalStatus,
     BreedingOutcome,
@@ -32,6 +33,7 @@ from ..models import (
     KidEntry,
     PurchaseBatch,
     QuarantineReleaseDisplay,
+    QuarantineStepKind,
     Role,
     Task,
     TaskCategory,
@@ -216,17 +218,54 @@ async def _guard_quarantine_release(
         and animal.current_bucket == Bucket.QUARANTINE.value
         for animal in locked_animals
     )
-    incomplete = [
-        item
-        for item in prerequisites
-        if item.status not in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
-        and not (
+    # quarantine-v2 round A, repair 1 (INV1, INV6): the goat-list steps' own
+    # closure rule first (a step whose goats left quarantine, or every one of
+    # them had its dose since), under the batch row the release already holds
+    # (api/tasks._lock_completion_animals: Animal -> Batch -> Task). So only a
+    # follow-up whose vaccine really was not given is closed below.
+    from .quarantine_steps import settle_goat_list_steps
+
+    settle_farm = await db.get(Farm, task.farm_id)
+    settled = set(
+        await settle_goat_list_steps(
+            db,
+            batch,
+            business_day=today(settle_farm.timezone if settle_farm is not None else "Asia/Kolkata"),
+        )
+    )
+    for item in prerequisites:
+        if item.id in settled:
+            await db.refresh(item)
+    # quarantine-v2 (H06-PARTIAL, R24 (4)): a tetanus follow-up still open at
+    # the release closes 'not given in quarantine'; release needs ET only.
+    for item in prerequisites:
+        if (
+            item.status == TaskStatus.PENDING.value
+            and item.title_key == QUARANTINE_TT_FOLLOW_UP_KEY
+        ):
+            item.status = TaskStatus.SKIPPED.value
+            item.skipped_by_id = None
+            item.skipped_at = utcnow()
+            item.skip_reason = TT_NOT_GIVEN_IN_QUARANTINE_SKIP_REASON
+
+    def accepted(item: Task) -> bool:
+        if item.status in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value):
+            return True
+        if item.status != TaskStatus.SKIPPED.value:
+            return False
+        step = QUARANTINE_STEP_BY_KEY.get(item.title_key or "")
+        if step is not None and step.kind != QuarantineStepKind.SCHEDULED:
+            # quarantine-v2 (R38): a conditional or goat-list step closed by
+            # the system (nobody it lists needs it) or skipped by the owner
+            # with a reason: its doses are owed after release.
+            return True
+        return (
             no_bought_animal_in_quarantine
-            and item.status == TaskStatus.SKIPPED.value
             and item.skipped_by_id is None
             and item.skip_reason in RELEASE_ACCEPTED_SKIP_REASONS
         )
-    ]
+
+    incomplete = [item for item in prerequisites if not accepted(item)]
     if incomplete:
         raise ValueError("All recorded quarantine prerequisite tasks must be completed first")
     # The router locks every ACTIVE animal in the batch, including animals an
@@ -248,6 +287,12 @@ async def _guard_quarantine_release(
 
 
 QUARANTINE_RELEASE_REASON = "45-day quarantine complete"
+# quarantine-v2 (R24 (4)): the tetanus follow-up of a one-vaccine ET + TT
+# record, still open when the goats leave: her next ET dose is given as ET + TT.
+QUARANTINE_TT_FOLLOW_UP_KEY = "quarantine_tt_follow_up"
+TT_NOT_GIVEN_IN_QUARANTINE_SKIP_REASON = (
+    "Not given in quarantine: her next ET dose is given as ET + TT"
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -47,6 +47,8 @@ export interface HealthEventIn {
   recent_dose_acknowledged?: boolean;
   next_due_short_acknowledged?: boolean;
   given_before_purchase?: boolean;
+  seller_card_seen?: boolean;
+  drench_later_ids?: number[] | null;
   et_repeat_acknowledged?: boolean;
   et_repeat_already_given?: boolean;
   schedule_components?: string[] | null;

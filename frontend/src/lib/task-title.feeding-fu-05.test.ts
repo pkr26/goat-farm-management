@@ -14,7 +14,9 @@ import te from "@/lib/i18n/te";
 
 import { latePregnantTags, resolveTaskTitle } from "./task-title";
 
-const REST_EN = "Days 1–3: rest, electrolyte/jaggery water, dry roughage only, zero grain";
+// quarantine-v2 re-baseline (R6): the rest duty points to the feeding plan.
+const REST_EN =
+  "Days 1–3: rest — stover to appetite, electrolyte or jaggery water; feed what the feeding plan shows";
 
 function restDuty(args: Record<string, unknown>) {
   return {

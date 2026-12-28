@@ -373,26 +373,31 @@ async def test_native_snapshot_credits_only_a_matching_dose_that_reaches_the_nex
     assert await _coverage_rows(task_id) == [(recent["id"], "FMD", credited)]
 
 
-async def test_native_et_hs_snapshot_does_not_credit_a_lone_quarantine_et_tt_priming_dose(
+async def test_native_et_hs_snapshot_credits_the_quarantine_et_course_and_asks_hs(
     client: httpx.AsyncClient,
 ) -> None:
-    """Released batch animals got one ET+TT dose on quarantine day 20. ET is
-    primed by two doses (its template's booster interval), so that lone dose
-    is not a completed course: the pre-monsoon ET + HS round gives them the
-    ET booster as well as HS, exactly what the per-animal schedule asks."""
+    """quarantine-v2 round A, repair 1 re-baseline (S1, S9): released batch
+    animals got ET + TT on quarantine days 4 and 25, a completed ET course
+    (two doses 14 or more days apart), so the pre-monsoon ET + HS round
+    credits their ET by the day-25 booster and asks HS only, exactly what the
+    per-animal schedule asks (v1 gave one lone day-20 dose, not credited;
+    this test was
+    test_native_et_hs_snapshot_does_not_credit_a_lone_quarantine_et_tt_priming_dose)."""
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
     batch_id = await purchase_batch(client, headers, today() - timedelta(days=50))
     protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
-    assert len(protocol["quarantine_et_tetanus_vaccine"]) == 3
+    assert len(protocol["quarantine_et_dose1"]) == len(protocol["quarantine_et_booster"]) == 3
     async with get_sessionmaker()() as db:
         task, round_ = await _snapshot_pending_programme(
             db, farm_id, "ET + HS pre-monsoon round (2026) — all animals"
         )
-        assert await round_counts(db, round_) == (3, 0, 0, 6)
+        assert await round_counts(db, round_) == (3, 0, 0, 3)
         task_id = task.id
         await db.commit()
-    assert await _coverage_rows(task_id) == []
+    rows = await _coverage_rows(task_id)
+    assert {component for _animal, component, _event in rows} == {"Enterotoxaemia (ET)"}
+    assert {event for _animal, _component, event in rows} == set(protocol["quarantine_et_booster"])
 
 
 # health-07 (register H07-VALUES): FMD and ET are boosted 4 weeks (28 days)

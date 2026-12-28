@@ -174,9 +174,11 @@ export function pregnancyNoteText(note: PregnancyNoteOut, t: TFn, language: Lang
 }
 
 /** The programmes a purchase batch's quarantine protocol gives (backend
- *  health_rounds.QUARANTINE_PROTOCOL_PROGRAMMES: day-4 deworming, day-10 PPR,
- *  day-20 ET + Tetanus, which gives ET and Tetanus (TT) (hfu-09), day-30
- *  Goat Pox, day-40 FMD). */
+ *  health_rounds.QUARANTINE_PROTOCOL_PROGRAMMES; quarantine-v2: the day-4
+ *  drench and ET + Tetanus, which gives ET and Tetanus (TT) (hfu-09), the
+ *  day-11 PPR, Goat Pox and FMD, the day-25 ET + TT and day-39 FMD
+ *  boosters). HS is only in the protocol of a batch bought with the farm's HS
+ *  switch on (quarantine_protocol_programmes), which no farm has yet. */
 const QUARANTINE_PROTOCOL_PROGRAMMES: ReadonlySet<string> = new Set([
   "Deworming", "PPR", "Enterotoxaemia (ET)", "Tetanus (TT)", "Goat Pox", "FMD",
 ]);

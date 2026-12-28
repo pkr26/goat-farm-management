@@ -230,6 +230,11 @@ class Animal(Base):
     sex: Mapped[str] = mapped_column(String(1))  # Sex enum
     date_of_birth: Mapped[date | None]
     estimated_dob: Mapped[date | None]
+    # quarantine-v2 (R28): the day her own age was recorded (the arrival
+    # check's estimate by teeth and size, or her own entry). A purchase stub
+    # dated from its batch's average age with no such day and no birth date
+    # counts as of unknown age for every per-goat quarantine rule.
+    own_age_recorded_on: Mapped[date | None]
     birth_type: Mapped[str | None] = mapped_column(String(10))  # BirthType enum
     source: Mapped[str] = mapped_column(String(12))  # AnimalSource enum
 

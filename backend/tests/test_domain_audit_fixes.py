@@ -29,6 +29,7 @@ from app.services import complete_task
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_breeding_extended import confirm, make_breeding, make_buck, make_doe
 from .test_finance_extended import correction_payload
 from .test_finance_extended import make_animal as make_finance_animal
@@ -168,6 +169,9 @@ async def test_task_aware_batch_preview_is_directly_submittable(
         headers=owner,
     )
     assert override.status_code == 200, override.text
+    # quarantine-v2 round A, repair 1 re-baseline (S2): the day-4 drench is
+    # given before the batch's PPR.
+    await seed_quarantine_drench(batch["id"])
     preview = await client.post(
         "/api/health/events/preview",
         json={

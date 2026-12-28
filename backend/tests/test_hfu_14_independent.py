@@ -261,17 +261,18 @@ async def test_arrivals_left_listed_on_a_ccpp_round_are_still_asked_after_releas
     assert await _remaining(client, headers, ccpp) == 3
 
 
-async def test_an_fmd_arrival_excluded_by_hand_gets_its_booster_from_the_booster_round(
+async def test_an_fmd_arrival_excluded_by_hand_gets_its_booster_in_quarantine(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """BOOSTER_ONLY holds: the owner excludes a quarantine arrival from a
-    pre-fix FMD round, the protocol gives its day-40 FMD dose and the batch is
-    released; the young-stock FMD booster round of the month its booster date
-    falls in lists the arrival.
+    pre-fix FMD round, and the batch's protocol gives it its FMD course.
 
-    dated-repeats-and-young-stock-guards re-baseline (H08-GAP): in a
-    worm-check month the FMD booster round is given from the 10th, so the
-    sweep runs on that month's round day (the dates follow today)."""
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): FMD dose 1 on day
+    11 and the booster on day 39 complete the course in quarantine, so after
+    the release no young-stock FMD booster round lists the arrival (v1 gave a
+    lone day-40 dose, boosted by the booster round of its booster month;
+    this test was
+    test_an_fmd_arrival_excluded_by_hand_gets_its_booster_from_the_booster_round)."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -285,21 +286,19 @@ async def test_an_fmd_arrival_excluded_by_hand_gets_its_booster_from_the_booster
     assert (totals.rounds_manual, totals.rounds_manual_keep_listed) == (1, 0)
     await _exclude_by_hand(farm_id, fmd, arrival, "In quarantine (hfu-14 advice)", owner_id)
 
-    await work_quarantine_protocol(client, headers, farm_id, batch_id)
+    protocol = await work_quarantine_protocol(client, headers, farm_id, batch_id)
+    assert len(protocol["quarantine_fmd_vaccine"]) == len(protocol["quarantine_fmd_booster"]) == 1
 
-    booster_day = arrival_day + timedelta(days=40) + timedelta(days=25)
-    anchor = (booster_day + timedelta(days=30)).replace(day=1)
-    if anchor.month in KIDS_ROUND_GIVE_FROM_MONTHS:
-        anchor = anchor.replace(day=KIDS_ROUND_GIVE_FROM_DAY)
-    freeze_business_date(monkeypatch, anchor)
-    await run_ensure(farm_id)
-    boosters = [
-        task
-        for task in await young_stock_rounds(farm_id, BOOSTER)
-        if task.title_args.get("components") == ["FMD"]
-    ]
-    assert len(boosters) == 1, boosters
-    assert arrival in await round_target_ids(boosters[0].id)
+    booster_day = arrival_day + timedelta(days=38)
+    for month_ahead in (0, 1, 2):
+        anchor = add_months(booster_day.replace(day=1), month_ahead)
+        if anchor.month in KIDS_ROUND_GIVE_FROM_MONTHS:
+            anchor = anchor.replace(day=KIDS_ROUND_GIVE_FROM_DAY)
+        freeze_business_date(monkeypatch, anchor)
+        await run_ensure(farm_id)
+    for task in await young_stock_rounds(farm_id, BOOSTER):
+        if task.title_args.get("components") == ["FMD"]:
+            assert arrival not in await round_target_ids(task.id), task.title
 
 
 # ---------------------------------------------------------------------------
@@ -1599,7 +1598,12 @@ async def test_r3_a_released_batchs_protocol_doses_since_the_due_date_by_their_o
       months after the first;
     * the lone ET dose's booster fell due on 2026-06-09, so the ET + HS round
       still asks the arrivals for ET (the booster), and for HS, which the
-      protocol never gives."""
+      protocol never gives.
+
+    quarantine-v2 round A, repair 1 re-baseline (S1, S9): PPR comes on day 11
+    (2026-05-05) and ET + TT on days 4 and 25 (2026-04-28, 2026-05-19), so the
+    ET course is complete: the ET + HS round credits each arrival's ET by the
+    day-25 booster, given since its due date, and still asks HS."""
     script = _load()
     headers = await owner_with_farm(client)
     farm_id = int(headers["X-Farm-Id"])
@@ -1618,7 +1622,7 @@ async def test_r3_a_released_batchs_protocol_doses_since_the_due_date_by_their_o
     _dry, lines = await _run(script, [farm_id], apply=False)
     expected = [
         _line(farm_id, ppr, credited=2, suffix=TITLE),
-        _line(farm_id, et_hs, suffix=TITLE),
+        _line(farm_id, et_hs, credited=2, suffix=TITLE),
     ]
     assert lines == expected
     assert await _evidence() == before
@@ -1632,5 +1636,9 @@ async def test_r3_a_released_batchs_protocol_doses_since_the_due_date_by_their_o
     ]
     assert {event for _animal, _component, event in coverage} == ppr_doses
     assert await _remaining(client, headers, ppr) == 1
-    assert await _coverage(et_hs) == []
-    assert await _remaining(client, headers, et_hs) == 6
+    et_coverage = await _coverage(et_hs)
+    assert [(animal, component) for animal, component, _event in et_coverage] == [
+        (animal, "Enterotoxaemia (ET)") for animal in arrivals
+    ]
+    assert {event for _a, _c, event in et_coverage} == set(protocol["quarantine_et_booster"])
+    assert await _remaining(client, headers, et_hs) == 4

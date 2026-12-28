@@ -172,16 +172,17 @@ async def test_rb01_batch_tick_duties_name_the_batch_and_leave_the_protocol_alon
     (buy,) = await farm_tasks(farm_id, "buy_tick_drug")
     assert buy.purchase_batch_id is None
     rows = await batch_tasks(farm_id, batch_id)
-    assert len(rows) == 11
+    # quarantine-v2 re-baseline: the protocol v2's 14 steps (13 for males).
+    assert len(rows) == 14
     assert {row.title_key for row in rows} <= PROTOCOL_KEYS
     assert await _protocol_state(farm_id, batch_id) == "pristine"
     detail = await client.get(f"/api/purchases/{batch_id}", headers=owner)
     assert detail.status_code == 200, detail.text
-    assert len(detail.json()["tasks"]) == 11
+    assert len(detail.json()["tasks"]) == 14
     assert not {row["title_key"] for row in detail.json()["tasks"]} & set(TICK_KEYS)
     listed = await client.get("/api/purchases", headers=owner)
     (mine,) = [row for row in listed.json()["batches"] if row["id"] == batch_id]
-    assert mine["open_tasks"] == 11
+    assert mine["open_tasks"] == 14
     # The boards read TaskOut: the owner's and the vet's (the tablet's source).
     for headers in (owner, vet):
         shown = {row["title_key"]: row for row in await board(client, headers)}
@@ -210,7 +211,7 @@ async def test_rb02_every_answer_leaves_exactly_the_schedule_linked(
     else:
         assert rechecks == []
     linked = await _linked_keys(farm_id)
-    assert len(linked[batch_id]) == 11
+    assert len(linked[batch_id]) == 14  # quarantine-v2 re-baseline
     assert set(linked[batch_id]) <= PROTOCOL_KEYS
     assert await _protocol_state(farm_id, batch_id) == "pristine"
 
@@ -225,7 +226,8 @@ async def test_rb16_a_male_batch_keeps_its_eleven_rows_and_its_release_key(
     )
     await _treat_batch(client, owner, batch_id, goat_ids, days_ago(1), counted(goat_ids, [9, 9]))
     rows = await batch_tasks(farm_id, batch_id)
-    assert len(rows) == 11
+    # quarantine-v2 re-baseline: a male batch's 13 steps (no day-30 vet visit).
+    assert len(rows) == 13
     assert "quarantine_release_males" in {row.title_key for row in rows}
     assert await _protocol_state(farm_id, batch_id) == "pristine"
 
@@ -503,7 +505,7 @@ async def test_rb11_no_extra_batch_rows_after_every_tick_path(
     async def eleven_each() -> None:
         linked = await _linked_keys(farm_id)
         for each in (batch_id, other_id):
-            assert len(linked[each]) == 11, each
+            assert len(linked[each]) == 14, each  # quarantine-v2 re-baseline
             assert set(linked[each]) <= PROTOCOL_KEYS
 
     rows = await _treat_batch(

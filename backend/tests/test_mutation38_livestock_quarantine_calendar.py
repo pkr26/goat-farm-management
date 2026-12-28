@@ -29,20 +29,26 @@ async def test_purchase_quarantine_calendar_has_all_literal_due_dates_and_day_la
     detail = await client.get(f"/api/purchases/{batch_id}", headers=owner)
     assert detail.status_code == 200, detail.text
     tasks = detail.json()["tasks"]
-    assert len(tasks) == 11
+    # quarantine-v2 round A, repair 1 re-baseline (S1): protocol v2's
+    # scheduled steps for a batch holding a female (the day-30 vet visit is
+    # hers; HS only with the farm's HS switch), stated literally.
     expected = {
         "quarantine_arrival_inspection": (1, "QUARANTINE"),
+        "quarantine_dung_sample": (1, "QUARANTINE"),
         "quarantine_rest": (1, "QUARANTINE"),
         "quarantine_deworm": (4, "DEWORMING"),
+        "quarantine_et_dose1": (4, "VACCINE"),
         "quarantine_liver_tonic": (5, "QUARANTINE"),
-        "quarantine_ppr_vaccine": (10, "VACCINE"),
-        "quarantine_fecal_exam": (13, "QUARANTINE"),
-        "quarantine_et_tetanus_vaccine": (20, "VACCINE"),
-        "quarantine_goat_pox_vaccine": (30, "VACCINE"),
-        "quarantine_prerelease_review": (30, "QUARANTINE"),
-        "quarantine_fmd_vaccine": (40, "VACCINE"),
+        "quarantine_ppr_vaccine": (11, "VACCINE"),
+        "quarantine_goat_pox_vaccine": (11, "VACCINE"),
+        "quarantine_fmd_vaccine": (11, "VACCINE"),
+        "quarantine_dung_counts": (18, "QUARANTINE"),
+        "quarantine_et_booster": (25, "VACCINE"),
+        "quarantine_vet_visit": (30, "QUARANTINE"),
+        "quarantine_fmd_booster": (39, "VACCINE"),
         "quarantine_release": (45, "BUCKET_MOVE"),
     }
+    assert len(tasks) == len(expected) == 14
     assert {task["title_key"] for task in tasks} == set(expected)
     for task in tasks:
         day, category = expected[task["title_key"]]

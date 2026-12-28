@@ -43,6 +43,7 @@ export * from './annualPLRow';
 export * from './backwardPlanIn';
 export * from './backwardPlanReport';
 export * from './batchDetailApiPurchasesBatchIdGetParams';
+export * from './batchDutyNotListedOut';
 export * from './breedDefaultsApiSimulationDefaultsGetParams';
 export * from './breedDefaultsApiSimulationDefaultsGetSystem';
 export * from './breedingCandidateAvailabilityOut';

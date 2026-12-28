@@ -408,7 +408,7 @@ describe("PurchasesPage new-batch flow", () => {
     const box = within(dialog).getByRole("checkbox");
 
     expect(
-      within(dialog).getByText(/45-day, 11-step quarantine protocol/),
+      within(dialog).getByText(/45-day quarantine protocol will be created/),
     ).toBeInTheDocument();
 
     await user.click(box);
@@ -420,7 +420,7 @@ describe("PurchasesPage new-batch flow", () => {
     await user.click(box);
     expect(box).toBeChecked();
     expect(
-      within(dialog).getByText(/45-day, 11-step quarantine protocol/),
+      within(dialog).getByText(/45-day quarantine protocol will be created/),
     ).toBeInTheDocument();
 
     await reviewAndConfirm(user, dialog);

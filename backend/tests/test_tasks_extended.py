@@ -1929,7 +1929,7 @@ async def test_quarantine_protocol_tasks_cannot_be_skipped_into_release_deadlock
         for task in all_tasks(await get_tabs(client, owner))
         if task["purchase_batch_id"] == batch_id
     ]
-    assert len(batch_tasks) == 11
+    assert len(batch_tasks) == 14  # quarantine-v2 re-baseline: the protocol v2's steps
 
     for task in batch_tasks:
         response = await client.post(
@@ -2735,11 +2735,12 @@ async def test_quarantine_batch_tasks_map_to_preset_roles(client: httpx.AsyncCli
     batch_id = await make_batch(client, owner)
     tabs = await get_tabs(client, owner)
     # The cadence engine boards herd-level auto-generated rounds too; the
-    # quarantine protocol's 11 duties are the batch-scoped ones.
+    # quarantine protocol's duties are the batch-scoped ones (quarantine-v2
+    # re-baseline: the protocol v2's 14 steps for a batch of females).
     auto = [
         t for t in all_tasks(tabs) if t["auto_generated"] and t["purchase_batch_id"] == batch_id
     ]
-    assert len(auto) == 11
+    assert len(auto) == 14
     by_category: dict[str, set[str]] = {}
     for t in auto:
         by_category.setdefault(t["category"], set()).add(t["assigned_role_name"])
@@ -2747,11 +2748,12 @@ async def test_quarantine_batch_tasks_map_to_preset_roles(client: httpx.AsyncCli
     assert by_category["DEWORMING"] == {"Veterinarian"}
     assert by_category["VACCINE"] == {"Veterinarian"}
     assert by_category["BUCKET_MOVE"] == {"Animal Mover"}
-    # 5 QUARANTINE inspections + 1 DEWORMING + 4 VACCINE duties + the release move
+    # 6 QUARANTINE steps (arrival, dung sample, rest, tonic, dung counts,
+    # vet visit) + 1 DEWORMING + 6 VACCINE steps + the release move
     assert {c: sum(1 for t in auto if t["category"] == c) for c in by_category} == {
-        "QUARANTINE": 5,
+        "QUARANTINE": 6,
         "DEWORMING": 1,
-        "VACCINE": 4,
+        "VACCINE": 6,
         "BUCKET_MOVE": 1,
     }
 

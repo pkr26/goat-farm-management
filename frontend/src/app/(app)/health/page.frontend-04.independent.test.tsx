@@ -46,8 +46,13 @@ beforeAll(() => {
 });
 
 const TODAY = farmToday();
-const PPR = "Day 10: vaccinate PPR (live viral, SC)";
-const DEWORM = "Day 4: deworm — Albendazole/Closantel oral + Ivermectin SC";
+// quarantine-v2 re-baseline: the protocol v2's backend titles (the drench
+// option shows the catalog's whole instruction, which the column shortens).
+const PPR =
+  "Day 11: PPR vaccine (live), 1 ml under the skin, for the goats listed — fitness check first; the vet supervises";
+const DEWORM =
+  "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel";
+const DEWORM_SHOWN = `${DEWORM} (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)`;
 
 function duty(id: number, batchId: number, key: string, day: number, english: string, category: TaskOut["category"]): TaskOut {
   return {
@@ -83,10 +88,10 @@ function duty(id: number, batchId: number, key: string, day: number, english: st
 }
 
 const DUTIES: [TaskOut, number][] = [
-  [duty(71, 12, "quarantine_ppr_vaccine", 10, PPR, "VACCINE"), 12],
+  [duty(71, 12, "quarantine_ppr_vaccine", 11, PPR, "VACCINE"), 12],
   [duty(72, 13, "quarantine_deworm", 4, DEWORM, "DEWORMING"), 13],
-  [duty(74, 14, "quarantine_ppr_vaccine", 10, PPR, "VACCINE"), 14],
-  [duty(75, 15, "quarantine_ppr_vaccine", 10, PPR, "VACCINE"), 15],
+  [duty(74, 14, "quarantine_ppr_vaccine", 11, PPR, "VACCINE"), 14],
+  [duty(75, 15, "quarantine_ppr_vaccine", 11, PPR, "VACCINE"), 15],
 ];
 
 beforeEach(() => {
@@ -161,7 +166,10 @@ describe("health form linked-duty select for overlapping batches (frontend-04, i
       expect(name?.endsWith(suffix), name).toBe(true);
     }
     if (language === "en") {
-      for (const [task] of DUTIES) expect(names).toContain(`${task.title} ${suffix}`);
+      for (const [task, batchId] of DUTIES) {
+        const shown = task.title_key === "quarantine_deworm" ? `[Batch #${batchId}] ${DEWORM_SHOWN}` : task.title;
+        expect(names).toContain(`${shown} ${suffix}`);
+      }
     } else {
       for (const name of names) expect(name).not.toMatch(/Batch|Day \d/);
     }

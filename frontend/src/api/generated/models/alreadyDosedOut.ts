@@ -6,7 +6,10 @@
  */
 
 /**
- * A batch animal that already had a protocol duty's vaccine (hfu-17).
+ * A batch animal that already had a protocol duty's vaccine (hfu-17),
+ * or (quarantine-v2) an earlier drench: left_out false keeps and marks her
+ * (a drench step, an ET + TT step, a booster step's dose from another
+ * list).
  */
 export interface AlreadyDosedOut {
   animal_id: number;
@@ -14,4 +17,5 @@ export interface AlreadyDosedOut {
   component: string;
   date: string;
   left_out: boolean;
+  product_name?: string | null;
 }

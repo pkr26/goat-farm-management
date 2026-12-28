@@ -44,6 +44,7 @@ from app.models import Animal, HealthEvent, Task, VaccineTemplate
 from app.utils import today
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_quarantine_drench
 from .test_cadence import farm_tasks, purchase_batch
 from .test_health_extended import make_animal as make_herd_animal
 from .test_health_safety import _seed_herd_round_task
@@ -53,9 +54,11 @@ from .type_helpers import Headers, json_int
 ET = "Enterotoxaemia (ET)"
 HS = "Haemorrhagic Septicaemia (HS)"
 PREVIEW = "/api/health/events/preview"
-# The batch arrived 35 days ago: its day-20 ET + Tetanus duty fell due 16
-# days ago and its day-30 Goat Pox duty 6 days ago (day N is due on arrival
-# + N - 1), so both can be recorded today; the day-40 FMD duty is ahead.
+# The batch arrived 35 days ago: its day-4 ET + TT dose 1 fell due 32 days
+# ago and its day-11 Goat Pox duty 25 days ago (day N is due on arrival + N -
+# 1), so both can be recorded today; the day-39 FMD booster is ahead
+# (quarantine-v2 round A, repair 1: S1). The day-4 drench is recorded first
+# (S2, S3: no herd-round addition nor PPR, Goat Pox or FMD while it is owed).
 ARRIVED_DAYS_AGO = 35
 
 
@@ -107,6 +110,7 @@ async def scenario(
     # pregnancy rule leaves off the batch's or the round's vaccine (a bought
     # doe may be in kid: no goat pox, register CAL-GOAT-POX).
     batch_id = await purchase_batch(client, headers, arrived, count=count, sex="M")
+    await seed_quarantine_drench(batch_id)
     animals, tags = await batch_animals(batch_id)
     duties = {
         task.title_key: task
@@ -263,6 +267,8 @@ async def test_a_dose_given_through_the_round_leaves_the_animal_out_of_its_batch
             "component": "Goat Pox",
             "date": today().isoformat(),
             "left_out": True,
+            # quarantine-v2 (round A): a drench mark's product; none here.
+            "product_name": None,
         }
     ]
 
@@ -290,7 +296,7 @@ async def test_the_et_tetanus_duty_keeps_the_animal_and_marks_it(
     ET together with tetanus."""
     s = await scenario(client, "ET + HS pre-monsoon round (2025)")
     first, second, third = s.animals
-    duty = s.duties["quarantine_et_tetanus_vaccine"]
+    duty = s.duties["quarantine_et_dose1"]
 
     (row,) = [row for animal_id, row in (await round_rows(client, s)).items() if animal_id == first]
     assert [
@@ -315,6 +321,7 @@ async def test_the_et_tetanus_duty_keeps_the_animal_and_marks_it(
             "component": ET,
             "date": today().isoformat(),
             "left_out": False,
+            "product_name": None,
         }
     ]
     without = await record_batch_duty(client, s, duty, [second, third])
@@ -475,6 +482,7 @@ async def test_the_batch_markers_cost_one_statement_for_the_whole_page(
     batch_id = await purchase_batch(
         client, headers, today() - timedelta(days=ARRIVED_DAYS_AGO), count=6, sex="M"
     )
+    await seed_quarantine_drench(batch_id)
     animals, _tags = await batch_animals(batch_id)
     added = await client.post(
         f"/api/health/rounds/{round_id}/targets",
@@ -494,14 +502,20 @@ async def test_the_batch_markers_cost_one_statement_for_the_whole_page(
 
 
 def test_the_et_tetanus_duty_is_the_only_protocol_duty_that_also_gives_tetanus() -> None:
+    """Re-baselined by quarantine-v2 round A, repair 1 (S1): the protocol's
+    combined ET + TT steps are dose 1 on day 4 and the booster on day 25."""
+    from app.models import QUARANTINE_STEP_BY_KEY
     from app.models.helpers import QUARANTINE_PROTOCOL
     from app.services.health import title_gives_tetanus
 
     combined = [
         title for _day, _category, title in QUARANTINE_PROTOCOL if title_gives_tetanus(title)
     ]
-    assert combined == ["Day 20: vaccinate ET + Tetanus (toxoid, SC)"]
-    assert title_gives_tetanus("[Batch #9] Day 20: vaccinate ET + Tetanus (toxoid, SC)")
+    assert combined == [
+        QUARANTINE_STEP_BY_KEY["quarantine_et_dose1"].title,
+        QUARANTINE_STEP_BY_KEY["quarantine_et_booster"].title,
+    ]
+    assert title_gives_tetanus(f"[Batch #9] {QUARANTINE_STEP_BY_KEY['quarantine_et_dose1'].title}")
     # A supplier named after tetanus decides nothing.
     assert not title_gives_tetanus(
         "[Tetanus Traders #9] Day 30: vaccinate Goat Pox (live viral, SC)"

@@ -3,7 +3,7 @@ is left in quarantine, and reopens when an owner's correction brings one back.
 
 Finding be-animals-1. The owner's history correction may take a bought goat
 out of QUARANTINE while its batch's protocol is untouched. Before this fix the
-batch's eleven duties then stayed PENDING with no way to close them: a linked
+batch's duties then stayed PENDING with no way to close them: a linked
 deworming or vaccine record needs ACTIVE animals in QUARANTINE, the skip route
 refused a batch duty while the batch had any ACTIVE animal, the empty-batch
 sweep ran only once no ACTIVE animal was left, and the release needs every
@@ -60,11 +60,23 @@ def iso(day: date) -> str:
     return day.isoformat()
 
 
+async def _protocol_rows(batch_id: int) -> int:
+    """quarantine-v2 round A, repair 1 (S1, INV11): the batch's protocol rows
+    as its schedule makes them (14 for a batch with a female, the day-30 vet
+    visit's; 13 for males), never a fixed count."""
+    from app.models import PurchaseBatch, quarantine_schedule
+
+    async with get_sessionmaker()() as db:
+        batch = await db.get(PurchaseBatch, batch_id)
+        assert batch is not None
+        return len(quarantine_schedule(batch))
+
+
 async def _managed_purchase(
     client: httpx.AsyncClient, owner: Headers, *, tag: str, days_ago: int
 ) -> tuple[int, int]:
     """A goat bought through Add animal > New purchase: a one-head batch with
-    the eleven protocol duties, dated ``days_ago`` days back."""
+    the protocol's duties, dated ``days_ago`` days back."""
     created = await client.post(
         "/api/animals",
         json={
@@ -217,13 +229,13 @@ async def test_override_out_of_a_one_head_purchase_closes_its_protocol(
     client: httpx.AsyncClient,
 ) -> None:
     """be-animals-1's probe: a doe bought through Add animal 50 days ago, taken
-    to FOUNDATION by the owner's correction. Every one of her batch's eleven
+    to FOUNDATION by the owner's correction. Every one of her batch's
     duties is closed by the system at once, none can be worked any more, and
     none stays overdue on the board."""
     owner = await owner_with_farm(client)
     animal_id, batch_id = await _managed_purchase(client, owner, tag="H09-ONE", days_ago=50)
     duties = await _duties(batch_id)
-    assert len(duties) == 11 and all(_pristine(duty) for duty in duties)
+    assert len(duties) == await _protocol_rows(batch_id) and all(_pristine(duty) for duty in duties)
 
     moved = await _override(client, owner, animal_id, "FOUNDATION", "Bought last year")
     assert moved.status_code == 200, moved.text
@@ -304,7 +316,9 @@ async def test_work_started_in_quarantine_still_blocks_the_correction(
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == NOT_PRISTINE
     assert await _bucket(animal_id) == "QUARANTINE"
-    assert [duty.status for duty in await _duties(batch_id)].count("PENDING") == 10
+    assert [duty.status for duty in await _duties(batch_id)].count("PENDING") == (
+        await _protocol_rows(batch_id) - 1
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -332,7 +346,7 @@ async def test_work_done_before_the_last_goat_left_is_closed_but_never_reopened(
     done = [duty for duty in after if duty.id == deworm.id]
     assert [duty.status for duty in done] == ["DONE"]
     rest = [duty for duty in after if duty.id != deworm.id]
-    assert len(rest) == 10
+    assert len(rest) == await _protocol_rows(batch_id) - 1
     assert all(_closed_by_system(duty, LEFT_QUARANTINE_AFTER_WORK) for duty in rest), [
         (duty.title, duty.status, duty.skip_reason) for duty in rest
     ]
@@ -448,7 +462,7 @@ async def test_kids_born_in_quarantine_keep_the_release_when_their_dam_is_taken_
     (release,) = [duty for duty in duties if duty.category == "BUCKET_MOVE"]
     assert _pristine(release)
     others = [duty for duty in duties if duty.category != "BUCKET_MOVE"]
-    assert len(others) == 10
+    assert len(others) == await _protocol_rows(batch_id) - 1
     assert all(_closed_by_system(duty, LEFT_QUARANTINE) for duty in others)
 
     # The kid still waits for the release: it cannot be skipped.
