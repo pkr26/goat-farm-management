@@ -523,7 +523,7 @@ overrode.
 | `PPR_PREGNANCY_DAY_UNKNOWN` | PPR and an unnamed vaccine | the herd, kids', booster, owed and record lists | her service, scan or kidding recorded |
 | `EARLY_PREGNANCY` | every vaccine | the herd, kids', booster, owed and record lists | service + 42 |
 | `FMD_CLOSTRIDIAL_SPACING` | FMD and an unnamed vaccine; for a Bakrid sale male in the week before his 60 days without FMD, also ET, ET + TT, tetanus and Black Quarter (a wound tetanus on a record excepted) | every list except a goat's own duty and a triggered one | 7 days after the ET, ET + TT, tetanus or Black Quarter dose (on the kids' and booster lists, once per FMD dose: one that month, or listed, holds FMD to next month's kids' round day, never past a Bakrid sale male's 60 days without FMD); for a Bakrid sale male's ET, ET + TT, tetanus or Black Quarter in that week, 7 days after his FMD dose or after the day his FMD is due |
-| `QUARANTINE_DRENCH_SPACING` | PPR, Goat Pox, FMD, HS, CCPP and an unnamed vaccine, for a goat in batch quarantine | every list except a triggered one | 7 days after her drench (before a drench listing her in the next 6 days: 7 days after its due date; while her quarantine drench is owed: once it is given) |
+| `QUARANTINE_DRENCH_SPACING` | PPR, Goat Pox, FMD, HS, CCPP and an unnamed vaccine, for a goat in batch quarantine | every list except a triggered one | 7 days after her drench (before a drench listing her in the next 6 days: 7 days after its due date; a fluke drench or re-drench whose day has passed: 7 days after today until it is given; while her quarantine drench is owed: once it is given) |
 | `RELEASED_TODAY` | every vaccine, an unnamed one included | every list except a triggered one | the day after she left the quarantine pen |
 | `FITNESS` | every vaccine (a killed one waits for a fever or illness only) | every list except a triggered one | 14 days after the mark (7 on a batch dose for a fever or illness, or after an earlier failed check of hers on a live batch dose) |
 | `JUVENILE_SECOND_DOSE_SEASON` | PPR, Goat Pox and an unnamed vaccine, for a goat whose every valid dose of it was given under 6 months (her second dose) | the herd (not a round a person declared), kids', booster, owed and record lists | 10 October |
@@ -536,15 +536,30 @@ batch's protocol anchor (day N due on that date plus N − 1 days); a conditiona
 created by a result and a goat-list step by the catch-up planner or the record route, for
 the goats it names (day none). Scope says whom a step lists: the batch's goats in
 QUARANTINE (BATCH), the goats it names (GOATS), the batch for the day-30 vet visit
-(COHORT), or the goats whose course is due that booster. Close HEALTH_RECORD is a linked
-batch record; enabled_by HS is the farm's HS switch at purchase (`hs_in_protocol`); only_for
-FEMALES_OR_SIRES is a batch holding females, or bought as breeding sires.
+(COHORT), every goat in the quarantine shed whatever its batch (WARD, the skin-parasite
+treatment and its repeat), or the goats whose course is due that booster. Close
+HEALTH_RECORD is a linked batch record; enabled_by HS is the farm's HS switch at purchase
+(`hs_in_protocol`); only_for FEMALES_OR_SIRES is a batch holding females, or bought as
+breeding sires. Built by quarantine-v2 (round B): ARRIVAL_FORM is the day-1 arrival check
+(`POST /api/quarantine/batches/{id}/arrival-inspection`), SAMPLES_FORM the samples form
+(`POST /api/health/test-results/samples`: a step closes once every goat it lists is sampled
+or marked 'no sample today'), and TREATMENT_RECORD the duty's Done once a live farm treatment
+of the step's evidence covers every goat it lists (repair 1, `TREATMENT_EVIDENCE` in
+`backend/app/services/quarantine_treatments.py`): an acaricide or lousicide for the skin steps,
+the vet's ivermectin injection for mange (a drench by mouth does not count), a tick-fever drug
+(buparvaquone, diminazene, imidocarb or oxytetracycline) matched to the organism a positive
+smear names; counted from the step's own start day (the finding or sample day), a repeat only
+14 or more days after her own dose; or the goat was left out with a recorded reason (on a mange
+or tick-fever step, the owner's only). The refusal names each goat's need. A footbath the arrival
+check answers 'not done' is asked the next morning (`quarantine_footbath`, repair 5). Which goats
+each step names, and until when, is read from the live evidence by one settle step (repair 5,
+`backend/app/services/quarantine_settle.py`).
 
 <!-- checked:quarantine-protocol -->
 | Key | Day | Category | Kind | Scope | Close | Enabled by | Only for | Booster of |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `quarantine_arrival_inspection` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
-| `quarantine_dung_sample` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_arrival_inspection` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `ARRIVAL_FORM` | none | none | none |
+| `quarantine_dung_sample` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `SAMPLES_FORM` | none | none | none |
 | `quarantine_rest` | `1` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
 | `quarantine_deworm` | `4` | `DEWORMING` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
 | `quarantine_et_dose1` | `4` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
@@ -552,10 +567,10 @@ FEMALES_OR_SIRES is a batch holding females, or bought as breeding sires.
 | `quarantine_ppr_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
 | `quarantine_goat_pox_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
 | `quarantine_fmd_vaccine` | `11` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | none | none | none |
-| `quarantine_dung_counts` | `18` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_dung_counts` | `18` | `QUARANTINE` | `SCHEDULED` | `BATCH` | `SAMPLES_FORM` | none | none | none |
 | `quarantine_hs_vaccine` | `18` | `VACCINE` | `SCHEDULED` | `BATCH` | `HEALTH_RECORD` | `HS` | none | none |
 | `quarantine_et_booster` | `25` | `VACCINE` | `SCHEDULED` | `ET_BOOSTER_DUE` | `HEALTH_RECORD` | none | none | `Enterotoxaemia (ET)` |
-| `quarantine_vet_visit` | `30` | `QUARANTINE` | `SCHEDULED` | `COHORT` | `DONE` | none | `FEMALES_OR_SIRES` | none |
+| `quarantine_vet_visit` | `30` | `QUARANTINE` | `SCHEDULED` | `COHORT` | `SAMPLES_FORM` | none | `FEMALES_OR_SIRES` | none |
 | `quarantine_fmd_booster` | `39` | `VACCINE` | `SCHEDULED` | `FMD_BOOSTER_DUE` | `HEALTH_RECORD` | none | none | `FMD` |
 | `quarantine_hs_booster` | `39` | `VACCINE` | `SCHEDULED` | `HS_BOOSTER_DUE` | `HEALTH_RECORD` | `HS` | none | `Haemorrhagic Septicaemia (HS)` |
 | `quarantine_release` | `45` | `BUCKET_MOVE` | `SCHEDULED` | `BATCH` | `DONE` | none | none | none |
@@ -571,6 +586,24 @@ FEMALES_OR_SIRES is a batch holding females, or bought as breeding sires.
 | `quarantine_catch_up_hs` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | `HS` | none | none |
 | `quarantine_tt_follow_up` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
 | `quarantine_et_follow_up` | none | `VACCINE` | `GOAT_LIST` | `GOATS` | `HEALTH_RECORD` | none | none | none |
+| `quarantine_skin_treatment` | none | `QUARANTINE` | `CONDITIONAL` | `WARD` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_skin_repeat` | none | `QUARANTINE` | `CONDITIONAL` | `WARD` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_skin_repeat_late` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_skin_scraping` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_mange_treatment` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_mange_repeat` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_blood_smear` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_tick_fever_treatment` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `TREATMENT_RECORD` | none | none | none |
+| `quarantine_footbath` | none | `QUARANTINE` | `CONDITIONAL` | `BATCH` | `DONE` | none | none | none |
+| `quarantine_redrench_counts` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_count_catch_up` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_resample` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_rescan` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_brucellosis_rbpt` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_brucellosis_confirm` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_brucellosis_reconfirm` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_brucellosis_retest` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
+| `quarantine_johnes_retest` | none | `QUARANTINE` | `GOAT_LIST` | `GOATS` | `SAMPLES_FORM` | none | none | none |
 <!-- /checked:quarantine-protocol -->
 
 ## Decisions
@@ -1537,7 +1570,12 @@ day the dose is owed: a doe recorded pregnant gets no goat pox, no PPR from gest
 and no vaccine from EKD-14 to kidding + 14, and a doe bought at 3 months or older (or of
 unknown age) may be in kid for 213 days after her purchase unless a scan from quarantine day
 30 finds her open, so she gets no goat pox either. Those doses are owed after her release,
-on an owed-dose round. For the rest the duty's review marks her (health-fu-03,
+on an owed-dose round. Since quarantine-v2 round B a day-30 OPEN scan certifies her open when
+it is taken from quarantine day 30 (repair 1: an earlier OPEN scan certifies nothing), it is
+transrectal (or transabdominal 45 days or more after her purchase), the sexes were kept
+apart at arrival and at the vet visit, and no scan in her batch implies a conception after the
+purchase (`certifying_open_scans` in `backend/app/services/test_results.py`): that ends the
+purchase clause, and her goat pox is caught up in quarantine on a later handling day. For the rest the duty's review marks her (health-fu-03,
 `pregnancy_notes` in `backend/app/services/health_rounds.py`), and the vet decides:
 
 - On the day-4 drench, its catch-up and the re-drench, and on every herd deworming round,
@@ -1866,8 +1904,9 @@ Since medicine-register a salicylanilide (`SALICYLANILIDES`) less than
 is cautioned on her row of the day-4 batch record (`SALICYLANILIDE_REPEAT`), and so is one
 given on more than one day of a course recorded once with 'Days given': the record
 leaves closantel out for her (`omitted_products`: her row links it with given false and
-holds only by what she got), or she is recorded on her own first, or the caution is
-answered 'Given anyway'. A goat left out of one medicine keeps the record's dewormer (on the
+holds only by what she got), or the caution is
+answered 'Given anyway'. On a quarantine batch duty she is never recorded on her own first: the
+marked drug is left out on her row, and she counts as drenched (repair 5). A goat left out of one medicine keeps the record's dewormer (on the
 anti-coccidial drench, its coccidiosis medicine), and a vaccination never leaves a vaccine
 out for one goat.
 
@@ -2273,6 +2312,253 @@ quarantine-v2 add the results and their chains (the arrival, dung and count resu
 fluke drench and re-drench, the day-30 brucellosis test and scan), the release, ward and
 batch holds, the pre-purchase checks and the Q14 gate, and the abortion and crew items.
 
+Round B's repair (quarantine-v2 round B, repair 1) built these readings; each is for the
+owner's sign-off, and none is a value the app invented:
+
+- Oxyclozanide, an owner decision (a register conflict). Built per the register: when a
+  pre-drench pooled count found amphistome eggs, the re-drench and its catch-ups give
+  oxyclozanide 15 mg/kg in place of closantel, never both (two salicylanilides at once is the
+  toxicity the 21-day salicylanilide spacing prevents), and the worker card says only that.
+  Against it: Swan 1999 finds oxyclozanide 'poorly active against Haemonchus spp.' while
+  closantel is 'highly effective against both immature and mature stages of Haemonchus
+  contortus', so the swap gives no cover against barber's pole worm; DAHD SVTG calls adult
+  amphistomes 'almost non-pathogenic' and doses oxyclozanide at 20 mg/kg. Options: (a) keep
+  closantel on every strongyle re-drench and leave amphistomes to the heap rule; (b) the
+  register's swap (built); (c) the dose, 15 mg/kg (EMA/VMD sheep) or 20 mg/kg (DAHD).
+- The presumptive fluke drench (conservative reading). A batch drenched with no live pooled
+  baseline taken before its first drench gets the fluke drench (triclabendazole, day 18 or
+  later) anyway; the owner may skip it with a reason. The register is silent on a missed
+  baseline. The pooled sample counts only until the first drench.
+- Orchitis (the stricter reading, adopted). A hard, swollen or uneven testicle (males only)
+  opens a brucellosis suspect case that closes negative only on two negative serum tests 30 or
+  more days apart, the later one an iELISA or CFT (R43's 'confirm'; WOAH 3.1.4), and the vet's
+  referenced clearance of the finding is needed before the release. The second test falls on
+  day 31 or later, one more blood draw.
+- Brucellosis readings (conservative). An INCONCLUSIVE RBPT counts as a reactor, and an
+  INCONCLUSIVE confirmation restarts the negative pair; on one serum the iELISA or CFT decides
+  over the RBPT (the release text: 'RBPT+ with iELISA negative twice 30+ days apart'); a goat
+  already cleared as a false-positive reactor needs one negative confirmation for a later
+  reactor RBPT, where the release text would ask none.
+- Weights. A quarantine goat's weight 3 times or a third of her reference is refused until she
+  is weighed again and it is confirmed (`WEIGHT_PLAUSIBILITY_FACTOR` in
+  `backend/app/models/species.py`, 3: MSD's lowest day-4 safety index, flukicides 3 to 6). Her
+  reference is her earlier weight, else the batch average, else the ILRI Osmanabadi
+  weight-for-age (`OSMANABADI_WEIGHT_FOR_AGE_KG`: 1.84 kg at birth, 7.69 kg at 3 months,
+  14.08 kg at 6 months, 18.62 kg at 12 months; adults 32 kg female and 34 kg male at 24
+  months). A wrong weight within 3 times (20 for 14 kg) still passes, and herd goats keep the
+  150 kg cap alone (a follow-up).
+- Lawful slaughter (PCA (Slaughter House) Rules 2001 r. 3(2)). A slaughter-only or meat-only
+  goat never leaves for slaughter pregnant, with a kid under 3 months, or under 3 months old;
+  a doe nursing at arrival counts as having a kid under 3 months until 3 months after the
+  arrival check (her recorded kids count by their own birth dates as well); a possibly
+  pregnant or unknown-age goat leaves for slaughter,
+  or is sold for meat, only with the vet's certificate reference (r. 3(2)(iv)).
+- Treatment evidence. Mange takes the vet's ivermectin injection only (R59; DAHD SVTG 4.14's
+  moxidectin 2.5 mg/kg SC twice 4 weeks apart and MSD's two doses 7 days apart are owner
+  options); the skin repeat comes 14 or more days after the dose it repeats (R58 (2); labels
+  allow 10 to 14 days for permethrin, 1 to 2 weeks for amitraz: the owner's leave-out covers a
+  vet who used the label day); tick fever accepts oxytetracycline (DAHD SVTG 4.2) and must
+  match the organism a smear names (Anaplasma: oxytetracycline or imidocarb; Babesia:
+  diminazene or imidocarb; Theileria: buparvaquone). The ivermectin injection's withdrawal
+  (28 days in the register, 56 days in Langston University's meat-goat table for extra-label
+  Ivomec 1% at 0.3 mg/kg SC) is a medicine-register follow-up.
+- Late after-re-drench counts (research follow-up, not built). A positive count 18 or more
+  days after her re-drench still places the lifetime meat-only bar; SDSU puts the
+  post-treatment count at 14 to 17 days.
+
+Round B's second repair built these readings, for the owner's sign-off in the same way:
+
+- Brucellosis exits (conservative reading of R40 (1) to (4)). A goat whose brucellosis case is
+  open (a reactor or a suspect awaiting her confirmation), in quarantine or in the herd pens, is
+  never sold live; while it is open she leaves as a confirmed positive does, to a licensed
+  slaughterhouse with the DVO's or slaughterhouse's reference, or put down. A meat-only goat's
+  sale out of quarantine (R35) also waits for her own brucellosis result at the lab, any
+  brucellosis test still asked of her (the day-30 visit, a confirmation, the cohort retest 30
+  days after a reactor left), and, while she is in the brucellosis cohort, a case open on a goat
+  of her arrival group ('until then the cohort's females 6m+ and breeding males stay held').
+- The arrival re-take (R2 (1) read strictly). Only a goat at 40.0 °C or more whose only sign is
+  fast breathing is taken again once cool; a feverish goat with no sign, or another sign, keeps
+  her fever (the vet within 24 hours and a blood smear), and a re-take sent for her is refused.
+
+Round B's third repair built these readings, for the owner's sign-off in the same way:
+
+- Pale for the smear (R61, pa-02 (6)). An arrival scored FAMACHA 4 or 5 (`PALE_FAMACHA_MIN` in
+  `backend/app/models/quarantine_results.py`, 4: the card's anaemic scores, the register's own
+  fitness band) gets the blood smear for tick fever whether or not the pale-eyelids box is
+  ticked; FAMACHA 3 alone does not.
+- The fluke baseline (R4, R16 (2), conservative reading). The day-1 pooled sample counts as the
+  batch's liver fluke baseline only when its sedimentation counted the Fasciola eggs (0 when none
+  were seen). A pooled count without sedimentation, or with the Fasciola eggs left blank, says
+  nothing about fluke, so the drenched batch gets the presumptive fluke drench as when no
+  baseline was taken (owner-skippable); amphistome eggs on the sedimentation still swap
+  oxyclozanide for closantel.
+- The cohort and a confirmed positive (R40 (2) and (4)). A confirmed brucellosis positive still
+  in the quarantine pen holds the meat-only sale of her arrival group's cohort, as an open case
+  does; once she has left, the cohort retest 30 or more days later holds it until negative.
+- The movement-restriction fence (I15). Only a slaughter-only goat's referenced cull to a
+  licensed slaughterhouse passes a movement restriction or a recorded scheduled-disease
+  suspicion; a goat whose brucellosis case is only open stays on the farm until the authorised
+  clearance, or is put down on the vet's order.
+- Kids of a Johne's positive (R45 (4)). Kids born in the quarantine ward to a Johne's positive
+  dam are meat only from birth, whether they are born before or after her result.
+
+Round B's fourth repair built these readings, for the owner's sign-off in the same way:
+
+- Kids beside a Johne's positive (OD-19 parts 5 and 6, R34 (4), R45 (4), read to the letter).
+  Every kid born in the quarantine ward before a confirmed Johne's positive left it is meat only,
+  a pen-mate's kid too, not only her own; so are an unconfirmed reactor's own kids, wherever they
+  are born since her purchase, and the ward-born kids of any other slaughter-only dam. The kids of
+  a reactor's pen-mates are not barred. The narrower option is her own kids only.
+- A Johne's test still open (OD-19 parts 2, 3 and 5). No goat is sold, out of quarantine or from
+  the herd, while a Johne's result of hers is at the lab, the owner's pool that names her
+  included, or a Johne's retest asks her. The register is silent on a positive ELISA when the
+  day-1 dung was kept frozen ('test not available'): built on the conservative reading, her
+  stored sample is tested and she stays in quarantine until it is read. A negative owner's pool
+  counts as each of its goats' negative PCR, so a positive ELISA then takes both tests again.
+- Seen late in pregnancy at arrival (Q14, days 4 and 11, P2 (8)). A doe the vet marks visibly
+  late pregnant, with no pregnancy recorded, counts as day 100 or later: levamisole and the
+  tick-fever drugs are marked for her, PPR leaves her out and only spot treatment is given for
+  ticks, until a pregnancy record, an empty scan, a kidding or a loss settles it, and never for
+  more than 113 days after the check (the longest pregnancy and its 13 quiet days, less the 100).
+  The vet is asked to record her as bought in kid.
+- Mange and the shed (R58, pa-02 (3), OD-3). The signs of mange (itchy, crusted skin) at the
+  arrival check give the whole shed its skin treatment and repeat, before the scraping is read; a
+  negative scraping does not withdraw them. A first positive scraping asks for them too, unless
+  the shed was already treated for her signs. Her own ivermectin course goes on beside it.
+- The shed's treatment and the release (R57, R58 (3)). While the shed's skin treatment or its
+  repeat is open no batch in the shed is released, one with no parasite of its own included, since
+  every goat there from the first treatment day needs both.
+- The missed fluke baseline (R4, R16 (2)). A day-1 pooled sample nobody answered counts as missed
+  from 14 days after the batch's first drench (`BASELINE_DECIDED_AFTER_DAYS` in
+  `backend/app/services/quarantine_drench_chains.py`), and the presumptive fluke drench is then
+  due. The owner's skip of a fluke drench covers only the cause that drench named: fluke eggs the
+  lab reports later book it again, whatever date the slip carries.
+- A re-drench on the day of the count (R8 (2), R18 (2)). The four drugs given on the failing
+  count's own day are that goat's re-drench when she had her quarantine drench before; the record
+  does not say which came first that day, the dung or the drench.
+- A cleared sire (the day-45 row, R44). A bought male kept as a sire may be bred on a reactor's
+  case closed by two negative iELISA or CFT results 30 or more days apart, with no negative RBPT.
+
+Round B's fifth repair built these readings, for the owner's sign-off in the same way. The first
+two differ from the register:
+
+- A reactor beside a confirmed case (a register contradiction; built). The register clears any
+  RBPT reactor on two negative iELISAs 30 or more days apart. WOAH Manual 3.1.4, Table 1 note (c):
+  'In infected herds/flocks, a positive result to any serological test may be considered as
+  confirmation of a clinical case' (the link is beside the switch in the code). So a
+  reactor that shared the quarantine shed with a goat the LABORATORY confirmed positive (iELISA, CFT
+  or culture) is treated as positive and lost for breeding; every other reactor keeps the register's
+  rule, and a goat that reacts after her own clean retest is judged alone. One switch turns it off
+  (`REACTOR_BESIDE_A_CONFIRMED_CASE_IS_POSITIVE` in `backend/app/services/brucellosis_case.py`).
+- Later rounds after a confirmed case (a register contradiction; not built). WOAH Code 8.4.10 asks
+  for two clean rounds of the sexually mature herd, the first 3 months or more after the last case
+  left, the second 6 to 12 months later; the register asks for one test. Follow-up cluster
+  'brucellosis-herd-rounds'.
+- Tested before breeding (wider than R44). Every goat of a purchase batch, does included, is bred
+  only after a negative brucellosis test since the purchase (DAHD SVTG 3.16: 'the breeding stock
+  including breeding males for Brucella-negativity for use in natural service'). A goat entered as
+  'already on the farm' stays outside. The owner alone may record a mating that already happened with
+  an untested goat: it changes no bar, and both are then tested.
+- Exposure (narrows and widens R40). Who waits for whom, and who is retested, follows the days two
+  goats shared the shed, not the purchase date: another load's goats that shared it count, and a goat
+  of the same load that left before does not. This replaces 'arrival group' in the exits of the
+  repairs above.
+- Young goats beside a confirmed case (R40 (4) is silent). A kid born in the shed, or a herd kid
+  isolated there, that shared it with a confirmed brucellosis goat is too young for the retest 30 days
+  later. It is bled at 6 months, wherever it is then, and is neither bred nor sold alive from that day
+  until the test is negative. Sold for meat before 6 months, it waits for nothing.
+- An unreadable CFT or iELISA is no result (WOAH Manual 3.1.4: the test needs its anti-complementary
+  control; the register is silent). It is taken again.
+- Repeat treatments (R58, R59). The 14 days between two skin or mange treatments run from the last
+  dose that worked, with no tolerance (DAHD SVTG 4.14: 'repeated after 14-day interval for 2-4
+  occasions'). A dose whose tick recheck failed never counts. On a repeat the test dip is done on
+  the due day and the rest the next day, since a dip the day before falls on day 13. MSD allows
+  permethrin for mange from day 10; not built.
+- A second load found with parasites. Its goats are treated at once; goats already in the shed get
+  two more treatments after it came, never within 14 days of an earlier one.
+- The re-drench (R18, Q18). It waits until 21 days after the last closantel or oxyclozanide, so a
+  batch drenched on day 6 is re-drenched on day 27. A goat whose first four drugs are under 14 days
+  old is left out of the group's re-drench, and her own count decides: narrower than the register's
+  'the batch'.
+- The presumptive fluke drench and Bakrid (CAL-BAKRID). With no fluke eggs on record a Bakrid male is
+  left out of the drench given to be safe (triclabendazole's 84-day hold would cost him Bakrid); with
+  eggs found he is treated and misses it.
+- Her stage in pregnancy (Q14). A scan in quarantine replaces a seller's or an estimated date. A
+  difference of 8 days or less is measurement error (`SCAN_TOLERANCE` in
+  `backend/app/services/quarantine_pregnancy.py`; fetal ageing in 14 does, PMC13808480: error 4.4 to
+  7.7 days) and moves nothing; a
+  scan more than 8 days earlier changes nothing until it is confirmed. The 8 days are the one new
+  number of this repair.
+- Seen late in pregnancy at arrival (replaces the fourth repair's reading). The vet's look counts
+  whatever stage the seller gave, until an empty scan, a kidding or a loss since, a stage the vet or a
+  scan gave, or the vet's own cleared look ends it. A Done or the seller's word never does.
+- Culls. A goat whose sale is refused can be culled only to a licensed slaughterhouse with its
+  reference, or recorded dead or put down, whether or not a price is typed.
+- Who may skip (narrows R38 (2)). A brucellosis or Johne's test, a clearance, the home-herd test and
+  the reports to the veterinary officer are never skipped, by anyone. The home-herd test blocks no
+  sale; a sample at the laboratory does.
+- A scouring bought goat of unknown age is shown to the vet as well, because the register's rule
+  (kids of 3 weeks to 6 months) depends on her age.
+- A missed day-1 footbath is asked for the next morning. The register gives no day.
+- A Johne's suspect (OD-19 part 3). A goat with a positive ELISA whose PCR and both repeats were
+  negative is shown as a suspect and has both tests again 6 months after her release.
+- Not built here, for the owner: a Done after a single short-acting oxytetracycline dose is accepted
+  (the record cannot say 'long-acting'; the duty now says one long-acting dose, or one dose daily for 3
+  to 5 days); scours, ticks, orf or mange found after the arrival check have no form of their own yet.
+
+Round B's sixth repair built these readings, for the owner's sign-off in the same way. The one new
+number is the week in the first:
+
+- One repeat for the shed (R58 (2)). Goats first treated for ticks, lice or mange within a week of
+  each other are one round (`ROUND_SPREAD` in `backend/app/services/quarantine_wants.py`, 7 days):
+  they are treated again together, 14 days after the last of them, so each goat's second is due 14 to
+  21 days after her first. A goat first treated later (left out of the first treatment, put off, or
+  treated again after a corrected record) has her second 14 days after her own first, and never moves
+  the others'. The register gives 14 or more days and no upper bound. Sources for lice (the links are
+  beside the constant in the code): Oklahoma State University Extension, 'a second treatment must be
+  made 2 to 3 weeks afterward to kill the newly emerging nymphs'; MSD, 'Treating again 2 weeks after
+  initial treatment is often necessary'.
+- A goat left out of the shed's first treatment (R58 (3), every goat twice). The leave-out answers that
+  treatment only. The repeat asks about her again, says when and why she was left out, and its form
+  starts without her tick; whoever still wants her left out says so there too. The other option is to
+  leave her out of the whole course after one word, which loses a kid that has grown past the label's
+  age by then.
+- A drench whose day has passed (R11, I5: 'while a drench is owed'). A fluke drench or a re-drench not
+  given yet holds PPR, goat pox, FMD, HS and CCPP until 7 days after it is given, however late it is,
+  and so does the fluke drench given only to be safe; the owner's skip of that duty ends the wait. A
+  goat only her last closantel keeps off the shed's re-drench waits for the day of her own (21 days
+  after that dose). A failing count read after a vaccine was given still asks its drench at once.
+
+Round B's seventh repair built these readings, for the owner's sign-off in the same way. It brings no
+new number:
+
+- The dip the ticks survived, in quarantine (R60, and the re-treat of medicine-fu-01). When a recheck
+  finds that the drug failed, the shed's own skin treatment is asked again that day, with the farm's next
+  drug, by that one duty. The failed dose never counts, so a first treatment is followed by a second 14
+  days after the one that worked; a treatment is never asked again within 14 days of a dose that worked.
+- What one recheck speaks for. The five goats counted stand for the whole treatment: the goats test-dipped the
+  day before and a second set dipped the next day are treated again with them, unless a recheck of their own
+  judged them (one day apart, the register of tick checks' own rule: `TICK_CHECK_SAME_TREATMENT_DAYS` in
+  `backend/app/models/medicine_reference.py`). A goat dipped on another day keeps her own days.
+- Who is treated again. The goats of the failed treatment, and those that came into the shed since and had
+  none. A goat left out of it stays out, and the shed's repeat asks about her with the reason. Goats that left
+  the shed since are treated again in their pen; when all of them are in a late-pregnant or kidding pen
+  (spot treatment only), by their batch.
+- A new load's parasites and a goat left out. While the shed has not been dipped yet, the new load
+  joins that dip and she stays out of it; once it has been, the new finding asks about her at once and says she was
+  left out. A goat put off to a day (fever, a weak day) is not asked before that day by any finding.
+- A leave-out put right. Whoever may leave a goat out may take her back, from today at the earliest: the
+  shed's skin treatment by a manager, mange and tick fever by the owner. A goat given the mange injection
+  although she was left out has begun her course, and her second is asked 14 days later: one injection
+  leaves the eggs.
+- A mange injection still to come (H08-GAP: 'ivermectin injections count'). An ivermectin injection holds
+  PPR, goat pox, FMD, HS and CCPP for 7 days after it is given, as a drench does. One that is only due does
+  not hold them: the day-11 vaccines go first, 4 days before a mange goat's day-15 injection, since waiting
+  would leave her without PPR until day 25. The form then shows the soft warning, which never blocks.
+- The second blood of a swollen testicle (R43). The RBPT and an iELISA or CFT on the same serum: one of
+  the two is required, not offered. An RBPT read beside the pen may be saved alone, and the case then
+  asks the iELISA or CFT the same day.
+
 **Answer.** Decided 2026-12-18: Protocol v2 for new batches (day list in
 quarantine_protocol): day-30 RBPT for females 6 months+ and breeding males with iELISA
 confirmation, test-and-remove, retest after 30 days; abortion = suspected brucellosis; a
@@ -2302,8 +2588,8 @@ least `DEWORM_TO_VACCINE_PLAN_DAYS` (15) before the next whole-herd round of tho
 vaccines. In batch quarantine the 7 days are a rule, not a warning: the one deferral rule
 leaves a goat out of PPR, Goat Pox, FMD, HS and CCPP within 7 days either side of her
 quarantine drench, or while it is owed (QUARANTINE_DRENCH_SPACING: owed 7 days after the
-drench, before a drench that lists her in the next 6 days 7 days after its due date, and
-while it is owed once it is given), so the day-11 vaccines come 7 days after the day-4
+drench, before a drench that lists her in the next 6 days 7 days after its due date, or
+after the day it is given when that day has passed, and while it is owed once it is given), so the day-11 vaccines come 7 days after the day-4
 drench and a goat drenched late is vaccinated on a later handling day. Since
 dated-repeats-and-young-stock-guards the kids' rounds of FMD, PPR and Goat Pox (the 4-month,
 booster-and-repeat and second-dose steps) come on `KIDS_ROUND_GIVE_FROM_DAY` (the 10th) of

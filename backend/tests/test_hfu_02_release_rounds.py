@@ -53,6 +53,7 @@ from app.services.health_rounds import ensure_round_snapshot, round_cohort_for_t
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_cadence import farm_tasks, make_animal, purchase_batch
 from .type_helpers import Headers, json_int, json_object, json_objects
 
@@ -560,6 +561,9 @@ async def test_premonsoon_round_done_during_quarantine_catches_up_hs_only_past_i
             .values(date_of_birth=date(2025, 11, 1), estimated_dob=None)
         )
         await db.commit()
+    # quarantine-v2 round B, repair 5: the protocol is worked on the real
+    # clock, where she is over 6 months, so her blood test is done too.
+    await negative_rbpt(farm_id, young, ARRIVAL + timedelta(days=29))
     _protocol, release_id = await work_protocol(client, headers, farm_id, batch_id)
     et_hs = await herd_round(
         farm_id,

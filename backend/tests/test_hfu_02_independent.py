@@ -52,6 +52,7 @@ from app.services.tasks import lock_manual_task_queue
 from app.utils import utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_cadence import (
     age_animal_introduction,
     age_farm_creation,
@@ -617,6 +618,9 @@ async def test_open_rounds_apply_their_own_rule_keep_an_operator_entry_and_unsta
     arrivals = await batch_animal_ids(batch_id)
     kid = arrivals[2]
     await set_birth_date(kid, date(2025, 11, 1))
+    # quarantine-v2 round B, repair 5: the protocol is worked on the real
+    # clock, where she is over 6 months, so her blood test is done too.
+    await negative_rbpt(farm_id, kid, ARRIVAL + timedelta(days=29))
     release_id = await work_protocol(client, headers, farm_id, batch_id)
     ccpp = await declare_round(
         farm_id, title_key="ccpp_round", title=CCPP_TITLE, snapshot_day=date(2026, 1, 15)

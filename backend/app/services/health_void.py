@@ -228,6 +228,14 @@ class ClosedDuty:
     animal_tag: str
 
 
+@dataclass(frozen=True)
+class QuarantineAsk:
+    """A quarantine duty that asks for these goats because of the void."""
+
+    task: Task
+    animal_ids: tuple[int, ...]
+
+
 @dataclass
 class HealthVoidOutcome:
     voided: list[HealthEvent]
@@ -248,6 +256,9 @@ class HealthVoidOutcome:
     prescription_reviews_closed: list[int] = field(default_factory=list)
     tick_drug_before: str | None = None
     tick_drug_after: str | None = None
+    # quarantine-v2 round B, repair 5 (IR26): the quarantine duties that ask
+    # for these goats since the void.
+    quarantine_asks: list[QuarantineAsk] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -437,6 +448,7 @@ async def void_health_events(
         event.voided_at = voided_at
         event.voided_by_id = user.id
         event.void_reason = reason
+        event.void_asks_again = ask_again
     await db.flush()
     if lost:
         await db.execute(
@@ -525,6 +537,9 @@ async def void_health_events(
             business_day,
         )
 
+    outcome.quarantine_asks = await _settle_the_shed(
+        db, farm, user, events, animals, business_day=business_day
+    )
     await decide_void_doses(
         db,
         farm,
@@ -622,6 +637,38 @@ async def void_health_events(
                 await db.flush()
             outcome.ledger_adjusted = True
     return outcome
+
+
+async def _settle_the_shed(
+    db: AsyncSession,
+    farm: Farm,
+    user: User,
+    events: Sequence[HealthEvent],
+    animals: dict[int, Animal],
+    *,
+    business_day: date,
+) -> list[QuarantineAsk]:
+    """What the void leaves the quarantine to do (IR26): the duties that ask
+    for these goats now and did not before it. The voided records keep the
+    ``ask_again`` tick: unticked, it answers what their doses had answered
+    (services/quarantine_wants), never a scheduled step of the protocol. A
+    vaccine's void is asked again by its catch-up round (decide_void_doses);
+    a drench or a treatment only here."""
+    from .quarantine_settle import asked_goats, settle_for
+
+    if not any(
+        event.type in (HealthEventType.DEWORMING.value, HealthEventType.TREATMENT.value)
+        for event in events
+    ):
+        return []
+    before = await asked_goats(db, farm.id, animals)
+    await settle_for(db, farm, sorted(animals), day=business_day, actor_id=user.id)
+    asks = []
+    for task_id, (task, goats) in (await asked_goats(db, farm.id, animals)).items():
+        new = goats - (before[task_id][1] if task_id in before else frozenset())
+        if new:
+            asks.append(QuarantineAsk(task, tuple(sorted(new))))
+    return asks
 
 
 async def _pending_prescription_reviews(

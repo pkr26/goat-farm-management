@@ -18,6 +18,7 @@ export interface MedicineDoseOut {
   substance?: string | null;
   weight_kg?: number | null;
   weight_date?: string | null;
+  weight_source?: string | null;
   band_kg?: number | null;
   mg?: number | null;
   ml?: number | null;

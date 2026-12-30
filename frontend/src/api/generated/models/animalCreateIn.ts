@@ -7,6 +7,7 @@
 import type { AnimalCreateInBirthType } from './animalCreateInBirthType';
 import type { AnimalCreateInCoatColor } from './animalCreateInCoatColor';
 import type { AnimalCreateInCurrentBucket } from './animalCreateInCurrentBucket';
+import type { AnimalCreateInPurpose } from './animalCreateInPurpose';
 import type { AnimalCreateInSex } from './animalCreateInSex';
 import type { AnimalCreateInSource } from './animalCreateInSource';
 
@@ -31,4 +32,5 @@ export interface AnimalCreateIn {
   weight_date?: string | null;
   notes?: string | null;
   historical_import_reason?: string | null;
+  purpose?: AnimalCreateInPurpose;
 }

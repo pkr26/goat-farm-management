@@ -1066,6 +1066,9 @@ const te: Partial<Record<MessageKey, string>> = {
     "అమ్మకానికి సిద్ధం: 60 రోజుల్లో అమ్మే అవకాశం (గాలికుంటు టీకా వద్దు)",
   "health.deferral.pprLate":
     "చూడి {day}వ రోజు: 90వ రోజు నుంచి PPR వద్దు",
+  // వచ్చిన రోజు పరీక్షలో నిండు చూడిగా కనిపించిన మేక.
+  "health.deferral.pprLateLook":
+    "వచ్చినప్పటి పరీక్షలో ({on}) నిండు చూడిగా కనిపించింది: చూడి, స్కాన్ లేదా ఈత నమోదయ్యే వరకు PPR వద్దు",
   "health.deferral.pprPossible":
     "చూడి అయ్యుండొచ్చు, పెద్దయ్యాక ఇప్పటికే PPR పడింది: ఈనిన తర్వాతే PPR",
   "health.deferral.livePossible":
@@ -5262,11 +5265,12 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.medicine.caution.tickFailure": "{drug} ({date} మళ్లీ లెక్క)",
   "health.medicine.caution.imidocarbSameDay": "అదే రోజు ఇమిడోకార్బ్, {drugs}: రెండూ నరాల్లోని ఒకే ఎంజైమ్‌ను ఆపుతాయి, కలిపి ఇస్తే మేకకు విషమవుతుంది. ఒకే రోజు ఇవ్వవద్దు.",
   "health.medicine.caution.tickFeverPregnancy": "చూడి ({day}వ రోజు): గోమార్ల జ్వరం ప్రమాదం కంటే ఎక్కువని పశువైద్యుడు చెబితే తప్ప చూడి మేకకు {drug} ఇవ్వరు. ముందు పశువైద్యుడిని అడగండి.",
+  "health.medicine.caution.tickFeverLateLook": "వచ్చినప్పటి పరీక్షలో నిండు చూడిగా కనిపించింది: గోమార్ల జ్వరం ప్రమాదం కంటే ఎక్కువని పశువైద్యుడు చెబితే తప్ప చూడి మేకకు {drug} ఇవ్వరు. ముందు పశువైద్యుడిని అడగండి.",
   "health.medicine.caution.goatFatal": "{drugs}: దీని ఇంజెక్షన్‌తో మేకలు చనిపోయాయి, దీని లేబుల్ మేకలకు వద్దని చెబుతుంది. ఇవ్వవద్దు. ఇప్పటికే ఇచ్చేసి ఉంటే, ఈ రోజే యజమానికి చెప్పి, ఆ మేకను దగ్గరగా గమనించండి.",
   "health.medicine.choice.omit": "మిగతావి ఇచ్చాం, {drug} ఇవ్వలేదు",
   "health.medicine.choice.keepOnly": "{drug} ఒక్కటే ఇచ్చాం",
   "health.medicine.choice.leaveOut": "ఇవ్వలేదు: లిస్టు నుంచి తీసివేయండి",
-  "health.medicine.choice.ownFirst": "ముందు దీన్ని ఒక్కదాన్నే నమోదు చేసి, తర్వాత మళ్లీ సమీక్షించండి",
+  "health.medicine.choice.ownFirst": "ఇది బ్యాచ్ పని: ఆమె వరుసలో గుర్తు పెట్టిన మందును మాత్రమే వదిలేయండి. మిగతావి వేసినందున ఆమెకు మందు వేసినట్టే లెక్క.",
   "health.medicine.choice.givenAnyway": "అయినా ఇచ్చాం",
   "health.medicine.choice.keepDate": "ఆ తేదీనే ఉంచాం",
   "health.medicine.choice.tickAll": "గుర్తు ఉన్న అన్ని మేకలకూ అయినా ఇచ్చాం",
@@ -5363,7 +5367,7 @@ const te: Partial<Record<MessageKey, string>> = {
   "health.medicine.procedure.step12": "నమోదు తేదీ ఈ రోజు కంటే ముందు అయితే, మోతాదులు ఎప్పుడు ఇచ్చారో చెప్పండి: ఆ తేదీన, లేదా ఈ రోజు. తర్వాత సేవ్ చేయండి.",
   "health.medicine.procedure.step13": "'బక్రీద్ అమ్మకం' గుర్తు ఉన్న మగ మేక: అవసరమైతే చికిత్స చేయండి. ఈ మందుతో దాన్ని బక్రీద్‌కు అమ్మలేరు, అది బక్రీద్ అమ్మకం జాబితా నుంచి పోతుంది, కాబట్టి యజమానికి చెప్పండి. నోటికి తాగించే మందు (డ్రెంచ్) అయితే: తక్కువ రోజులు ఆపేది సరిపోతే అదే ఇవ్వండి. యాంటీబయాటిక్ అయితే: ఆ జబ్బుకు మొదట వాడే యాంటీబయాటిక్‌నే, పశువైద్యుడు రాసినట్టు ఇవ్వండి; అమ్మకం ఆపే రోజులు తగ్గించడానికి రిజర్వ్ యాంటీబయాటిక్ గానీ, వేరే యాంటీబయాటిక్‌కు మార్చడం గానీ ఎప్పుడూ వద్దు.",
   "health.medicine.cautionProcedure.step1": "గుర్తులో చెప్పిన మందును ఆ మేకకు ఇవ్వవద్దు. దాని మందుల్లో రెండు ఒకే మందును ఇస్తాయని గుర్తు చెబితే, ఆ మందును వాటిలో ఒక్కదాని నుంచే ఒక్కసారి ఇవ్వండి.",
-  "health.medicine.cautionProcedure.step2": "దొడ్డి, రౌండ్ లేదా బ్యాచ్ నమోదులో: ఆ మేకకు మిగతా మందులు ఇస్తే, దాని వరుసలో 'మిగతావి ఇచ్చాం, ఆ మందు ఇవ్వలేదు' ఎంచుకోండి; దాని మందుల్లో రెండు ఒకే మందును ఇచ్చి, వాటిలో ఒక్కటే ఇస్తే, ఇచ్చిన దానికి '... ఒక్కటే ఇచ్చాం' ఎంచుకోండి; ఏదీ ఇవ్వకపోతే 'ఇవ్వలేదు: లిస్టు నుంచి తీసివేయండి' ఎంచుకోండి (క్వారంటైన్ బ్యాచ్ పనిలో, ముందు ఆ మేకను ఒక్కదాన్నే నమోదు చేసి, తర్వాత బ్యాచ్‌ను మళ్లీ సమీక్షించండి).",
+  "health.medicine.cautionProcedure.step2": "దొడ్డి, రౌండ్ లేదా బ్యాచ్ నమోదులో: ఆ మేకకు మిగతా మందులు ఇస్తే, దాని వరుసలో 'మిగతావి ఇచ్చాం, ఆ మందు ఇవ్వలేదు' ఎంచుకోండి; దాని మందుల్లో రెండు ఒకే మందును ఇచ్చి, వాటిలో ఒక్కటే ఇస్తే, ఇచ్చిన దానికి '... ఒక్కటే ఇచ్చాం' ఎంచుకోండి; ఏదీ ఇవ్వకపోతే 'ఇవ్వలేదు: లిస్టు నుంచి తీసివేయండి' ఎంచుకోండి (క్వారంటైన్ బ్యాచ్ పనిలో మేకను తీసివేయవద్దు: దాని వరుసలో గుర్తు పెట్టిన మందును మాత్రమే వదిలేయండి, మందు వేసినట్టే లెక్క).",
   "health.medicine.cautionProcedure.step3": "దానికి బదులుగా గుర్తు చెప్పినది విడిగా ఇచ్చి, ఆ మేక మీదే నమోదు చేయండి.",
   "health.medicine.cautionProcedure.step4": "పశువైద్యుడు చెప్పినప్పుడు లేదా ఇప్పటికే ఇచ్చేసినప్పుడు మాత్రమే 'అయినా ఇచ్చాం' ఎంచుకోండి.",
   "health.medicine.prohibited.step1": "దాన్ని ఇవ్వవద్దు.",
@@ -5601,6 +5605,620 @@ const te: Partial<Record<MessageKey, string>> = {
   "tickCheck.resultShort.WORKED": "పనిచేసింది",
   "tickCheck.resultShort.FAILED": "పనిచేయలేదు: గోమార్లు చావలేదు",
   "tickCheck.resultShort.UNCLEAR": "తేలలేదు",
+  // ---------- quarantine-v2 round B: ఫలితాలు, రాక పరీక్షలో కనిపించినవి ----------
+  "taskGen.quarantine_skin_treatment":
+    "గోమార్లు, పేలు లేదా గజ్జి కనిపించాయి: క్వారంటైన్ షెడ్డులో ఉన్న ప్రతి మేకకు మందు సీసా మీద రాసినట్టు మందు వేయండి (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే), చికిత్సగా నమోదు చేయండి",
+  // repair 4: రెండో చికిత్సలోనూ నిండు చూడి మేకల నియమం.
+  "taskGen.quarantine_skin_repeat":
+    "చర్మ పరాన్నజీవుల చికిత్స మళ్లీ, మొదటిసారి తర్వాత 14 రోజులకు, క్వారంటైన్ షెడ్డులో ఉన్న ప్రతి మేకకు (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే): చికిత్సగా నమోదు చేయండి",
+  "taskGen.quarantine_skin_repeat_late":
+    "మొదటి చికిత్స తర్వాత వచ్చిన మేకలకు చర్మం పరాన్నజీవుల రెండో చికిత్స (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే): {tags}",
+  "taskGen.quarantine_skin_scraping":
+    "పశువైద్యుడు: దురదతో, పొక్కులతో ఉన్న మేకల చర్మం గీరి పరీక్ష (వేరుగా ఉంచి, చేతి తొడుగులతో): {tags}",
+  "taskGen.quarantine_mange_treatment":
+    "గజ్జి: వెంట్రుకలు కత్తిరించి పొక్కులు తీసేసి, పశువైద్యుడు ఇవర్‌మెక్టిన్ ఇంజెక్షన్ ఇవ్వాలి: {tags}",
+  "taskGen.quarantine_mange_repeat":
+    "గజ్జి చికిత్స మళ్లీ, చివరిసారి తర్వాత 14 రోజులకు: పశువైద్యుడు ఇవర్‌మెక్టిన్ ఇంజెక్షన్: {tags}",
+  "taskGen.quarantine_blood_smear":
+    "పశువైద్యుడు: పాలిపోయిన లేదా జ్వరం ఉన్న మేకలకు గోమారి జ్వరం కోసం రక్తపు పూత పరీక్ష: {tags}",
+  "taskGen.quarantine_tick_fever_treatment":
+    "గోమారి జ్వరం: పశువైద్యుడు రాసిచ్చిన చికిత్స, చికిత్సగా నమోదు చేయండి: {tags}",
+  "taskGen.quarantine_redrench_counts":
+    "మళ్లీ వేసిన నులిపురుగుల మందు తర్వాత పురుగుల గుడ్ల లెక్క: ప్రతి మేక పేడ ఆమె సొంత నంబరు డబ్బాలో: {tags}",
+  "taskGen.quarantine_count_catch_up":
+    "మిగిలిన పురుగుల గుడ్ల లెక్క: ప్రతి మేక పేడ ఆమె సొంత నంబరు డబ్బాలో: {tags}",
+  "taskGen.quarantine_resample": "నమూనా మళ్లీ తీయండి (చివరిది పాడైంది లేదా తీయలేదు): {tags}",
+  "taskGen.quarantine_rescan": "పశువైద్యుడు: చూడి స్కాన్ మళ్లీ (చివరి స్కాన్‌లో తేలలేదు): {tags}",
+  "taskGen.quarantine_brucellosis_rbpt": "పశువైద్యుడు: బ్రూసెల్లోసిస్ పరీక్షకు (RBPT) రక్త నమూనా: {tags}",
+  "taskGen.quarantine_brucellosis_confirm":
+    "పశువైద్యుడు: పరీక్షలో పాజిటివ్ వచ్చిన మేకలకు బ్రూసెల్లోసిస్ నిర్ధారణ పరీక్ష (iELISA లేదా CFT), వేరుగా ఉంచి: {tags}",
+  "taskGen.quarantine_brucellosis_reconfirm":
+    "పశువైద్యుడు: మొదటి నెగటివ్ తర్వాత 30 లేదా ఎక్కువ రోజులకు రెండో బ్రూసెల్లోసిస్ నిర్ధారణ పరీక్ష: {tags}",
+  "taskGen.quarantine_brucellosis_retest":
+    "పశువైద్యుడు: పాజిటివ్ మేకతో ఉన్న మేకలకు, ఆమె వెళ్లిన 30 లేదా ఎక్కువ రోజుల తర్వాత బ్రూసెల్లోసిస్ పరీక్ష మళ్లీ (RBPT): {tags}",
+  "taskGen.quarantine_johnes_retest":
+    "పశువైద్యుడు: జోన్స్ వ్యాధి పరీక్ష మళ్లీ: ప్రతి మేక సొంత పేడకు PCR (అడిగితే కొత్త రక్త ELISA కూడా): {tags}",
+  "taskGen.quarantine_fever_vet": "24 గంటల్లో పశువైద్యుడు: రాక పరీక్షలో {tag}కు {temperature} °C జ్వరం",
+  "taskGen.quarantine_fever_vet_signs":
+    "24 గంటల్లో పశువైద్యుడు: రాక పరీక్షలో {tag}కు {temperature} °C జ్వరం, {signs} కూడా: ప్రకటిత వ్యాధి మొదలవుతుండవచ్చు — ఆమెను వేరుగా ఉంచి వెంటనే యజమానికి చెప్పండి",
+  "taskGen.quarantine_finding_vet":
+    "పశువైద్యుడు: క్వారంటైన్‌లో {tag}ను చూడండి ({findings}): మీరు సరైందని నమోదు చేసే వరకు ఆమెను వేరుగా ఉంచండి",
+  "taskGen.brucellosis_isolate":
+    "{tag}ను ఇప్పుడే వేరుగా ఉంచండి: బ్రూసెల్లోసిస్ అనుమానం (చేతి తొడుగులు, మాస్క్; గర్భిణీ స్త్రీలు ఆమె దగ్గరకు వెళ్లవద్దు); పశువైద్యుడు పరీక్షకు రక్తం తీస్తారు",
+  "taskGen.brucellosis_dvo_report":
+    "{tag}కు బ్రూసెల్లోసిస్ నిర్ధారణ అయిందని పశువైద్యాధికారికి (DVO) రాతపూర్వకంగా తెలపండి; DVO చెప్పినట్టు ఆమె కబేళాకు మాత్రమే వెళ్తుంది, లేదా మందు ఇచ్చి చంపాలి",
+  "taskGen.brucellosis_home_herd_test":
+    "మీ సొంత మందకు ఒకసారి బ్రూసెల్లోసిస్ పరీక్ష: 6 నెలలు నిండిన ప్రతి ఆడ మేక, ప్రతి సంతానోత్పత్తి పోతు రక్తం (RBPT)",
+  "taskGen.johnes_report":
+    "{tag}కు జోన్స్ వ్యాధి ఉందని రాతపూర్వకంగా తెలపండి (గ్రామ అధికారి లేదా పంచాయతీకి), ల్యాబ్ రిపోర్టును VASకు పంపండి",
+  "taskGen.johnes_segregate":
+    "{tag}ను ఈరోజే వేరు చేయండి: జోన్స్ వ్యాధి పాజిటివ్ — సొంత తొట్టి, సొంత కాలువ ఉన్న జబ్బు మేకల దొడ్డి; బతికి ఉండగా ఎప్పుడూ అమ్మకూడదు; కబేళాకు మాత్రమే",
+  "taskGen.johnes_segregate_reactor":
+    "{tag}ను ఈరోజే వేరు చేయండి: జోన్స్ పరీక్షలో అనుమానం — సొంత తొట్టి, సొంత కాలువ ఉన్న జబ్బు మేకల దొడ్డి; ఎప్పుడూ దాటించకూడదు; కబేళాకు మాత్రమే",
+  "taskGen.johnes_source_goats": "{tag}కు జోన్స్ వ్యాధి: అదే మంద నుంచి వచ్చిన మిగతా మేకలను చూడండి ({tags})",
+  "taskGen.herd_test_sample": "పశువైద్యుడు: {tag} నుంచి {tests} కోసం నమూనా",
+  "taskGen.quarantine_scan_review": "పశువైద్యుడు: {tag} చూడి రికార్డులు చూడండి",
+  "taskGen.quarantine_scan_review_open":
+    "పశువైద్యుడు: {tag} స్కాన్‌లో ఖాళీగా ఉంది, కానీ చూడిగా నమోదై ఉంది — చూడి పోయిందని, లేదా అంచనా తప్పని నమోదు చేయండి",
+  "taskGen.quarantine_scan_review_conflict":
+    "పశువైద్యుడు: {tag} స్కాన్ ఆమె రికార్డులకు సరిపోవడం లేదు (కొన్న తర్వాత ఈత లేదా చూడి పోవడం) — చూడండి",
+  "taskGen.quarantine_record_pregnancy_owner":
+    "యజమాని: కొన్న తర్వాత దాటు వల్ల {tag} స్కాన్‌లో చూడిగా ఉంది — చూడిని నమోదు చేయండి; క్వారంటైన్‌లో ఒక పోతు ఆడ మేకల దగ్గరకు వచ్చింది",
+  "taskGen.quarantine_mange_vet_review":
+    "పశువైద్యుడు: {count} చికిత్సల తర్వాత కూడా {tag}కు గజ్జి ఉంది — ఆమె చికిత్స నిర్ణయించండి",
+  "taskGen.quarantine_separate_male":
+    "{tag}ను క్వారంటైన్ షెడ్డులో వేరుగా ఉంచండి: 4 నెలల విత్తనపు పోతు ఆడ మేకలను కలవకూడదు",
+  "quarantine.finding.ORF": "నోటి పొక్కులు (పెదవులు, ముక్కు మీద పుండ్లు)",
+  "quarantine.finding.ABSCESS": "చీము గడ్డ",
+  "quarantine.finding.LAMENESS": "కుంటుతనం",
+  "quarantine.finding.FOOT_ROT": "గిట్టల కుళ్లు",
+  "quarantine.finding.ITCHY_CRUSTED": "దురద, పొక్కుల చర్మం",
+  "quarantine.finding.TICKS": "గోమార్లు",
+  "quarantine.finding.LICE": "పేలు",
+  "quarantine.finding.PALE": "పాలిపోయిన కనురెప్పలు",
+  "quarantine.finding.ORCHITIS": "గట్టిగా, వాచిన లేదా అసమానంగా ఉన్న వృషణం",
+  "quarantine.sign.COUGH": "దగ్గు",
+  "quarantine.sign.FAST_BREATHING": "వేగంగా శ్వాస",
+  "quarantine.sign.NASAL_DISCHARGE": "ముక్కు కారడం",
+  "quarantine.sign.EYE_DISCHARGE": "కళ్లు కారడం",
+  "quarantine.sign.MOUTH_SORES": "నోటి పుండ్లు",
+  "quarantine.sign.DIARRHOEA": "విరేచనాలు",
+  "quarantine.sign.POX_LESIONS": "మశూచి లాంటి గడ్డలు లేదా పొక్కులు",
+  "quarantine.sign.FOOT_BLISTERS": "కాళ్ల దగ్గర బొబ్బలు లేదా పచ్చి చర్మం",
+  "quarantine.bar.BRUCELLOSIS_POSITIVE": "బ్రూసెల్లోసిస్ పాజిటివ్: కబేళాకు మాత్రమే",
+  "quarantine.bar.JOHNES_POSITIVE": "జోన్స్ వ్యాధి పాజిటివ్: కబేళాకు మాత్రమే",
+  "quarantine.bar.JOHNES_REACTOR": "జోన్స్ పరీక్షలో అనుమానం: కబేళాకు మాత్రమే",
+  "quarantine.bar.CCPP_CARRIER": "CCPP వ్యాధి మోసే మేక: కబేళాకు మాత్రమే",
+  "quarantine.bar.EGGS_AFTER_REDRENCH": "మళ్లీ మందు వేసినా పురుగుల గుడ్లు: మాంసానికి మాత్రమే",
+  "quarantine.bar.MEAT_ONLY_LITTER": "మాంసానికి మాత్రమే: ఎప్పుడూ దాటించకూడదు",
+  "quarantine.bar.INVESTIGATION_OPEN": "ఆమె బ్రూసెల్లోసిస్ పరీక్షలు ఇంకా పూర్తి కాలేదు",
+  "quarantine.bar.SIRE_RBPT_REQUIRED": "కొన్న మేకను బ్రూసెల్లోసిస్ రక్త పరీక్ష (RBPT) నెగటివ్ వచ్చాకే దాటించాలి. ముందు రక్త నమూనా తీయండి (పోతు అయితే, దాని పేజీలో 'సంతానోత్పత్తికి ఉంచండి' నొక్కితే పరీక్ష అడుగుతాం); ఇప్పటికే జరిగిన దాటును తర్వాత అసలు తేదీతో నమోదు చేయండి",
+  "quarantine.clearance.VET_NOTE": "పశువైద్యుడి నోట్",
+  "quarantine.clearance.LAB_RESULT": "ల్యాబ్ ఫలితం",
+  "quarantine.clearance.AHD_NOTE": "పశుసంవర్ధక శాఖ నోట్",
+  "labTest.test.FEC": "పురుగుల గుడ్ల లెక్క",
+  "labTest.test.RBPT": "బ్రూసెల్లోసిస్ RBPT",
+  "labTest.test.IELISA": "బ్రూసెల్లోసిస్ iELISA",
+  "labTest.test.CFT": "బ్రూసెల్లోసిస్ CFT",
+  "labTest.test.JOHNES_PCR": "జోన్స్ వ్యాధి పేడ PCR",
+  "labTest.test.JOHNES_ELISA": "జోన్స్ వ్యాధి రక్త ELISA",
+  "labTest.test.BLOOD_SMEAR": "రక్తపు పూత",
+  "labTest.test.SKIN_SCRAPING": "చర్మం గీరి పరీక్ష",
+  "labTest.test.PREGNANCY_SCAN": "చూడి స్కాన్",
+  "labTest.kind.FEC_POOLED": "కలిపిన పేడ నమూనా",
+  "labTest.kind.FEC": "పేడ నమూనా",
+  "labTest.kind.SERUM": "రక్తం (సీరం)",
+  "labTest.kind.JOHNES_FAECES": "జోన్స్ పరీక్షకు పేడ",
+  "labTest.kind.BLOOD_SMEAR": "రక్తపు పూత",
+  "labTest.kind.SKIN_SCRAPING": "చర్మం గీరి పరీక్ష",
+  "labTest.kind.PREGNANCY_SCAN": "చూడి స్కాన్",
+  "labTest.result.POSITIVE": "పాజిటివ్",
+  "labTest.result.NEGATIVE": "నెగటివ్",
+  "labTest.result.INCONCLUSIVE": "తేలలేదు",
+  "labTest.result.SAMPLE_FAILED": "నమూనా పాడైంది",
+  "labTest.result.PREGNANT": "చూడి",
+  "labTest.result.OPEN": "ఖాళీ (చూడి కాదు)",
+  "labTest.result.NOT_SURE": "ఖచ్చితంగా తెలియదు",
+  "labTest.route.TRANSRECTAL": "మలద్వారం ద్వారా",
+  "labTest.route.TRANSABDOMINAL": "పొట్ట మీద నుంచి",
+  "labTest.method.MCMASTER": "మెక్‌మాస్టర్",
+  "labTest.method.MINI_FLOTAC": "మినీ-ఫ్లోటాక్",
+  "labTest.method.FLOTAC": "ఫ్లోటాక్",
+  "labTest.method.WISCONSIN": "విస్కాన్సిన్",
+  "labTest.page.title": "నమూనాలు, ఫలితాలు",
+  "labTest.page.description":
+    "ఈ పనిలో ఉన్న ప్రతి నమూనా తీయండి, ల్యాబ్ పంపినప్పుడు ప్రతి ఫలితం నమోదు చేయండి. తప్పు ఫలితాన్ని రద్దు చేసి, అదే నమూనా మీద సరైనది నమోదు చేయండి.",
+  "labTest.page.notFound": "ఈ పనికి నమూనాలు లేవు, లేదా ఇది ఈ ఫారంది కాదు.",
+  "labTest.page.asks": "తీయాల్సిన నమూనాలు",
+  "labTest.page.noAsks": "ఈ పని అడిగిన ప్రతి నమూనా నమోదైంది.",
+  "labTest.page.goat": "మేక",
+  "labTest.page.pooled": "కలిపిన పేడ నమూనా",
+  "labTest.page.poolPick": "కలిపిన నమూనాకు {count} మేకలను ఎంచుకోండి (తక్కువ ఉంటే అన్నీ):",
+  "labTest.page.kind": "నమూనా",
+  "labTest.page.tests": "పరీక్షలు",
+  "labTest.page.pot": "డబ్బా నంబరు",
+  "labTest.page.noSample": "ఈరోజు నమూనా లేదు",
+  "labTest.page.noSampleReason": "ఎందుకు లేదు",
+  "labTest.page.frozen": "గడ్డకట్టించి ఉంచండి (ఇంకా ల్యాబ్ లేదు)",
+  "labTest.page.sampledOn": "నమూనా తీసిన రోజు",
+  "labTest.page.sexesApart": "పోతులు ఇంకా ఆడ మేకలకు వేరుగానే ఉన్నాయి",
+  "labTest.page.sexesApartRequired": "పోతులు ఇంకా వేరుగా ఉన్నాయో లేదో చెప్పండి.",
+  "labTest.page.save": "నమూనాలు సేవ్ చేయండి",
+  "labTest.page.saved": "నమూనాలు సేవ్ అయ్యాయి.",
+  "labTest.page.recorded": "నమోదైన నమూనాలు",
+  "labTest.page.noneRecorded": "ఇంకా ఏ నమూనా నమోదు కాలేదు.",
+  "labTest.page.enterResult": "ఫలితం నమోదు చేయండి",
+  "labTest.page.result": "ఫలితం",
+  "labTest.page.resultedOn": "ఫలితం వచ్చిన రోజు",
+  "labTest.page.method": "పద్ధతి",
+  "labTest.page.factor": "గుణకం",
+  "labTest.page.eggsCounted": "లెక్కించిన గుడ్లు",
+  "labTest.page.strongyle": "గ్రాముకు స్ట్రాంగైల్ రకం గుడ్లు",
+  "labTest.page.nematodirus": "గ్రాముకు నెమటోడైరస్ గుడ్లు",
+  "labTest.page.trichuris": "గ్రాముకు ట్రైకూరిస్ గుడ్లు",
+  "labTest.page.moniezia": "గ్రాముకు మోనీజియా (బద్దె పురుగు) గుడ్లు",
+  "labTest.page.sedimentation": "అడుగుకు చేర్చే పరీక్ష చేశారు (కాలేయ జలగ, ఆంఫిస్టోమ్ గుడ్లు)",
+  "labTest.page.fasciola": "గ్రాముకు ఫాసియోలా (కాలేయ జలగ) గుడ్లు",
+  "labTest.page.amphistome": "గ్రాముకు ఆంఫిస్టోమ్ గుడ్లు",
+  "labTest.page.opg": "గ్రాముకు కాక్సిడియా గుడ్లు (OPG)",
+  "labTest.page.opgRule":
+    "కాక్సిడియా గుడ్లు కనిపించాయి. నీళ్ల విరేచనాలు లేదా రక్త విరేచనాలు ఉన్న 3 వారాల–6 నెలల పిల్లకు వెంటనే టోల్ట్రాజురిల్ కిలోకు 20 మి.గ్రా. ఒక్కసారి (6 వారాల వయసు, 20 కిలోల వరకు), లేకపోతే ఆంప్రోలియం కిలోకు 50 మి.గ్రా. రోజూ 5 రోజులు; తాగడానికి ద్రవాలు, అదే రోజు పేడ నమూనా. గుడ్లు నిర్ధారణ అయితే లేదా 7 రోజుల్లో 2 లేదా ఎక్కువ పిల్లలకు విరేచనాలు వస్తే దొడ్డి మొత్తానికి మందు. మందు ఇచ్చిన పిల్లల పేడ 42 రోజులు గుర్తు పెట్టిన గుట్టలోకే.",
+  "labTest.page.route": "స్కాన్ ఎలా చేశారు",
+  "labTest.page.gestationDay": "చూడి రోజు",
+  "labTest.page.kidCount": "కనిపించిన పిల్లలు",
+  "labTest.page.labReference": "ల్యాబ్ రిఫరెన్స్",
+  "labTest.page.note": "నోట్",
+  "labTest.page.saveResult": "ఫలితం సేవ్ చేయండి",
+  "labTest.page.resultSaved": "ఫలితం సేవ్ అయింది.",
+  "labTest.page.void": "సరిచేయి (రద్దు)",
+  "labTest.page.voidReason": "ఈ ఫలితం ఎందుకు తప్పు?",
+  "labTest.page.voidConfirm": "ఫలితం రద్దు చేయండి",
+  "labTest.page.voidedToast": "ఫలితం రద్దయింది. అదే నమూనా మీద సరైనది నమోదు చేయండి.",
+  "labTest.page.voided": "రద్దు: {reason}",
+  "labTest.page.waiting": "ల్యాబ్ ఫలితం కోసం ఎదురుచూస్తున్నాం",
+  "labTest.page.outcomeNote": "గమనిక: {note}",
+  "labTest.page.closed": "ఈ పని పూర్తయింది.",
+  "quarantine.arrival.title": "1వ రోజు రాక పరీక్ష",
+  "quarantine.arrival.description":
+    "మేకలు నీళ్లు తాగి నీడలో విశ్రాంతి తీసుకున్నాక ప్రతి మేకను పరీక్షించండి. వేడిగా ఉండి వేగంగా శ్వాస తీస్తూ వేరే లక్షణం లేని మేక: చల్లబడ్డాక మళ్లీ జ్వరం చూడండి.",
+  "quarantine.arrival.oneBatch":
+    "ఒకసారి ఒక బ్యాచ్ మాత్రమే. కొత్త మేకలు రాకముందు షెడ్డును ఖాళీ చేసి, శుభ్రం చేసి, ఆరబెట్టి, క్రిమిసంహారక మందు చల్లాలి.",
+  "quarantine.arrival.notFound": "ఈ బ్యాచ్ ఈ ఫారంది కాదు.",
+  "quarantine.arrival.noGoats": "ఈ బ్యాచ్‌లో ఏ మేకా క్వారంటైన్‌లో లేదు.",
+  "quarantine.arrival.recorded": "రాక పరీక్ష నమోదైంది.",
+  "quarantine.arrival.temperature": "ఉష్ణోగ్రత (°C)",
+  "quarantine.arrival.recheck": "చల్లబడ్డాక మళ్లీ (°C)",
+  "quarantine.arrival.recheckHint": "40.0 °C లేదా అంతకంటే ఎక్కువ ఉండి, వేరే లక్షణం ఏదీ లేకుండా వేగంగా శ్వాస తీస్తున్న మేకకు మాత్రమే",
+  "quarantine.arrival.weight": "బరువు (కిలో)",
+  "quarantine.arrival.famacha": "ఫామాచా (1-5)",
+  "quarantine.arrival.bcs": "శరీర స్థితి స్కోరు (1-5)",
+  "quarantine.arrival.age": "పళ్లను బట్టి వయసు (నెలలు)",
+  "quarantine.arrival.nursing": "వెంట ఉన్న పిల్లలు",
+  "quarantine.arrival.latePregnant": "కనిపించేంత నిండు చూడి",
+  "quarantine.arrival.signs": "లక్షణాలు",
+  "quarantine.arrival.findings": "కనిపించినవి",
+  "quarantine.arrival.footbath":
+    "పాద స్నానం చేశారు (10% జింక్ సల్ఫేట్, 5-10 నిమిషాలు, తర్వాత కనీసం 1 గంట పొడి నేల మీద)",
+  "quarantine.arrival.sexesApart": "4 నెలలు నిండిన పోతులను 3 నెలలు నిండిన ఆడ మేకల నుండి వేరుగా ఉంచారు",
+  "quarantine.arrival.inspectedOn": "పరీక్షించిన రోజు",
+  "quarantine.arrival.save": "రాక పరీక్ష సేవ్ చేయండి",
+  "quarantine.arrival.saved": "రాక పరీక్ష సేవ్ అయింది.",
+  "quarantine.arrival.required": "ప్రతి మేకకు జ్వరం, బరువు, ఫామాచా, శరీర స్థితి స్కోరు నమోదు చేయండి.",
+  "quarantine.batch.title": "క్వారంటైన్ బ్యాచ్ #{id}",
+  "quarantine.batch.description": "ప్రతి మేక పరీక్షలు, కనిపించినవి, నమూనాలు, ఆంక్షలు.",
+  "quarantine.batch.goats": "మేకలు",
+  "quarantine.batch.ageUnknown": "వయసు తెలియదు",
+  "quarantine.batch.cohort": "బ్రూసెల్లోసిస్ పరీక్ష",
+  "quarantine.batch.findings": "కనిపించినవి",
+  "quarantine.batch.clear": "సరైంది",
+  "quarantine.batch.cleared": "{date}న సరైంది ({vet})",
+  "quarantine.batch.clearTitle": "{tag}కు {finding} సరైందని నమోదు",
+  "quarantine.batch.clearKind": "ఆధారం రకం",
+  "quarantine.batch.clearReference": "ఆధారం (పశువైద్యుడి నోట్ లేదా ల్యాబ్ ఫలితం)",
+  "quarantine.batch.vetName": "పశువైద్యుడి పేరు",
+  "quarantine.batch.clearSave": "సరైందని నమోదు చేయండి",
+  "quarantine.batch.clearedToast": "సరైందని నమోదైంది.",
+  "quarantine.batch.bars": "ఆంక్షలు",
+  "quarantine.batch.investigation": "{date} నుంచి బ్రూసెల్లోసిస్ పరిశీలన జరుగుతోంది",
+  "quarantine.batch.samples": "నమూనాలు",
+  "quarantine.batch.steps": "మిగిలిన పనులు",
+  "quarantine.batch.noSteps": "మిగిలిన పని లేదు.",
+  "quarantine.batch.open": "తెరవండి",
+  "quarantine.batch.arrival": "రాక పరీక్ష",
+  "quarantine.batch.recordArrival": "రాక పరీక్ష నమోదు చేయండి",
+  "quarantine.batch.voidArrival": "రాక పరీక్ష రద్దు చేయండి",
+  "quarantine.batch.voidReason": "ఇది ఎందుకు తప్పు?",
+  "quarantine.batch.voidedToast": "రాక పరీక్ష రద్దయింది. సరిచేసినది నమోదు చేయండి.",
+  "tasks.recordSamples": "నమూనాలు, ఫలితాలు నమోదు చేయండి",
+  "tasks.recordArrivalCheck": "రాక పరీక్ష నమోదు చేయండి",
+  "tasks.recordSamplesHint": "ఇందులో ఉన్న ప్రతి మేక నమూనా తీశాక లేదా 'ఈరోజు నమూనా లేదు' అని గుర్తించాక ఈ పని పూర్తవుతుంది.",
+  "tasks.recordArrivalHint": "ప్రతి మేక రాక పరీక్ష సేవ్ అయ్యాక ఈ పని పూర్తవుతుంది.",
+  "tasks.recordTreatmentHintQuarantine": "ముందు ఇందులో ఉన్న ప్రతి మేక చికిత్స నమోదు చేయండి, తర్వాత పూర్తయింది నొక్కండి.",
+  "worker.recordSamples": "నమూనాలు నమోదు చేయండి",
+  "worker.recordArrivalCheck": "రాక పరీక్ష నమోదు చేయండి",
+  "serverErrors.treatmentRecordRequired": "ముందు ఈ పనిలో ఉన్న ప్రతి మేక చికిత్స నమోదు చేయండి: {tags}",
+  "serverErrors.breedingBarred": "{tag}ను దాటించరు: {why}",
+  "serverErrors.slaughterOnly.LIVE_SALE":
+    "{tag}ను బతికి ఉండగా ఎప్పుడూ అమ్మకూడదు: DVO లేదా కబేళా రిఫరెన్స్‌తో లైసెన్స్ ఉన్న కబేళాకు పంపండి, లేదా మందు ఇచ్చి చంపినట్టు నమోదు చేయండి",
+  "serverErrors.slaughterOnly.DESTINATION_REQUIRED":
+    "{tag} లైసెన్స్ ఉన్న కబేళాకు మాత్రమే వెళ్తుంది: 'లైసెన్స్ ఉన్న కబేళాకు పంపాం' గుర్తు పెట్టి, DVO లేదా కబేళా రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.PREGNANT": "{tag} చూడితో ఉండగా కబేళాకు పంపకూడదు",
+  "serverErrors.slaughterOnly.KID_UNDER_3_MONTHS": "{tag}కు 3 నెలల లోపు పిల్ల ఉండగా కబేళాకు పంపకూడదు",
+  "serverErrors.slaughterOnly.PUT_DOWN_PREGNANT":
+    "{tag} చూడితో ఉంది: పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశిస్తేనే మందు ఇచ్చి చంపాలి. ఆ ఆదేశం రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.PUT_DOWN_KID_UNDER_3_MONTHS":
+    "{tag}కు 3 నెలల లోపు పిల్ల ఉంది: పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశిస్తేనే మందు ఇచ్చి చంపాలి. ఆ ఆదేశం రిఫరెన్స్ ఇవ్వండి",
+  "animalDetail.statusDialog.licensedSlaughterhouse":
+    "లైసెన్స్ ఉన్న కబేళాకు పంపాం",
+  "animalDetail.statusDialog.licensedSlaughterhouseHint":
+    "కబేళాకు మాత్రమే అనుమతి ఉన్న మేక (బ్రూసెల్లోసిస్ లేదా జోన్స్ వ్యాధి పాజిటివ్), లేదా బ్రూసెల్లోసిస్ పరీక్షలు ఇంకా పూర్తి కాని మేక, ఇలాగే వెళ్తుంది, DVO లేదా కబేళా రిఫరెన్స్‌తో.",
+  "animalDetail.statusDialog.removalReference":
+    "రిఫరెన్స్ (DVO లేఖ లేదా కబేళా రసీదు)",
+  "animalDetail.statusDialog.putDownReference":
+    "ఆదేశం రిఫరెన్స్ (పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశం)",
+  "animalDetail.statusDialog.putDownReferenceHint":
+    "కబేళాకు మాత్రమే అనుమతి ఉన్న మేక (బ్రూసెల్లోసిస్ లేదా జోన్స్ వ్యాధి పాజిటివ్) చూడితో ఉన్నా, 3 నెలల లోపు పిల్ల ఉన్నా ఇది కావాలి.",
+  "animalDetail.validation.removalReferenceTooLong":
+    "రిఫరెన్స్ 200 అక్షరాలు మించకూడదు",
+  // quarantine-v2 round B, repair 1: లెక్కలు, తేదీలు, నమూనా రద్దు, క్రిములు.
+  "labTest.page.countInvalid": "పూర్తి సంఖ్య రాయండి (1,200, 1,20,000 అయినా సరే); సేవ్ చేసే ముందు సరిచేయండి",
+  "labTest.page.notBefore": "ఇంకా కాదు: ఈ నమూనా {date} నుండి లెక్కలోకి వస్తుంది",
+  "labTest.page.notAfter": "కలిపిన పేడ నమూనాకు ఆలస్యమైంది: అది నులిపురుగుల మందు ఇచ్చే ముందే ({date} లోపు) తీయాలి. 'ఈ రోజు నమూనా లేదు' అని గుర్తు పెట్టండి.",
+  "labTest.page.voidSample": "నమూనా రద్దు చేయండి",
+  "labTest.page.voidSampleReason": "ఈ నమూనా ఎందుకు తప్పు (వేరే మేక ట్యూబ్)?",
+  "labTest.page.voidSampleConfirm": "నమూనా రద్దు చేయండి",
+  "labTest.page.sampleVoidedToast": "నమూనా రద్దయింది. ఆ మేక నుండి మళ్లీ నమూనా అడుగుతాం.",
+  "labTest.page.smearOrganism": "కనిపించిన క్రిమి",
+  "labTest.organism.THEILERIA": "థైలేరియా",
+  "labTest.organism.BABESIA": "బబేసియా",
+  "labTest.organism.ANAPLASMA": "అనాప్లాస్మా",
+  "labTest.organism.OTHER": "వేరేది",
+  "labTest.organism.NONE": "పేరు చెప్పలేదు",
+  // రాక పరీక్ష పేజీ.
+  "quarantine.arrival.answerYesNo": "రెండు ప్రశ్నలకూ జవాబు ఇవ్వండి: పాద స్నానం, పోతులను ఆడ మేకల నుండి వేరుగా ఉంచడం",
+  "quarantine.arrival.fieldInvalid": "చదవలేకపోతున్నాం: సంఖ్య రాయండి",
+  "quarantine.arrival.weightConfirm": "మళ్లీ తూకం వేశాం: ఈ బరువు సరైనదే",
+  "quarantine.arrival.weightReference": "{tag}: {weight} కిలోలు ఆమె {reference} కిలోలకు ({kind}) చాలా దూరం. మళ్లీ తూకం వేసి, సరైనదైతే టిక్ పెట్టండి.",
+  "quarantine.arrival.referenceKind.EARLIER_WEIGHT": "ఆమె చివరి బరువు",
+  "quarantine.arrival.referenceKind.BATCH_AVERAGE": "బ్యాచ్ సగటు",
+  "quarantine.arrival.referenceKind.BREED_AGE": "ఆమె వయసున్న ఉస్మానాబాది మేక",
+  // బ్యాచ్ పేజీ.
+  "quarantine.batch.awaitingClearance": "పశువైద్యుడు సరైందని చెప్పే వరకు వేచి ఉంది",
+  "quarantine.investigation.reactor": "బ్రూసెల్లోసిస్ పరీక్షలో పాజిటివ్ వచ్చింది: 30+ రోజుల తేడాతో రెండు iELISA లేదా CFT నెగటివ్ వస్తేనే మూసేస్తాం",
+  "quarantine.inspection.visitRecorded": "30వ రోజు పశువైద్యుని సందర్శన నమోదైంది",
+  "quarantine.inspection.voidVisit": "30వ రోజు పశువైద్యుని సందర్శన నమోదు రద్దు చేయండి",
+  "quarantine.inspection.voidVisitConfirm": "సందర్శన నమోదు రద్దు చేయండి",
+  "quarantine.inspection.voidedToast": "సందర్శన నమోదు రద్దయింది: మళ్లీ నమోదు చేసే వరకు ఈ బ్యాచ్‌లో ఖాళీ స్కాన్ ఏదీ లెక్కలోకి రాదు.",
+  // పని పేర్ల రకాలు (lib/task-title.ts).
+  "taskGen.quarantine_redrench_oxyclozanide": "ఆంఫిస్టోమ్ గుడ్లు కనిపించాయి: క్లోసాంటెల్‌కు బదులు ఆక్సిక్లోజనైడ్ కిలోకు 15 మి.గ్రా., రెండూ కలిపి వద్దు",
+  // repair 4: మిగతా నులిపురుగుల మందు పనుల్లో ఉన్న లెవామిసోల్ నియమం.
+  "taskGen.quarantine_drench_catch_up_redrench":
+    "మళ్లీ నులిపురుగుల మందు - మిగిలినవి (నాలుగు మందులు మళ్లీ ఒక్కో మేక బరువు ప్రకారం, నోటి ద్వారా; ఉంటే ఇవెర్మెక్టిన్‌కు బదులు నోటి మోక్సిడెక్టిన్; పొదుగు నిండుతున్న మేకకు లెవామిసోల్ వద్దు): {tags}",
+  "taskGen.quarantine_drench_catch_up_fluke":
+    "ఫ్లూక్ (కాలేయపు జలగ) నులిపురుగుల మందు - మిగిలినవి (ట్రైక్లాబెండజోల్ ఒక్కటే, నోటి ద్వారా, ఒక్కో మేక బరువు ప్రకారం; ఈ రోజు టీకా వద్దు): {tags}",
+  "taskGen.quarantine_fluke_drench_baseline_missed": "మొదటి నులిపురుగుల మందుకు ముందు కాలేయపు జలగ గుడ్ల లెక్క లేదు, అందుకే జాగ్రత్తగా ఇస్తున్నాం",
+  "taskGen.quarantine_brucellosis_rbpt_confirm":
+    "పశువైద్యుడు: రెండో బ్రూసెల్లోసిస్ పరీక్షకు రక్తం (RBPT, అదే సీరంలో iELISA లేదా CFT కూడా): {tags}",
+  "taskGen.quarantine_scan_review_arrival":
+    "పశువైద్యుడు: {tag}కి స్కాన్‌లో చూడి లేదు, కానీ వచ్చినప్పుడు నిండు చూడిగా కనిపించింది — చూడి పోయిందా, లేక చూపు తప్పా నమోదు చేయండి",
+  // repair 4: వచ్చినప్పుడు నిండు చూడిగా కనిపించి, చూడి నమోదు కాని మేక.
+  "taskGen.quarantine_scan_review_looks_pregnant":
+    "పశువైద్యుడు: {tag} వచ్చినప్పుడు నిండు చూడిగా కనిపించింది, ఆ తర్వాత పశువైద్యుడు చూసి ఎన్ని రోజుల చూడో చెప్పలేదు — ఎన్ని రోజుల చూడో, లేదా చూడి కాదని నమోదు చేయండి",
+  // తిరస్కరణలు (lib/server-error-phrases.ts).
+  "serverErrors.sampleNotDue": "{tag} నమూనాకు ఇంకా తొందర: {date} లేదా ఆ తర్వాత తీయండి",
+  "serverErrors.sampleNotDueNoDate": "{tag} నమూనాకు ఇంకా తొందర: పేడ గుడ్ల లెక్క నులిపురుగుల మందు ఇచ్చిన 14 రోజుల తర్వాత తీయాలి",
+  "serverErrors.sampleTooLate": "కలిపిన పేడ నమూనా మొదటి నులిపురుగుల మందుకు ముందే ({date} లోపు) తీసినదైతేనే లెక్క: 'ఈ రోజు నమూనా లేదు' అని గుర్తు పెట్టండి",
+  "serverErrors.weightConfirmRequired": "{tag}: {weight} కిలోలు ఆమె {reference} కిలోల బరువుకు చాలా దూరం. మళ్లీ తూకం వేయండి; సరైనదైతే 'మళ్లీ తూకం వేశాం' టిక్ పెట్టండి",
+  "serverErrors.weightNotCredible": "{tag}: బరువు {cap} కిలోల కంటే ఎక్కువ, ఏ మేకా అంత ఉండదు. సంఖ్య సరిచూడండి",
+  "serverErrors.treatmentRecordRequiredItem": "{tag}: {need}",
+  "serverErrors.treatmentRecordRequiredClass": "సరైన మందు నమోదు ఇంకా లేదు",
+  "serverErrors.treatmentRecordRequiredInjection": "పశువైద్యుడు ఇచ్చే ఇవెర్మెక్టిన్ ఇంజెక్షన్ కావాలి (నోటి మందు లెక్కలోకి రాదు)",
+  "serverErrors.treatmentRecordRequiredRouteUnknown":
+    "మందు ఎలా ఇచ్చారో నమోదులో లేదు: దాన్ని రద్దు చేసి, ఇచ్చిన విధానంతో మళ్లీ నమోదు చేయండి (మళ్లీ మందు ఇవ్వవద్దు)",
+  "serverErrors.treatmentRecordRequiredRepeat": "రెండో డోసు {date} నుండి లెక్క, ఆమె చివరి డోసు తర్వాత 14 రోజులకు",
+  "serverErrors.treatmentRecordRequiredOrganism": "స్మియర్‌లో కనిపించిన క్రిమికి ఈ మందు పని చేయదు",
+  "serverErrors.slaughterOnly.OWN_AGE_UNDER_3_MONTHS": "{tag} వయసు 3 నెలల లోపు: 3 నెలల లోపు ఏ మేకనూ కోతకు పంపకూడదు",
+  "serverErrors.slaughterOnly.AGE_UNKNOWN":
+    "{tag} వయసు తెలియదు: పశువైద్యుని సర్టిఫికెట్ ఉంటేనే కోతకు లేదా మాంసానికి పంపాలి. దాని రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.POSSIBLY_PREGNANT":
+    "{tag} చూడితో ఉండవచ్చు: చూడి లేదని పశువైద్యుని సర్టిఫికెట్ ఉంటేనే కోతకు లేదా మాంసానికి పంపాలి. దాని రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.PUT_DOWN_OWN_AGE_UNDER_3_MONTHS":
+    "{tag} వయసు 3 నెలల లోపు: పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశిస్తేనే మందు ఇచ్చి చంపాలి. ఆ ఆదేశం రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.PUT_DOWN_AGE_UNKNOWN":
+    "{tag} వయసు తెలియదు: పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశిస్తేనే మందు ఇచ్చి చంపాలి. ఆ ఆదేశం రిఫరెన్స్ ఇవ్వండి",
+  "serverErrors.slaughterOnly.PUT_DOWN_POSSIBLY_PREGNANT":
+    "{tag} చూడితో ఉండవచ్చు: పశువైద్యుడు లేదా పశువైద్యాధికారి ఆదేశిస్తేనే మందు ఇచ్చి చంపాలి. ఆ ఆదేశం రిఫరెన్స్ ఇవ్వండి",
+  // బ్రూసెల్లోసిస్ పరీక్షలు పూర్తి కాని మేక: బతికి ఉండగా అమ్మకం లేదు.
+  "serverErrors.slaughterOnly.INVESTIGATION_OPEN":
+    "{tag} బ్రూసెల్లోసిస్ పరీక్షలు ఇంకా పూర్తి కాలేదు: వ్యాధి లేదని తేలేదాకా ఆమెను బతికి ఉండగా అమ్మకూడదు. DVO లేదా కబేళా రిఫరెన్స్‌తో లైసెన్స్ ఉన్న కబేళాకు పంపండి, లేదా మందు ఇచ్చి చంపినట్టు నమోదు చేయండి",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING":
+    "బ్రూసెల్లోసిస్ పరీక్షలు పూర్తయ్యాకే {tag}ను అమ్మాలి: ఆమె ఫలితం ఇంకా ల్యాబ్‌లో ఉంది, ఆమెకు ఇంకో పరీక్ష చేయాల్సి ఉంది, ఆమెతో ఒకే క్వారంటైన్ షెడ్డులో ఉన్న మేకకు ఇంకా పరీక్షలు జరుగుతున్నాయి, లేదా ఆ మేకకు వ్యాధి ఉందని తేలింది",
+  // జోన్స్ వ్యాధి పరీక్షలు పూర్తి కాని మేక: ఇంకా అమ్మకం లేదు.
+  "serverErrors.slaughterOnly.JOHNES_PENDING":
+    "జోన్స్ వ్యాధి పరీక్షలు పూర్తయ్యాకే {tag}ను అమ్మాలి: ఫలితం ఇంకా ల్యాబ్‌లో ఉంది, లేదా మళ్లీ పరీక్ష చేయాల్సి ఉంది",
+  // మందు లెక్క: బరువు ఎక్కడి నుండి.
+  "health.doseWeight.withSource": "{line} ({source})",
+  "health.doseWeight.source.ARRIVAL_CHECK": "రాక పరీక్షలో తూకం",
+  "health.doseWeight.source.WEIGHED": "తూకం వేసినది",
+  "health.doseWeight.source.BATCH_ESTIMATE": "బ్యాచ్ సగటు అంచనా, ఆమె సొంత బరువు కాదు",
+  "health.doseWeight.source.ENTRY": "నమోదు చేసినప్పుడు ఇచ్చిన బరువు",
+  // జంతువు పేజీ బరువు ఫారం.
+  "animalDetail.statusDialog.vetCertificate": "పశువైద్యుని సర్టిఫికెట్ రిఫరెన్స్ (ఆమె వయసు, లేదా చూడి లేదని)",
+  "animalDetail.weight.confirmTick": "మళ్లీ తూకం వేశాం: ఈ బరువు సరైనదే",
+  // క్వారంటైన్ రౌండ్ B, మూడో మరమ్మతు: ఫామాచా 4-5 అంటే పాలిపోయిన కనురెప్పలు;
+  // కలిపిన పేడ నమూనా జలగకు లెక్కలోకి రావాలంటే ఫాసియోలా గుడ్ల లెక్క కావాలి.
+  "quarantine.arrival.famachaHint": "4 లేదా 5 (కనురెప్పలు పాలిపోయి లేదా తెల్లగా ఉంటే): ఆమెకు గోమారి జ్వరం కోసం రక్తపు పూత పరీక్ష చేయించాలి",
+  "labTest.page.poolNoFlukeCount":
+    "అడుగుకు చేర్చే పరీక్షలో ఫాసియోలా గుడ్ల లెక్క లేకపోతే ఈ కలిపిన పేడ నమూనా కాలేయపు జలగ గురించి ఏమీ చెప్పదు: నులిపురుగుల మందు ఇచ్చిన తర్వాత, జాగ్రత్త కోసం ఈ బ్యాచ్‌కు రోజు 18 నుంచి ఫ్లూక్ (కాలేయపు జలగ) మందు ట్రైక్లాబెండజోల్ ఇస్తాం.",
+  "labTest.page.fasciolaRequired": "అడుగుకు చేర్చే పరీక్షలో కనిపించిన గ్రాముకు ఫాసియోలా గుడ్లు రాయండి (ఒక్కటీ కనిపించకపోతే 0)",
+  // ---------- quarantine-v2 round B, repair 7 ----------
+  // మందు వేసినా గోమార్లు బతికే ఉన్నప్పుడు షెడ్డుకు మళ్లీ చికిత్స; అన్నీ నమోదైన పని.
+  "taskGen.quarantine_skin_retreat":
+    "{failed} వేసినా గోమార్లు చావలేదు ({failed_on}న లెక్కించారు): క్వారంటైన్ షెడ్డులో ఉన్న ప్రతి మేకకు మళ్లీ మందు వేయండి, ఈసారి {next}, మందు సీసా మీద రాసినట్టు (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే). ముందు 5 నుంచి 10 మేకలను ముంచండి, మిగతా వాటిని మర్నాడు; చికిత్సగా నమోదు చేయండి",
+  "taskGen.quarantine_some_skin_retreat":
+    "{failed} వేసినా గోమార్లు చావలేదు ({failed_on}న లెక్కించారు): ఈ మేకలకు మాత్రమే మళ్లీ మందు వేయండి, ఈసారి {next}, మందు సీసా మీద రాసినట్టు (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే). ముందు 5 నుంచి 10 మేకలను ముంచండి, మిగతా వాటిని మర్నాడు; చికిత్సగా నమోదు చేయండి: {tags}",
+  "taskGen.quarantine_one_skin_retreat":
+    "{failed} వేసినా గోమార్లు చావలేదు ({failed_on}న లెక్కించారు): క్వారంటైన్ షెడ్డులో ఉన్న {tag}కు మళ్లీ మందు వేయండి, ఈసారి {next}, మందు సీసా మీద రాసినట్టు (నిండు చూడి మేకకు అవి ఉన్న చోట మాత్రమే), చికిత్సగా నమోదు చేయండి",
+  "taskGen.quarantine_tick_drug": "ఇక్కడ {failed} వేసినా గోమార్లు చావలేదు ({failed_on}): {next} వాడండి",
+  "taskGen.quarantine_recorded": "ప్రతి మేకా నమోదైంది: పూర్తయింది నొక్కండి",
+  // బ్యాచ్ పేజీ: చికిత్స నుంచి వదిలేసిన మేకలు, పొరపాటున వదిలేస్తే మళ్లీ చేర్చడం.
+  "quarantine.leftOutList.title": "చికిత్స నుంచి వదిలేసిన మేకలు",
+  "quarantine.leftOutList.row": "{tag}: {treatment} నుంచి {date}న వదిలేశారు ({reason})",
+  "quarantine.leftOutList.askedOn": "ఈ మేక గురించి యాప్ {date}న మళ్లీ అడుగుతుంది.",
+  "quarantine.leftOutList.skin": "షెడ్డు చర్మ చికిత్స",
+  "quarantine.leftOutList.mange": "గజ్జి ఇంజెక్షన్",
+  "quarantine.leftOutList.tickFever": "గోమారి జ్వరం చికిత్స",
+  "quarantine.takeBack.open": "మళ్లీ చేర్చండి",
+  "quarantine.takeBack.title": "{tag}ను మళ్లీ చేర్చండి: {treatment}",
+  "quarantine.takeBack.why": "{date}న వదిలేశారు: {reason}",
+  "quarantine.takeBack.day": "ఏ రోజు నుంచి? *",
+  "quarantine.takeBack.hint": "ఆ రోజు నుంచి యాప్ ఈ మేకకు ఈ చికిత్స మళ్లీ అడుగుతుంది.",
+  "quarantine.takeBack.reason": "ఎందుకు? (పొరపాటున వదిలేశాం, పశువైద్యుడు ఇప్పుడు చెప్పిన మాట) *",
+  "quarantine.takeBack.save": "మళ్లీ చేర్చండి",
+  "quarantine.takeBack.saved": "{tag} గురించి {date} నుంచి మళ్లీ అడుగుతాం",
+  // ఏ నమోదు ఫారంలోనైనా: ఈ చికిత్స నుంచి వదిలేసిన మేక.
+  "quarantine.leaveOut.formNote":
+    "{tag}ను {date}న ఈ చికిత్స నుంచి వదిలేశారు: {reason}. ఇప్పుడు ఇవ్వొచ్చు అంటేనే ఇవ్వండి.",
+  // ---------- quarantine-v2 round B, repair 6 ----------
+  // మొదటి చికిత్సలో వదిలేసిన మేక గురించి రెండోసారి మళ్లీ అడగడం.
+  "taskGen.quarantine_leave_out": "వీటిని వదిలేయండి: {tags}",
+  "taskGen.quarantine_ask_first": "గతసారి వదిలేశారు, ముందు మేనేజర్‌ను అడగండి: {tags}",
+  "quarantine.leaveOut.repeatHint":
+    "తేదీ ఇవ్వకపోతే: ఈసారి వీటికి మందు వేయము. ఈ చికిత్స తర్వాత 14 రోజులకు షెడ్డుకు మళ్లీ మందు వేసేటప్పుడు, ఈ కారణం చూపించి వీటి గురించి యాప్ మళ్లీ అడుగుతుంది. అప్పటికీ వేయకూడదంటే అక్కడ కూడా వదిలేయండి.",
+  "quarantine.leaveOut.before":
+    "{tag}ను {date}న వదిలేశారు: {reason}. ఇప్పుడు వేయొచ్చు అంటేనే మందు వేయండి; లేకపోతే ఇక్కడ కూడా వదిలేయండి.",
+  "health.review.leftOutBefore":
+    "{date}న వదిలేశారు: {reason}. ఇప్పుడు వేయొచ్చు అంటేనే టిక్ చేయండి; లేకపోతే క్వారంటైన్ పేజీలో వదిలేయండి.",
+  "serverErrors.treatmentRecordRequiredLeftOutBefore":
+    "గతసారి వదిలేశారు: ఇప్పుడు వేయొచ్చు అంటే మందు వేయండి, లేకపోతే క్వారంటైన్ పేజీలో ఈసారి కూడా వదిలేయండి",
+  // రోజు దాటినా వేయని నులిపురుగుల మందు.
+  "health.deferral.quarantineDrenchOverdue":
+    "క్వారంటైన్‌లో, {due} న వేయాల్సిన నులిపురుగుల మందు ఇంకా వేయలేదు: ముందు అది వేయండి, లేదా యజమాని ఆ పనిని వదిలేయాలి. అది వేసిన 7 రోజుల తర్వాతే ఈ టీకా",
+  // వాచిన వృషణాల మేకకు రెండో రక్త పరీక్ష.
+  "labTest.page.chooseConfirmation": "iELISA లేదా CFT టిక్ చేయండి: ఈ రక్తానికి రెండింటిలో ఒకటి తప్పనిసరి.",
+  // ---------- quarantine-v2 round B, repair 5 ----------
+  "taskGen.quarantine_footbath":
+    "ఈరోజు ఉదయం పాద స్నానం (10% జింక్ సల్ఫేట్, 5–10 నిమిషాలు, తర్వాత కనీసం 1 గంట పొడి నేల మీద): రాక పరీక్షలో చేయలేదు",
+  "taskGen.quarantine_some_skin_treatment":
+    "గోమార్లు, పేలు లేదా గజ్జి కనిపించాయి: ఈరోజు ఈ మేకలకు మాత్రమే మందు సీసా మీద రాసినట్టు మందు వేయండి (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే), చికిత్సగా నమోదు చేయండి: {tags}",
+  "taskGen.quarantine_some_skin_repeat":
+    "చర్మ పరాన్నజీవుల చికిత్స మళ్లీ, చివరిసారి తర్వాత 14 రోజులకు, ఈ మేకలకు మాత్రమే (నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే); చికిత్సగా నమోదు చేయండి: {tags}",
+  "taskGen.quarantine_one_skin_treatment":
+    "గోమార్లు, పేలు లేదా గజ్జి కనిపించాయి: క్వారంటైన్ షెడ్డులో ఉన్న {tag}కు మందు సీసా మీద రాసినట్టు మందు వేయండి (నిండు చూడి మేకకు అవి ఉన్న చోట మాత్రమే), చికిత్సగా నమోదు చేయండి",
+  "taskGen.quarantine_one_skin_repeat":
+    "క్వారంటైన్ షెడ్డులో ఉన్న {tag}కు చర్మ పరాన్నజీవుల చికిత్స మళ్లీ, చివరిసారి తర్వాత 14 రోజులకు (నిండు చూడి మేకకు అవి ఉన్న చోట మాత్రమే): చికిత్సగా నమోదు చేయండి",
+  "taskGen.quarantine_tick_fever_treatment_anaplasma":
+    "గోమారి జ్వరం (అనాప్లాస్మా): పశువైద్యుడు రాసిచ్చిన చికిత్స (ఆక్సిటెట్రాసైక్లిన్: ఎక్కువ రోజులు పనిచేసే రకం ఒక డోసు, లేదా 3 నుంచి 5 రోజులు రోజుకు ఒక డోసు), చికిత్సగా నమోదు చేయండి: {tags}",
+  "taskGen.quarantine_dung_counts_moved":
+    "పురుగుల గుడ్ల లెక్క: 14 లేదా ఎక్కువ రోజుల క్రితం నులిపురుగుల మందు వేసిన ప్రతి మేక పేడ నమూనా, దాని సొంత నంబరు వేసిన డబ్బాలో, ల్యాబ్‌కు",
+  "taskGen.quarantine_rescan_missed": "పశువైద్యుడు: ఇంకా స్కాన్ చేయని మేకకు చూడి స్కాన్: {tags}",
+  "taskGen.quarantine_resample_first_dung":
+    "సంతానోత్పత్తికి ఉంచిన పోతుకు జోన్స్ వ్యాధి పరీక్ష (PCR) కోసం పేడ నమూనా: {tags}",
+  "taskGen.quarantine_kid_scours_vet":
+    "ఈరోజే పశువైద్యుడు: కొన్న పిల్ల {tag}కు విరేచనాలు: వెంటనే పేడ నమూనా, కాక్సిడియా మందు, నీళ్లు–లవణాలు",
+  "taskGen.quarantine_kid_scours_vet_pen":
+    "ఈరోజే పశువైద్యుడు: కొన్న పిల్ల {tag}కు విరేచనాలు: వెంటనే పేడ నమూనా, కాక్సిడియా మందు, నీళ్లు–లవణాలు; రెండు లేదా ఎక్కువ పిల్లలకు విరేచనాలు ఉన్నాయి కాబట్టి దొడ్డి మొత్తానికి మందు ఇవ్వండి",
+  "taskGen.quarantine_kid_scours_vet_age_unknown":
+    "ఈరోజే పశువైద్యుడు: {tag}కు విరేచనాలు, ఆమె వయసు తెలియదు: ముందు వయసు అడగండి; 3 వారాల నుంచి 6 నెలల పిల్లకు వెంటనే పేడ నమూనా, కాక్సిడియా మందు, నీళ్లు–లవణాలు ఇవ్వాలి",
+  "taskGen.quarantine_scan_review_much_earlier":
+    "పశువైద్యుడు: స్కాన్ ప్రకారం {tag} చూడి ఆమె రికార్డు లేదా రాక పరీక్ష కంటే చాలా తక్కువ రోజులది: స్కాన్ సరైందని నిర్ధారించండి, లేదా సరైన రోజు నమోదు చేయండి",
+  "taskGen.herd_test_sample_why": "పశువైద్యుడు: {tag} నుంచి {tests} కోసం నమూనా ({why})",
+  "taskGen.leave_pregnancy_pen": "{tag} చూడి కాదని తేలింది: ఆమెను {bucket} దొడ్డికి మార్చండి",
+  "quarantine.askReason.NOT_SURE": "చివరి స్కాన్‌లో తేలలేదు",
+  "quarantine.askReason.MISSED": "గతసారి నమూనా తీయలేదు",
+  "quarantine.askReason.UNREADABLE": "చివరి నమూనా ఫలితం రాలేదు",
+  "quarantine.askReason.VOIDED": "చివరి నమూనా వేరే మేకది, లేదా రద్దయింది",
+  "quarantine.askReason.ELISA_POSITIVE": "జోన్స్ రక్త పరీక్ష పాజిటివ్; పేడ పరీక్షే నిర్ధారిస్తుంది",
+  "quarantine.askReason.ELISA_POSITIVE_PCR_NEGATIVE":
+    "జోన్స్ రక్త, పేడ పరీక్షల ఫలితాలు వేరుగా ఉన్నాయి: రెండూ మళ్లీ",
+  "quarantine.askReason.POOL_POSITIVE": "ఆమె పేడ ఉన్న కలిపిన నమూనా పాజిటివ్",
+  "quarantine.askReason.POOL_UNREADABLE": "ఆమె పేడ ఉన్న కలిపిన నమూనా ఫలితం రాలేదు",
+  "quarantine.askReason.POOL_VOIDED": "ఆమె పేడ ఉన్న కలిపిన నమూనా రద్దయింది",
+  "quarantine.askReason.SUSPECT_SIX_MONTHS": "జోన్స్ అనుమానం ఉన్న మేక, విడుదలైన 6 నెలల తర్వాత",
+  "quarantine.askReason.COHORT_RETEST": "బ్రూసెల్లోసిస్ పాజిటివ్ మేకతో ఒకే షెడ్డులో ఉంది",
+  "quarantine.askReason.KEPT_FOR_BREEDING": "సంతానోత్పత్తికి ఉంచిన, కొన్న పోతు",
+  "quarantine.askReason.BEFORE_BREEDING":
+    "కొన్న మేకను బ్రూసెల్లోసిస్ పరీక్ష నెగటివ్ వచ్చాకే దాటించాలి",
+  "quarantine.askReason.AFTER_KIDDING":
+    "మీ సొంత మంద బ్రూసెల్లోసిస్ పరీక్ష, ఈత లేదా చూడి పోయిన 30 రోజుల తర్వాత",
+  "quarantine.askReason.AFTER_A_MATING": "బ్రూసెల్లోసిస్ నెగటివ్ పరీక్ష లేని కొన్న మేకతో దాటింది",
+  "tasks.results": "ఫలితాలు",
+  "tasks.skip.skinTreatmentHint":
+    "14 రోజుల తర్వాత చేయాల్సిన రెండో చికిత్స కూడా రద్దవుతుంది: మిగిలిన గోమార్లు, పేలు లేదా గజ్జి షెడ్డంతా పాకుతాయి. మేకలకు ఇప్పటికే చికిత్స అయి ఉంటే, లేదా పశువైద్యుడు చెబితేనే వదిలేయండి.",
+  "tasks.recordTreatmentHintSkinRepeat":
+    "చేయాల్సిన రోజు ముందు 5 నుంచి 10 మేకలను మందులో ముంచండి, వాటిని ఒక రోజు గమనించండి; మిగతా వాటిని మర్నాడు ముంచండి. ఇందులో ఉన్న ప్రతి మేకను నమోదు చేసి, పూర్తయింది నొక్కండి.",
+  "tasks.recordOpensOn": "{date}కు ముందు కాదు: చివరి చికిత్స అయి 14 రోజులు కావాలి.",
+  "tasks.openGoat": "మేక పేజీ తెరవండి",
+  "tasks.openGoatHint": "పశువైద్యుడు చూసినది మేక పేజీలో నమోదు చేయండి.",
+  "tasks.recordPregnancy": "చూడిని నమోదు చేయండి",
+  "tasks.recordPregnancyHint": "ఆమె చూడి నమోదు కాగానే ఈ పని పూర్తవుతుంది.",
+  "common.needsConnection":
+    "సిగ్నల్ లేదు: ఇది నమోదు కావాలంటే సిగ్నల్ ఉండాలి. మీరు రాసినవి ఇక్కడే ఉంటాయి; సిగ్నల్ వచ్చాక సేవ్ చేయండి.",
+  "quarantine.list.left": "ఇప్పుడు ఈ జాబితాలో లేనివి: {tags}",
+  "quarantine.list.joined": "ఈ జాబితాలో కొత్తగా చేరినవి: {tags}",
+  "quarantine.list.typedKept":
+    "మిగతా వాటికి మీరు రాసినవి అలాగే ఉన్నాయి. జాబితా చూసి మళ్లీ సేవ్ చేయండి.",
+  "labTest.page.waitingTitle": "ల్యాబ్ ఫలితాల కోసం వేచి ఉన్నవి",
+  "labTest.page.waitingDescription":
+    "ఇంకా ఫలితం రాని ప్రతి నమూనా. ల్యాబ్ చెప్పగానే ఆ ఫలితాన్ని ఇక్కడ నమోదు చేయండి.",
+  "labTest.page.waitingNone": "ల్యాబ్‌లో ఏ నమూనా లేదు",
+  "labTest.page.waitingNoneHint":
+    "నమూనా తీసిన రోజు నుంచి దాని ఫలితం నమోదయ్యే వరకు ఇక్కడ కనిపిస్తుంది.",
+  "labTest.page.waitingCount": "వేచి ఉన్న నమూనాలు: {count}",
+  "labTest.page.quarantineBatches": "క్వారంటైన్‌లో ఉన్న బ్యాచ్‌లు",
+  "labTest.page.savedWaiting":
+    "సేవ్ అయింది. ల్యాబ్ చెప్పాక ప్రతి ఫలితాన్ని కింద దాని నమూనా దగ్గర నమోదు చేయండి. ఈ పేజీని ఆరోగ్యం పేజీలోని 'ల్యాబ్ ఫలితాల కోసం వేచి ఉన్నవి' నుంచి, లేదా పూర్తయిన పని నుంచి మళ్లీ తెరవవచ్చు.",
+  "labTest.page.leftSince": "(తర్వాత వెళ్లిపోయింది)",
+  "labTest.page.lateTitle": "మేక వెళ్లిపోయే ముందు తీసిన నమూనాలు",
+  "labTest.page.lateHint":
+    "మేక చనిపోవడం లేదా వెళ్లిపోవడంతో యాప్ ఈ పనులను మూసివేసింది. అంతకు ముందు నమూనా తీసి ఉంటే, ఇక్కడ నమోదు చేయండి.",
+  "labTest.page.lateBy": "{date} లోపు తీసినవి",
+  "labTest.page.lateOpen": "నమూనా నమోదు చేయండి",
+  "labTest.page.lateUntil":
+    "మేక వెళ్లిపోవడంతో యాప్ ఈ పనిని మూసివేసింది. {date} లోపు తీసిన నమూనాను ఇప్పటికీ నమోదు చేయవచ్చు: దాని వరుసను టిక్ చేయండి.",
+  "labTest.page.firstDay": "ఇంకా ఏ మేకకూ సమయం కాలేదు: మొదటి నమూనా {date}న తీయవచ్చు.",
+  "labTest.page.visitOn":
+    "{date}న జరిగిన 30వ రోజు పశువైద్యుడి సందర్శన రద్దయింది. దాని నమూనాలు, స్కాన్‌లు అలాగే ఉన్నాయి: ఆ రోజుకు సంబంధించిన ప్రశ్నకు మళ్లీ జవాబివ్వండి.",
+  "labTest.page.beforeDrench": "ఈ పేడ నులిపురుగుల మందు వేయక ముందు తీసిందా? *",
+  "labTest.page.beforeDrenchHint":
+    "ఈరోజు నులిపురుగుల మందు వేసే రోజు. మందు వేయక ముందు తీసిన పేడే మేకలు ఏ పురుగులతో, జలగలతో వచ్చాయో చెబుతుంది.",
+  "labTest.page.gestationQuestion":
+    "{days} రోజులు సరైనదేనా? ఆమె రికార్డు, రాక పరీక్ష లేదా వేరే స్కాన్ ప్రకారం చూడి చాలా ఎక్కువ రోజులది.",
+  "labTest.page.gestationRight": "అవును, {days} రోజులు సరైనదే",
+  "labTest.page.gestationUnconfirmed":
+    "{tag}: స్కాన్‌లోని {days} రోజులు సేవ్ అయింది, కానీ నిర్ధారించే వరకు ఆమె తేదీలేవీ మారవు. ఆమె రికార్డులు చూడమని పశువైద్యుడిని అడిగాం.",
+  "labTest.page.eyelid": "కనురెప్ప రంగు (ఫామాచా, 1 నుంచి 5)",
+  "labTest.page.eyelidInvalid": "1 (ఎరుపు) నుంచి 5 (తెలుపు) వరకు ఒక అంకె",
+  "labTest.page.bodyScore": "శరీర స్థితి స్కోరు (1 నుంచి 5)",
+  "labTest.page.bodyScoreInvalid": "1 నుంచి 5 వరకు, ఒక దశాంశం వరకే (2.5)",
+  "labTest.page.johnesPool": "యజమాని: 2 నుంచి 5 మేకల పేడ కలిపి ఒకే జోన్స్ పరీక్ష",
+  "labTest.page.johnesPoolHint":
+    "ఒక్కో మేకకు విడి పరీక్ష కంటే తక్కువ ఖర్చు. కలిపిన నమూనా పాజిటివ్ వస్తే, అందులోని ప్రతి మేక సొంత పేడ నమూనా అడుగుతాం.",
+  "labTest.page.johnesPoolTwo": "కనీసం 2 మేకలను ఎంచుకోండి, లేదా ఏదీ ఎంచుకోవద్దు",
+  "labTest.page.inJohnesPool": "(యజమాని కలిపిన నమూనాలో ఉంది)",
+  "quarantine.finding.LATE_PREGNANT": "నిండు చూడిగా కనిపిస్తోంది",
+  "quarantine.batch.lookStands":
+    "ఎన్ని రోజుల చూడో పశువైద్యుడు చెప్పే వరకు, లేదా ఇది తప్పని తేల్చే వరకు PPR టీకా, లెవామిసోల్ వద్దు",
+  "quarantine.batch.clearLook": "అలా కనిపించడం తప్పు",
+  "quarantine.batch.clearLookHint":
+    "పశువైద్యుడు చూశారు: ఆమె నిండు చూడి కాదు. పశువైద్యుడి రెఫరెన్స్ రాయండి.",
+  "quarantine.batch.leftOn": "{date}న వెళ్లిపోయింది",
+  "quarantine.batch.johnesSuspect": "జోన్స్ అనుమానం: విడుదలైన 6 నెలలకు రెండు పరీక్షలూ మళ్లీ",
+  "quarantine.batch.pregnantDay": "చూడి, అంచనా ప్రకారం {days}వ రోజు",
+  "quarantine.batch.pregnant": "చూడి, అంచనా ప్రకారం",
+  "quarantine.batch.howFarOn": "ఎన్ని రోజుల చూడి?",
+  "quarantine.batch.estimateWrong": "అంచనా తప్పు",
+  "quarantine.batch.visitScores":
+    "30వ రోజు సందర్శన: కనురెప్ప రంగు {famacha}, శరీర స్థితి స్కోరు {bcs}",
+  "quarantine.batch.enterResult": "ఫలితం నమోదు చేయండి",
+  "quarantine.batch.pooledSamples": "కలిపిన పేడ నమూనాలు",
+  "quarantine.batch.recordCorrected": "సరిచేసిన రాక పరీక్ష నమోదు చేయండి",
+  "quarantine.batch.voidArrivalHint":
+    "ఈ పరీక్షలో నమోదైనవన్నీ దీనితో రద్దవుతాయి. తర్వాత సరిచేసిన పరీక్ష నమోదు చేయండి: పాత విలువలు అందులో ఉంటాయి, నిజంగా మారిన వాటికే కొత్త పని వస్తుంది.",
+  "quarantine.inspection.voidVisitHint":
+    "పోతులు వేరుగా ఉన్నాయా అన్న జవాబు మాత్రమే రద్దవుతుంది. ఆ రోజు రక్త నమూనాలు, స్కాన్‌లు అలాగే ఉంటాయి; ఆ జవాబు కోసం సందర్శన పని మళ్లీ తెరుచుకుంటుంది.",
+  "quarantine.leaveOut.open": "మేకలను వదిలేయండి",
+  "quarantine.leaveOut.title": "ఈ చికిత్స నుంచి మేకలను వదిలేయండి",
+  "quarantine.leaveOut.goats": "ఏ మేకలు? *",
+  "quarantine.leaveOut.reason":
+    "ఎందుకు? (మందు సీసా మీద రాసిన వయసు కంటే చిన్నది, పశువైద్యుడి మాట) *",
+  "quarantine.leaveOut.againOn": "మళ్లీ అడగాల్సిన తేదీ (ఖాళీగా ఉంచవచ్చు)",
+  "quarantine.leaveOut.againHint":
+    "ఆ రోజు వాటికి విడిగా పని వస్తుంది; మిగతా వాటి పని పూర్తి కావడానికి వీటి కోసం ఆగదు.",
+  "quarantine.leaveOut.neverHint": "తేదీ ఇవ్వకపోతే: వీటికి ఈ చికిత్స చేయము.",
+  "quarantine.leaveOut.save": "వదిలేయండి",
+  "quarantine.leaveOut.saved": "కారణంతో వదిలేశాం",
+  "quarantine.leaveOut.out": "{tag}ను వదిలేశాం: {reason}",
+  "quarantine.leaveOut.putOff": "{tag}కు {date}కు వాయిదా: {reason}",
+  "quarantine.estimate.stageTitle": "{tag} ఎన్ని రోజుల చూడి?",
+  "quarantine.estimate.stageHint":
+    "పశువైద్యుడు చూసి లేదా స్కాన్ చేసి చెప్పినది. ఈత తేదీ, ఈతకు ముందు టీకాలు, దొడ్డి దీని ప్రకారం మారతాయి.",
+  "quarantine.estimate.wrongTitle": "{tag} చూడి కాదు",
+  "quarantine.estimate.wrongHint":
+    "అంచనా మూసివేస్తాం. చూడి పోయినట్టు నమోదు కాదు, కాబట్టి గర్భస్రావం కోసం ఎవరూ వెతకరు. నిజంగా చూడి పోయి ఉంటే, దాన్ని సంతానోత్పత్తి పేజీలో నమోదు చేయండి.",
+  "quarantine.estimate.days": "ఆ రోజుకు ఎన్ని రోజుల చూడి *",
+  "quarantine.estimate.recordSays": "ఆమె రికార్డు ప్రకారం ఈరోజు {days}వ రోజు.",
+  "quarantine.estimate.seenOn": "పశువైద్యుడు చూసిన రోజు *",
+  "quarantine.estimate.reason": "పశువైద్యుడు చూసినది *",
+  "quarantine.estimate.save": "సవరణ సేవ్ చేయండి",
+  "quarantine.estimate.saved": "ఆమె చూడి రికార్డు సరిచేశాం",
+  "quarantine.arrival.fromVoided":
+    "{date} నాటి రాక పరీక్షను సరిచేస్తున్నారు: దానిలోని విలువలన్నీ ఇక్కడ ఉన్నాయి. తప్పుగా ఉన్నవి మాత్రమే మార్చండి.",
+  "quarantine.arrival.leftSince": "ఆ రోజు తర్వాత షెడ్డు నుంచి వెళ్లినవి",
+  "quarantine.arrival.leftSinceHint":
+    "ఆ రోజు అక్కడ ఉన్న మేకను నమోదు చేయవచ్చు, తప్పనిసరి కాదు. ఆమెలో ముందు కనిపించినవి రికార్డులో అలాగే ఉంటాయి.",
+  "quarantine.arrival.footbathDuty": "పనివాళ్లకు ఒక పని వస్తుంది: రేపు ఉదయం పాద స్నానం.",
+  "quarantine.arrival.sexesApartDuty":
+    "ఆడ మేకలతో ఒకే షెడ్డులో ఉన్న 4 నెలలు నిండిన ప్రతి మగ మేకకు ఈరోజే ఒక పని వస్తుంది: దాన్ని వేరే దొడ్డిలో ఉంచాలి.",
+  "health.review.notListedFirstDrenchRecent":
+    "{tag}: మొదటి నాలుగు మందులు {date}న వేశారు, ఇంకా 14 రోజులు కాలేదు; మళ్లీ వేయాలా అన్నది దాని సొంత పురుగుల గుడ్ల లెక్కను బట్టి తేలుతుంది",
+  "health.review.notListedBakridHold":
+    "{tag}: బక్రీద్‌కు ఉంచిన మేకపోతు, కాలేయపు జలగ గుడ్లు కనిపించలేదు; ముందు జాగ్రత్తగా ఇచ్చే ఈ మందు దీనికి వద్దు (ఇస్తే బక్రీద్‌కు అమ్మలేం)",
+  "health.review.treatedToday": "ఈరోజు చికిత్స చేశాం",
+  "health.form.earlyRepeatTitle": "ఇదే రకం మందుకు ఇది చాలా తొందర",
+  "health.form.earlyRepeatRow": "{tags}: చివరిసారి {last}న ఇచ్చారు; మళ్లీ {next} నుంచి ఇవ్వండి",
+  "quarantine.void.askAgain": "దీన్ని మళ్లీ అడగండి",
+  "quarantine.void.askAgainHint":
+    "ఆమెకు ఆ చికిత్స నిజానికి అవసరం లేకపోతే టిక్ తీసేయండి. కొత్తగా ఏమైనా కనిపిస్తే తప్ప మళ్లీ అడగము.",
+  "quarantine.void.asks": "క్వారంటైన్‌లో అడిగే పనులు:",
+  "quarantine.void.ask": "{duty} — {tags}, {date}న",
+  "quarantine.void.askNamed": "{duty}, {date}న",
+  "breeding.pregnancy.confirmedByLabel": "ఎన్ని రోజుల చూడో ఎవరు చెప్పారు?",
+  "breeding.pregnancy.confirmedBy.SELLER_WORD": "అమ్మిన వ్యక్తి",
+  "breeding.pregnancy.confirmedBy.VET": "పశువైద్యుడు చూసి చెప్పారు",
+  "breeding.pregnancy.confirmedBy.SCAN": "స్కాన్",
+  "breeding.pregnancy.confirmedByHint":
+    "అమ్మిన వ్యక్తి మాట ప్రకారం తేదీలు పెడతాం, కానీ వచ్చినప్పుడు నిండు చూడిగా కనిపించిన మేకకు పశువైద్యుడి మాట లేదా స్కాన్ కావాలి.",
+  "breeding.pregnancy.validation.confirmedBy":
+    "వచ్చినప్పుడు ఆమె నిండు చూడిగా కనిపించింది: ఇది ఎవరి మాటో ఎంచుకోండి",
+  "breeding.form.alreadyHappened":
+    "ఈ దాటు ఇప్పటికే జరిగింది, ఎవరూ అనుకుని చేయలేదు (ఒక పోతు తప్పించుకుని వచ్చింది)",
+  "breeding.form.alreadyHappenedHint":
+    "యజమాని మాత్రమే. నిజంగా కలిసిన రెండు మేకలను ఎంచుకోండి: ఏ ఆడ మేకైనా, ఏ మగ మేకైనా. దీనివల్ల అవి సంతానోత్పత్తికి తగినవి కావు; రెండింటికీ బ్రూసెల్లోసిస్ రక్త పరీక్ష అడుగుతాం.",
+  "quarantine.bar.BRUCELLOSIS_PENDING":
+    "ఆమె బ్రూసెల్లోసిస్ రక్త పరీక్ష ఇంకా పూర్తి కాలేదు: ఫలితం వచ్చే వరకు ఆగండి",
+  "quarantine.bar.GROUP_BRUCELLOSIS":
+    "బ్రూసెల్లోసిస్ పరీక్ష పూర్తి కాని లేదా పాజిటివ్ వచ్చిన మేకతో ఆమె ఒకే క్వారంటైన్ షెడ్డులో ఉంది: ఆ మేకకు లేదని తేలాక, లేదా 30 రోజుల తర్వాత ఆమె సొంత రక్త పరీక్ష నెగటివ్ వచ్చాక దాటించండి",
+  "quarantine.bar.JOHNES_PENDING": "ఆమె జోన్స్ పరీక్ష ఇంకా పూర్తి కాలేదు: ఫలితం వచ్చే వరకు ఆగండి",
+  "serverErrors.cullRefused":
+    "{tag} ఇప్పుడు బతికి ఉండగా ఫారం వదిలి వెళ్లకూడదు: {why}. ఆమెను లైసెన్స్ ఉన్న కబేళాకు పంపి దాని రెఫరెన్స్ రాయండి, లేదా చనిపోయిందని లేదా మందు ఇచ్చి చంపారని నమోదు చేయండి",
+  "serverErrors.cullRefused.BRUCELLOSIS_PENDING": "ఆమె బ్రూసెల్లోసిస్ రక్త పరీక్ష పూర్తి కాలేదు",
+  "serverErrors.cullRefused.GROUP_BRUCELLOSIS":
+    "బ్రూసెల్లోసిస్ పరీక్ష పూర్తి కాని లేదా పాజిటివ్ వచ్చిన మేకతో ({mates}) ఒకే క్వారంటైన్ షెడ్డులో ఉంది",
+  "serverErrors.cullRefused.JOHNES_PENDING": "ఆమె జోన్స్ పరీక్ష పూర్తి కాలేదు",
+  "serverErrors.cullRefused.PREGNANT": "ఆమె చూడి, పైగా మాంసానికి మాత్రమే పంపాల్సిన మేక",
+  "serverErrors.cullRefused.KID_UNDER_3_MONTHS":
+    "ఆమెకు 3 నెలల లోపు పిల్ల ఉంది, పైగా మాంసానికి మాత్రమే పంపాల్సిన మేక",
+  "serverErrors.cullRefused.OWN_AGE_UNDER_3_MONTHS": "ఆమె వయసు 3 నెలల లోపే",
+  "serverErrors.cullRefused.AGE_UNKNOWN": "ఆమె వయసు తెలియదు, పైగా మాంసానికి మాత్రమే పంపాల్సిన మేక",
+  "serverErrors.cullRefused.POSSIBLY_PREGNANT":
+    "ఆమె చూడి కావచ్చు, పైగా మాంసానికి మాత్రమే పంపాల్సిన మేక",
+  "serverErrors.recentTreatment":
+    "{tags}: ఇదే రకం మందు ఇచ్చి 14 రోజులు కాలేదు. {next} నుంచి మళ్లీ ఇవ్వండి, లేదా పశువైద్యుడు చెప్పారని టిక్ చేయండి",
+  "serverErrors.sampleListChanged":
+    "ఆ రోజు {tags} నుంచి నమూనా ఈ పనిలో ఇప్పుడు అడగడం లేదు: జాబితాను మళ్లీ చూడండి",
+  "serverErrors.poolBeforeDrenchRequired":
+    "కలిపిన పేడ నమూనా నులిపురుగుల మందు వేయక ముందు తీసిందా కాదా చెప్పండి",
+  "serverErrors.quarantineListChanged":
+    "ఈ నమోదు తెరిచి ఉన్నప్పుడు క్వారంటైన్ షెడ్డులోని మేకలు మారాయి. జాబితాను కింద మళ్లీ చూపించాం",
+  "serverErrors.skipNever.TEST":
+    "బ్రూసెల్లోసిస్ లేదా జోన్స్ పరీక్షను ఎప్పుడూ వదిలేయకూడదు: నమూనా తీయండి, లేదా దాని నమోదులో ఆ మేకకు కారణంతో 'ఈరోజు నమూనా లేదు' అని గుర్తించండి",
+  "serverErrors.skipNever.CLEARANCE":
+    "పశువైద్యుడు చూడటాన్ని ఎప్పుడూ వదిలేయకూడదు: పశువైద్యుడు మేక క్వారంటైన్ పేజీలో రెఫరెన్స్‌తో సరైందని నమోదు చేస్తారు",
+  "serverErrors.skipNever.REPORT":
+    "ఈ రాత నివేదికను ఎప్పుడూ వదిలేయకూడదు: పంపి, పని పూర్తయిందని గుర్తించండి",
+  "serverErrors.skipOwnerOnly": "క్వారంటైన్ పనిని యజమాని మాత్రమే, కారణంతో వదిలేయవచ్చు",
+  "serverErrors.cullNotPriced":
+    "{tag} క్వారంటైన్ నుంచి సాధారణ తొలగింపుగా వెళ్లింది: ఇప్పుడు దానికి ధర పెట్టలేరు. 45 రోజుల్లో డబ్బుకు వెళ్లే మేకను వెళ్లిన రోజే ధర, కొన్న వ్యక్తితో, లేదా లైసెన్స్ ఉన్న కబేళా, దాని రెఫరెన్స్‌తో నమోదు చేయాలి",
+  "quarantine.arrival.batchNote": "బ్యాచ్ మొత్తం గురించి గమనిక",
+  "quarantine.batch.arrivalNote": "వచ్చినప్పటి గమనిక: {note}",
+  "quarantine.batch.clearedOnDay": "పశువైద్యుడు చూసిన రోజు (ఖాళీగా ఉంచితే: ఈరోజు)",
+  "animals.create.forBreeding": "సంతానోత్పత్తికి ఉంచుకోవడానికి కొన్న మేకపోతు",
+  "animals.create.forBreedingHint":
+    "అప్పుడు క్వారంటైన్ మొదటి రోజు నుంచే దాని బ్రూసెల్లోసిస్, జోన్స్ పరీక్షలు పెడతాం",
+  "purchases.detail.quarantinePage": "ఈ బ్యాచ్ క్వారంటైన్ పేజీ తెరవండి",
+  "animalDetail.johnesSuspect":
+    "జోన్స్ అనుమానం: ఆమె రక్త పరీక్ష పాజిటివ్, పేడ పరీక్ష నెగటివ్ వచ్చాయి. క్వారంటైన్ నుంచి వదిలిన 6 నెలల తర్వాత రెండు పరీక్షలూ మళ్లీ చేయాలి",
 };
 
 export default te;

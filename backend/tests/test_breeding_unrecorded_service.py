@@ -55,6 +55,7 @@ from app.services.kidding import InputShapeError, KidSpec, record_kidding
 from app.utils import today, utcnow
 
 from .conftest import BACKEND_DIR, owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_breeding_extended import (
     fail_cycle,
     get_animal,
@@ -980,6 +981,9 @@ async def test_a_quarantine_abortion_leaves_her_in_quarantine_with_a_rebreed_pro
     bought = today() - timedelta(days=10)
     _batch, (doe_id,) = await buy_batch(client, owner, bought)
     br = await recorded(client, owner, doe_id, bought - timedelta(days=40), bought)
+    # quarantine-v2 round B, repair 5 (B3): only a doe tested negative is
+    # prompted for breeding.
+    await negative_rbpt(farm_id, doe_id, bought + timedelta(days=1))
     lost = await client.post(
         f"/api/breeding/{br['id']}/abort",
         json={"loss_date": iso(today()), "cause": "UNKNOWN"},

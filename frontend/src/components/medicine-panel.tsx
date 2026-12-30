@@ -69,6 +69,7 @@ import {
   doseDayState,
   doseText,
   doubledInRecord,
+  leftOutText,
   noteText,
   percentWv,
   prescriptionGaps,
@@ -281,6 +282,8 @@ export function MedicinePanel({
   // the record as it stands; while the check loads or after it failed none
   // of an earlier answer is shown (no ml, strength, hold, mark or caution).
   const ready = status === "ready" && check !== undefined && check.applies;
+  const leftOutNotes = ready ? (check.notes ?? []).filter((note) => note.kind === "LEFT_OUT") : [];
+  const otherNotes = ready ? (check.notes ?? []).filter((note) => note.kind !== "LEFT_OUT") : [];
   const pickedIds = new Set(products.map((product) => product.id));
   // A dose line always names a medicine picked now (or none, for a name
   // typed in the box): never another medicine's ml.
@@ -1068,9 +1071,24 @@ export function MedicinePanel({
         </div>
       ) : null}
 
-      {ready && (check.notes ?? []).length > 0 ? (
+      {leftOutNotes.length > 0 ? (
+        // quarantine-v2 round B, repair 7 (R58, R59, R61): whatever form she is
+        // recorded on, a goat somebody left out of this treatment is said so.
+        <ul
+          className="space-y-0.5 rounded border border-warning/50 bg-warning-tint px-2 py-1.5 text-sm font-medium text-warning-tint-foreground dark:border-warning/40"
+          role="note"
+          data-testid="medicine-left-out"
+          data-tone="warning"
+        >
+          {leftOutNotes.map((note) => (
+            <li key={note.animal_id ?? "*"}>{leftOutText(t, note, formatDate)}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      {ready && otherNotes.length > 0 ? (
         <ul className="space-y-0.5 text-xs" data-testid="medicine-notes">
-          {(check.notes ?? []).map((note) => (
+          {otherNotes.map((note) => (
             <li key={`${note.kind}-${note.animal_id ?? "*"}`} className="flex items-start gap-1">
               <Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
               <span>

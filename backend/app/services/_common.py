@@ -157,8 +157,26 @@ async def _add_protocol_task(
     return task
 
 
+async def add_rebreed_duty(db: AsyncSession, farm_id: int, doe: Animal, due: date) -> Task:
+    """The re-breeding prompt itself."""
+    return await _add_task(
+        db,
+        farm_id,
+        f"Re-breed {doe.tag_number} (resting complete — flush window done)",
+        due,
+        TaskCategory.REBREED,
+        animal_id=doe.id,
+        title_key="rebreed",
+        title_args={"tag": doe.tag_number, "due_date": due.isoformat()},
+    )
+
+
 async def _schedule_rebreed(db: AsyncSession, farm_id: int, doe: Animal, due: date) -> None:
     """(Re-)date the doe's re-breeding prompt once her rest begins.
+
+    quarantine-v2 round B, repair 5: a doe that may not be bred (the one exit
+    rule, services/exits) gets no prompt, and an open one of hers is dropped;
+    services/rebreed gives it back once she may.
 
     Every RESTING entry that starts a rest — weaning, the no-survivor
     postpartum recovery, and a recorded abortion — funnels here. Dedupe is
@@ -188,17 +206,17 @@ async def _schedule_rebreed(db: AsyncSession, farm_id: int, doe: Animal, due: da
             .limit(1)
         )
     ).scalar_one_or_none()
+    from .exits import breeding_problem
+
+    if await breeding_problem(db, doe) is not None:
+        if existing is not None:
+            from .quarantine_steps import system_skip
+            from .rebreed import HELD_SKIP_REASON
+
+            system_skip(existing, HELD_SKIP_REASON)
+        return
     if existing is None:
-        await _add_task(
-            db,
-            farm_id,
-            f"Re-breed {doe.tag_number} (resting complete — flush window done)",
-            due,
-            TaskCategory.REBREED,
-            animal_id=doe.id,
-            title_key="rebreed",
-            title_args={"tag": doe.tag_number, "due_date": due.isoformat()},
-        )
+        await add_rebreed_duty(db, farm_id, doe, due)
     else:
         existing.due_date = due
         # Keep the localized render in step with the re-date: clients translate title_key with

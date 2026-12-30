@@ -49,6 +49,9 @@ _TODAY_MODULES = (
     "app.services.animals",
     "app.services.kidding",
     "app.services.breeding",
+    # Round B: the samples, results and arrival routes.
+    "app.api.test_results",
+    "app.api.quarantine",
 )
 
 

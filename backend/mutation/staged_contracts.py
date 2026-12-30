@@ -8555,7 +8555,7 @@ FUNCTION_ORACLES[("app/api/animals.py", "_close_protocol_left_without_quarantine
     _HEALTH_09 + "test_override_out_of_a_one_head_purchase_closes_its_protocol",
     _HEALTH_09 + "test_the_last_quarantine_kid_taken_out_closes_the_release_nobody_waits_for",
 )
-FUNCTION_ORACLES[("app/api/tasks.py", "_share_lock_task_batch")] = (
+FUNCTION_ORACLES[("app/api/tasks.py", "_lock_task_batch")] = (
     _HEALTH_09 + "test_a_skip_waiting_behind_a_dose_never_deadlocks_it",
     _HEALTH_09 + "test_the_skip_guard_takes_the_batch_row_before_the_duty_row",
 )
@@ -9198,7 +9198,7 @@ _MF_TICK_FUNCTIONS: dict[tuple[str, ...], tuple[str, ...]] = {
         _MF_RCK + "test_t34_the_verdicts",
         _MF_RCK + "test_t34_a_recheck_counted_only_after_never_fails",
     ),
-    ("_failure_follow_ups", "_amitraz_on_list"): (
+    ("failure_follow_ups", "_amitraz_on_list"): (
         _MF_RCK + "test_t35_a_failure_re_treats_the_pen_and_the_owner_buys_amitraz",
         _MF_RCK + "test_t35_no_buy_duty_with_amitraz_on_the_list_and_none_for_worked",
     ),
@@ -9228,7 +9228,7 @@ for _names, _oracles in _MF_TICK_FUNCTIONS.items():
 # medicine-fu-01 repair: a batch's tick duties carry no batch link, and a
 # failure after the release re-treats the pens its goats are in. Merged per
 # function (create_tick_check shares its tuple with fit_tags and _pen_label,
-# _failure_follow_ups with _amitraz_on_list: those keep theirs).
+# failure_follow_ups with _amitraz_on_list: those keep theirs).
 _MF_BATCH = "tests/test_medicine_fu_01_batch_protocol.py::"
 _MF_IND = "tests/test_medicine_fu_01_independent.py::"
 _MF_LINK = "tests/test_task_batch_link_writers.py::"
@@ -9240,7 +9240,7 @@ for _name, _extra in {
         _MF_IND
         + "test_a_pending_batch_tick_recheck_neither_holds_the_release_nor_strands_the_duty",
     ),
-    "_failure_follow_ups": (
+    "failure_follow_ups": (
         _MF_BATCH + "test_rb01_batch_tick_duties_name_the_batch_and_leave_the_protocol_alone",
         _MF_BATCH + "test_rb06_a_batch_retreat_is_skipped_by_the_manager_the_owner_and_the_tablet",
         _MF_BATCH + "test_rb07_a_record_void_after_a_batch_failure_frees_the_release",

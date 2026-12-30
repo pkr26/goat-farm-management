@@ -45,7 +45,12 @@ The rules, first match wins (``deferral_for``):
    MALE_KIDS stay. A weigh-in under 24 kg or a short withdrawal never ends a
    hold. A male of the lot the festival hold keeps that day (``lot_festival``,
    the one test FMD-first reads too) is the Bakrid guard's, never held here.
-6. PPR_LATE_PREGNANCY (Q17, Q14): no PPR from gestation day 90.
+6. PPR_LATE_PREGNANCY (Q17, Q14): no PPR from gestation day 90, nor (round B,
+   repairs 4 and 5) for a doe the vet marked visibly late pregnant at her
+   arrival check, whatever stage the seller gave, until an open scan, a kidding
+   or a loss since, a stage the vet or a scan gave, or the vet's cleared look
+   ends it (``LatePregnantLook``, services/quarantine_pregnancy): the dose is
+   then owed.
 7. PPR_POSSIBLE_PREGNANCY (Q17): a doe with an adult PPR dose gets none
    while she may be in kid.
 8. LIVE_VACCINE_POSSIBLE_PREGNANCY (CAL-GOAT-POX): no goat pox or anthrax
@@ -79,12 +84,14 @@ The rules, first match wins (``deferral_for``):
     dose still holds FMD 7 days.
 12. QUARANTINE_DRENCH_SPACING (quarantine-v2; register H08-GAP 'quarantine
     keeps 7 days'; R11): a goat in batch quarantine on the day judged gets no
-    PPR, Goat Pox, FMD, HS or CCPP (nor an unnamed vaccine) on or within 6
-    days after a drench (any macrocyclic lactone counts), on the farm's today
-    in the 6 days before a PENDING drench step listing her (owed from its due
-    date + 7, estimated), nor while her quarantine drench is owed (from her
-    batch's day 4 with no protocol drench since her purchase; owed once it is
-    given). Every list but a triggered one.
+    PPR, Goat Pox, FMD, HS or CCPP (nor an unnamed vaccine) on or within 6 days
+    after a drench (any macrocyclic lactone counts), on the farm's today in the
+    6 days before a PENDING drench step listing her, or before her own
+    re-drench after the shed's (owed from that day + 7, estimated), while a
+    fluke drench or re-drench listing her is overdue (from today + 7, repair
+    6), nor while her quarantine drench is owed (from her batch's day 4 with no
+    protocol drench since her purchase; owed once it is given). Every list but
+    a triggered one.
 13. RELEASED_TODAY (quarantine-v2; OD-18 3.3; R32): no vaccine on the day a
     goat moved out of QUARANTINE (the release joins open rounds that day);
     owed from the next day. Every list but a triggered one. Judged live
@@ -227,6 +234,9 @@ PURCHASE_OPEN_SCAN_MIN_DAY = 30
 # A recorded service, or a purchase, stops counting once no pregnancy from it
 # can still run: max_gestation_days (200) plus the 13 quiet days after.
 POSSIBLE_PREGNANCY_BOUND_DAYS = GOAT_PROFILE.max_gestation_days + POSTPARTUM_VACCINE_DELAY_DAYS - 1
+# Round B, repair 4: a doe visibly late pregnant is at day 100 or later
+# (PREGNANCY_LATE's day), so the look stops counting that much sooner.
+LATE_PREGNANT_LOOK_BOUND_DAYS = POSSIBLE_PREGNANCY_BOUND_DAYS - GOAT_PROFILE.pregnancy_late_day
 # Pregnancy programme 'Service to day 41': no herd-type vaccine before day 42.
 HERD_VACCINE_EARLY_PREGNANCY_DAYS = 42
 # Q14, Q17: no PPR from gestation day 90.
@@ -311,6 +321,32 @@ class Service:
 
     def ends(self) -> tuple[date | None, ...]:
         return (self.kidded_on, self.lost_on, self.failed_on)
+
+
+@dataclass(frozen=True)
+class LatePregnantLook:
+    """The vet's 'visibly late pregnant' tick on her live arrival check
+    (quarantine-v2 round B, repair 4; Q14: no levamisole from day 100, no PPR
+    from day 90): ``on`` the check's day; ``ended_on`` the first day after it
+    that settled it (an OPEN or not-pregnant scan, a kidding, a loss, a scan
+    or the vet's own record that dates her). Repair 5 (IR39): only evidence
+    ends it, and ``wrong`` says that evidence shows she never was late (she was
+    open, or the vet cleared the look, or a confirmed date puts her earlier):
+    then it held on no day. Her gestation day is unknown, so she counts as day
+    100 or later while the look is live, whatever the seller said: every rule
+    uses the later of the look and her record
+    (services/quarantine_pregnancy.late_pregnant_looks loads it)."""
+
+    on: date
+    ended_on: date | None = None
+    wrong: bool = False
+
+    def live_on(self, day: date) -> bool:
+        if self.wrong:
+            return False
+        if not self.on <= day <= self.on + timedelta(days=LATE_PREGNANT_LOOK_BOUND_DAYS):
+            return False
+        return self.ended_on is None or day < self.ended_on
 
 
 @dataclass(frozen=True)
@@ -410,6 +446,13 @@ class DeferralFacts:
     kiddings: tuple[date, ...] = ()
     losses: tuple[date, ...] = ()
     failed_scans: tuple[date, ...] = ()
+    # quarantine-v2 round B, repair 1 (IR12): the days of her certifying
+    # quarantine OPEN scans (test_results.certifying_open_scans), the only
+    # in-quarantine end of a possible-pregnancy guard (R20 (3)).
+    certified_open_scans: tuple[date, ...] = ()
+    # quarantine-v2 round B, repair 4: the vet saw her visibly late pregnant at
+    # her arrival check (None: never ticked, or the check was voided).
+    late_pregnant_look: LatePregnantLook | None = None
     # Her live PPR doses given at 6 months or older (or of unknown age), by
     # dose day: a seller's card dose counts.
     adult_ppr_dose_days: tuple[date, ...] = ()
@@ -478,7 +521,8 @@ class DeferralFacts:
     # quarantine), her drench dose days near the days judged (every live
     # drench record, a seller's included: the spacing is about her), the due
     # dates of the PENDING drench steps listing her (read on the farm's today
-    # only), the day her quarantine drench is owed from while it is owed (her
+    # only; one before it is overdue, and still owed), the day her quarantine
+    # drench is owed from while it is owed (her
     # batch's day 4, with no protocol drench since her purchase), and her
     # batch's release day (its day 45: the Bakrid rows on a batch list).
     quarantine_batch_id: int | None = None
@@ -1026,11 +1070,19 @@ def _ppr_late_pregnancy(judged: _Judged) -> Deferral | None:
     if judged.facts.sex != "F":
         return None
     service = open_service_on(judged.facts, judged.day)
-    if service is None:
-        return None
-    gestation_day = (judged.day - service.service_date).days
-    if gestation_day < LIVE_VACCINE_LATEST_GESTATION_DAY:
-        return None
+    gestation_day = (judged.day - service.service_date).days if service is not None else 0
+    if service is None or gestation_day < LIVE_VACCINE_LATEST_GESTATION_DAY:
+        # Repair 5 (IR39): the vet saw her late in pregnancy at arrival, whatever
+        # the seller's date says: owed when evidence ends the look (no date
+        # foretells it).
+        look = judged.facts.late_pregnant_look
+        if look is None or not look.live_on(judged.day):
+            return None
+        return Deferral(
+            DeferralReason.PPR_LATE_PREGNANCY,
+            None,
+            detail=_detail(variant="arrival_look", on=look.on.isoformat()),
+        )
     return Deferral(
         DeferralReason.PPR_LATE_PREGNANCY,
         pregnancy_give_from(service, judged.day),
@@ -1338,8 +1390,9 @@ def in_batch_quarantine_on(facts: DeferralFacts, day: date) -> bool:
 
 
 def _quarantine_drench_spacing(judged: _Judged) -> Deferral | None:
-    """quarantine-v2 (H08-GAP, R11): the three variants, the latest give_from
-    winning (an owed drench, which no date foretells, first of all)."""
+    """quarantine-v2 (H08-GAP, R11): the variants (a drench given, one listed for
+    her, one listed that is overdue), the latest give_from winning (her first
+    drench still owed, which no date foretells, first of all)."""
     facts, day = judged.facts, judged.day
     if not in_batch_quarantine_on(facts, day):
         return None
@@ -1367,13 +1420,16 @@ def _quarantine_drench_spacing(judged: _Judged) -> Deferral | None:
     if judged.on_today:
         reach = day + timedelta(days=QUARANTINE_DRENCH_SPACING_DAYS - 1)
         for due in facts.listed_drench_dues:
-            if day <= due <= reach:
+            if due <= reach:
+                # One whose day has passed is still owed: today at the earliest.
                 found.append(
                     Deferral(
                         DeferralReason.QUARANTINE_DRENCH_SPACING,
-                        due + gap,
+                        max(due, day) + gap,
                         estimated=True,
-                        detail=_detail(variant="listed", due=due.isoformat()),
+                        detail=_detail(
+                            variant="overdue" if due < day else "listed", due=due.isoformat()
+                        ),
                     )
                 )
     if not found:
@@ -1573,7 +1629,8 @@ DEFERRAL_RULES: tuple[DeferralRule, ...] = (
         "PPR, Goat Pox, FMD, HS, CCPP and an unnamed vaccine, for a goat in batch quarantine",
         _EXCEPT_TRIGGERED,
         "7 days after her drench (before a drench listing her in the next 6 days: 7 days "
-        "after its due date; while her quarantine drench is owed: once it is given)",
+        "after its due date; a fluke drench or re-drench whose day has passed: 7 days after "
+        "today until it is given; while her quarantine drench is owed: once it is given)",
     ),
     DeferralRule(
         DeferralReason.RELEASED_TODAY,

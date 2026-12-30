@@ -20,6 +20,11 @@
  * recheck, re-treat and buy duties and may move the farm's tick drug back; a
  * voided record given without its prescription skips the vet's review. The
  * preview and the result say so.
+ *
+ * quarantine-v2 round B, repair 5 (EC18): what the quarantine asks for again
+ * (a drench, a tick, mange or tick-fever treatment) is listed the same way,
+ * each duty with its goats and its day, before the void and after it; with
+ * the ask-again box unticked it is not asked, now or by a later sweep.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,6 +41,7 @@ import type {
   HealthEventVoidOut,
   HealthEventVoidPreviewOut,
   HealthVoidClosedDutyOut,
+  HealthVoidQuarantineDutyOut,
 } from "@/api/generated/models";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -57,7 +63,7 @@ import { unaskedMessageKey } from "@/lib/health-void";
 import { useLanguage, useT, type Language, type TFn } from "@/lib/i18n";
 import { invalidateFarmData } from "@/lib/query-invalidation";
 import { mapServerError } from "@/lib/server-error-phrases";
-import { programmeLabel } from "@/lib/task-title";
+import { programmeLabel, resolveTaskTitle } from "@/lib/task-title";
 import { toast } from "@/lib/toast";
 import { useSingleFlight } from "@/lib/use-single-flight";
 
@@ -144,6 +150,46 @@ function TickVoidLines({
         <p data-testid="health-void-prescription-reviews">{t("health.void.prescriptionReviewsClosed")}</p>
       ) : null}
     </>
+  );
+}
+
+/** The quarantine duties a void asks for (repair 5): what, whom and when. */
+function QuarantineDutyLines({
+  duties,
+  language,
+  t,
+}: {
+  duties: readonly HealthVoidQuarantineDutyOut[];
+  language: Language;
+  t: TFn;
+}) {
+  if (duties.length === 0) return null;
+  return (
+    <div data-testid="health-void-quarantine-duties">
+      <p>{t("quarantine.void.asks")}</p>
+      <ul className="list-disc space-y-1 pl-5">
+        {duties.map((duty, index) => {
+          const said = resolveTaskTitle(
+            {
+              title: duty.title,
+              title_key: duty.title_key ?? null,
+              title_args: (duty.title_args ?? {}) as Record<string, unknown>,
+              purchase_batch_id: null,
+            },
+            language,
+          );
+          const date = formatDate(duty.due_date, language);
+          const tags = duty.animal_tags ?? [];
+          return (
+            <li key={`${duty.title_key ?? duty.title}-${index}`}>
+              {tags.every((tag) => said.includes(tag))
+                ? t("quarantine.void.askNamed", { duty: said, date })
+                : t("quarantine.void.ask", { duty: said, date, tags: tags.join(", ") })}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -256,7 +302,10 @@ function VoidForm({
 
   const offersEntry = event.entry_id != null && entryCount > 1;
   const ready = preview !== null && previewScope === scope;
-  const offersAskAgain = ready && preview.catch_ups.length > 0;
+  const asksDuties = ready ? (preview.quarantine_duties ?? []) : [];
+  const keepsDuties = ready ? (preview.quarantine_duties_without_ask_again ?? []) : [];
+  const offersCatchUp = ready && preview.catch_ups.length > 0;
+  const offersAskAgain = offersCatchUp || asksDuties.length > keepsDuties.length;
   const holdsWithdrawal = ready && preview.withdrawal_until != null;
   const reasonMissing = reason.trim() === "";
   const canConfirm =
@@ -321,6 +370,7 @@ function VoidForm({
               )}
             </p>
           ))}
+          <QuarantineDutyLines duties={result.quarantine_duties ?? []} language={language} t={t} />
           <UnaskedLines lines={result.unasked} language={language} t={t} />
           <VetCheckLines duties={result.vet_checks_closed ?? []} t={t} />
           <TickVoidLines outcome={result} t={t} />
@@ -431,18 +481,25 @@ function VoidForm({
                       onCheckedChange={(checked) => setAskAgain(checked === true)}
                     />
                     <Label htmlFor="health-void-ask-again" className="font-normal">
-                      {t("health.void.askAgain", {
-                        component: askedComponents
-                          .map((name) => voidComponentLabel(name, language))
-                          .join(", "),
-                      })}
+                      {offersCatchUp
+                        ? t("health.void.askAgain", {
+                            component: askedComponents
+                              .map((name) => voidComponentLabel(name, language))
+                              .join(", "),
+                          })
+                        : t("quarantine.void.askAgain")}
                     </Label>
                   </div>
                   <p className="pl-6 text-xs text-muted-foreground">
-                    {t("health.void.askAgainHint")}
+                    {t(offersCatchUp ? "health.void.askAgainHint" : "quarantine.void.askAgainHint")}
                   </p>
                 </div>
               )}
+              <QuarantineDutyLines
+                duties={askAgain ? asksDuties : keepsDuties}
+                language={language}
+                t={t}
+              />
               <UnaskedLines
                 lines={askAgain ? preview.unasked : preview.unasked_without_ask_again}
                 language={language}

@@ -40,6 +40,8 @@ from ..services import (
     release_duty_display,
     require_farm_not_future,
 )
+from ..services.quarantine_settle import settle_quarantine
+from ..services.quarantine_steps import lock_quarantine
 from ..utils import today
 from ._shared import (
     TASK_LOADS,
@@ -199,6 +201,10 @@ async def create_batch(
                         f"range for this farm's species (0–{adult_cap:g} kg)"
                     ),
                 )
+        if payload.create_animals:
+            # quarantine-v2 round B, repair 5 (IR36): the ward before the new
+            # batch and its steps.
+            await lock_quarantine(db, farm.id)
         try:
             batch = await create_purchase_batch(
                 db,
@@ -251,6 +257,12 @@ async def create_batch(
                     else GENERATED_TAG_RACE_DETAIL
                 ),
             ) from None
+        if payload.create_animals:
+            # The new load shares the shed: it joins a repeat skin treatment
+            # still pending there (IR25).
+            await settle_quarantine(
+                db, farm.id, day=today(farm.timezone), actor_id=user.id, plan="NOTHING"
+            )
         return (await _batch_out(db, [batch]))[0]
 
     return await execute_idempotent(

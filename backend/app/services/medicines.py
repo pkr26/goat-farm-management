@@ -89,7 +89,7 @@ from .bakrid_guard import (
     qurbani_cohort,
     withdrawal_runs_into_bakrid,
 )
-from .breeding import open_pregnancy_days
+from .breeding import arrival_late_pregnant_looks, gestation_days_on, open_pregnancy_days
 from .health import (
     PRE_KIDDING_COUNTS_AS,
     PRE_KIDDING_ET_TEMPLATE,
@@ -1171,6 +1171,8 @@ async def _substance_cautions(
     farm_id: int,
     by_id: Mapping[int, Animal],
     rows: Mapping[int | None, RowFacts],
+    *,
+    on_the_day: bool = False,
 ) -> list[MedicineCaution]:
     """The cautions each row's GIVEN substances raise for its goat
     (salicylanilide spacing, the closantel limit, albendazole for females,
@@ -1191,7 +1193,10 @@ async def _substance_cautions(
     on the row's last dose day; a salicylanilide given on more than one day
     of the course repeats itself under 21 days; and each day of this
     course and of every earlier one is a closantel dose for the yearly
-    limit."""
+    limit.
+
+    ``on_the_day`` (services/drench_exclusions): a dose already given is judged,
+    so a pregnancy that ended after it still counts on its day."""
     giving = [row for row in rows.values() if row.animal_id in by_id and row.substances]
     if not giving:
         return []
@@ -1231,7 +1236,8 @@ async def _substance_cautions(
     # Albendazole's open pregnancy and levamisole's gestation on each row's
     # last dose day: one statement per distinct last dose day (one in
     # practice: a record's rows share their dose days unless amprolium's
-    # standard course lengthens some), none when no row gives either drug.
+    # standard course lengthens some), and one for the arrival checks' late
+    # pregnancies; none when no row gives either drug.
     pregnant_rows = [
         row
         for row in giving
@@ -1240,8 +1246,9 @@ async def _substance_cautions(
         & {"albendazole", *ref.IMIDAZOTHIAZOLES, *ref.TICK_FEVER_PREGNANCY_DRUGS}
     ]
     pregnancy_on: dict[date, dict[int, int]] = {}
+    gestation_days = gestation_days_on if on_the_day else open_pregnancy_days
     for day in sorted({row.last_dose for row in pregnant_rows}):
-        pregnancy_on[day] = await open_pregnancy_days(
+        pregnancy_on[day] = await gestation_days(
             db,
             farm_id,
             [
@@ -1251,6 +1258,13 @@ async def _substance_cautions(
             ],
             day,
         )
+    # quarantine-v2 round B, repair 4 (register day 4: 'not for a doe at day
+    # 100+ or with a filling udder'): a doe the vet marked visibly late
+    # pregnant at arrival counts as late, whatever her record says (repair 5,
+    # IR39: the later of the two stages decides), until evidence ends the look.
+    looks = await arrival_late_pregnant_looks(
+        db, farm_id, [row.animal_id for row in pregnant_rows if row.animal_id is not None]
+    )
     for row in giving:
         animal = by_id[row.animal_id] if row.animal_id is not None else None
         if animal is None:
@@ -1259,6 +1273,8 @@ async def _substance_cautions(
         span = (row.first_dose, row.last_dose)
         past = by_animal.get(animal.id, [])
         pregnancy = pregnancy_on.get(row.last_dose, {})
+        look = looks.get(animal.id)
+        looks_late = look is not None and look.live_on(row.last_dose)
         course: dict[str, str | int] = (
             {"course_days": row.course_days} if row.last_dose > row.first_dose else {}
         )
@@ -1316,6 +1332,7 @@ async def _substance_cautions(
             gestation = pregnancy.get(animal.id)
             if animal.sex == "F" and (
                 (gestation is not None and gestation >= ref.NO_LEVAMISOLE_FROM_GESTATION_DAY)
+                or looks_late
                 or animal.current_bucket in ref.NO_LEVAMISOLE_BUCKETS
             ):
                 params = {"gestation_day": gestation, **course} if gestation is not None else {}
@@ -1338,15 +1355,19 @@ async def _substance_cautions(
         if same_day is not None:
             cautions.append(MedicineCaution("IMIDOCARB_SAME_DAY", animal.id, same_day))
         # medicine-fu-01: buparvaquone or imidocarb for a doe in an open
-        # pregnancy (read on the row's last dose day).
+        # pregnancy (read on the row's last dose day), or one the vet saw late
+        # in pregnancy at arrival (repair 4: no gestation day to name).
         fever_drugs = ref.ordered(given & set(ref.TICK_FEVER_PREGNANCY_DRUGS))
         gestation = pregnancy.get(animal.id)
-        if fever_drugs and animal.sex == "F" and gestation is not None:
+        if fever_drugs and animal.sex == "F" and (gestation is not None or looks_late):
             cautions.append(
                 MedicineCaution(
                     "TICK_FEVER_PREGNANCY",
                     animal.id,
-                    {"substance": fever_drugs[0], "gestation_day": gestation},
+                    {
+                        "substance": fever_drugs[0],
+                        **({"gestation_day": gestation} if gestation is not None else {}),
+                    },
                 )
             )
     return cautions
@@ -1943,6 +1964,58 @@ async def latest_weights(
         )
     ).all()
     return {int(animal_id): (Decimal(str(kg)), day) for animal_id, kg, day in rows}
+
+
+# quarantine-v2 round B, repair 1 (IR11): where a dose line's weight came from.
+WEIGHT_SOURCE_ARRIVAL_CHECK = "ARRIVAL_CHECK"
+WEIGHT_SOURCE_WEIGHED = "WEIGHED"
+WEIGHT_SOURCE_BATCH_ESTIMATE = "BATCH_ESTIMATE"
+WEIGHT_SOURCE_ENTRY = "ENTRY"
+_BATCH_ESTIMATE_NOTE = "Estimated from purchase batch average"
+_ENTRY_NOTES = frozenset({"Entry weight", "Arrival weight (individual)"})
+
+
+async def latest_weights_and_sources(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int], on: date
+) -> tuple[dict[int, tuple[Decimal, date]], dict[int, str]]:
+    """Each goat's latest weight on or before ``on`` (latest_weights' row, in
+    the same one DISTINCT ON statement) and where it came from: ARRIVAL_CHECK
+    (the quarantine arrival check), BATCH_ESTIMATE (a purchase stub's batch
+    average), ENTRY (a weight given when the goat was entered or bought) or
+    WEIGHED."""
+    if not animal_ids:
+        return {}, {}
+    rows = (
+        await db.execute(
+            select(
+                WeightRecord.animal_id,
+                WeightRecord.weight_kg,
+                WeightRecord.date,
+                WeightRecord.notes,
+                WeightRecord.quarantine_goat_check_id,
+            )
+            .where(
+                WeightRecord.farm_id == farm_id,
+                WeightRecord.animal_id.in_(sorted(set(animal_ids))),
+                WeightRecord.date <= on,
+            )
+            .order_by(WeightRecord.animal_id, WeightRecord.date.desc(), WeightRecord.id.desc())
+            .distinct(WeightRecord.animal_id)
+        )
+    ).all()
+    weights: dict[int, tuple[Decimal, date]] = {}
+    sources: dict[int, str] = {}
+    for animal_id, kg, day, notes, check_id in rows:
+        weights[int(animal_id)] = (Decimal(str(kg)), day)
+        if check_id is not None:
+            sources[int(animal_id)] = WEIGHT_SOURCE_ARRIVAL_CHECK
+        elif notes == _BATCH_ESTIMATE_NOTE:
+            sources[int(animal_id)] = WEIGHT_SOURCE_BATCH_ESTIMATE
+        elif notes in _ENTRY_NOTES:
+            sources[int(animal_id)] = WEIGHT_SOURCE_ENTRY
+        else:
+            sources[int(animal_id)] = WEIGHT_SOURCE_WEIGHED
+    return weights, sources
 
 
 def dose_lines(

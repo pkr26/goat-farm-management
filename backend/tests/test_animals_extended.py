@@ -3380,8 +3380,9 @@ async def test_purchase_batch_detail_shows_exit_narratives_by_the_same_rule(
 ) -> None:
     """A purchase batch's detail lists its animals as AnimalOut for readers
     who hold animals.view, so it follows the profile's rule: a goat that
-    died in quarantine, one culled there and one sold after the owner took
-    it out of quarantine early."""
+    died in quarantine, one sold and one culled for money after the owner took
+    them out of quarantine early (quarantine-v2 round B, repair 5, B2: a cull
+    with a price or a buyer is a sale, so it waits for the quarantine too)."""
     owner = await owner_with_farm(client)
     batch = await client.post(
         "/api/purchases/new",
@@ -3408,16 +3409,17 @@ async def test_purchase_batch_detail_shows_exit_narratives_by_the_same_rule(
     assert set(ids) == set(EXIT_NARRATIVES), ids
     # A sale needs the goat out of quarantine: the owner's override, while
     # the batch's protocol is untouched.
-    released = await client.post(
-        f"/api/animals/{ids['SOLD']}/move",
-        json={
-            "to_bucket": "FOUNDATION",
-            "reason": "Quarantined at the seller's farm",
-            "history_override": True,
-        },
-        headers=owner,
-    )
-    assert released.status_code == 200, released.text
+    for status in ("SOLD", "CULLED"):
+        released = await client.post(
+            f"/api/animals/{ids[status]}/move",
+            json={
+                "to_bucket": "FOUNDATION",
+                "reason": "Quarantined at the seller's farm",
+                "history_override": True,
+            },
+            headers=owner,
+        )
+        assert released.status_code == 200, released.text
     await record_exits(client, owner, ids)
 
     readers: dict[str, tuple[dict[str, str], set[str]]] = {

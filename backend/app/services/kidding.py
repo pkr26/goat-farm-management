@@ -408,6 +408,11 @@ async def record_kidding(
     pre-kidding dose gave ET only (_add_owed_doses_after_kidding); a dam with
     no live kid gets 14 daily udder checks (add_dry_off_udder_checks).
 
+    quarantine-v2 round B (repairs 3 and 4; R34 (4), R45 (4)): a live kid of a
+    dam kept for slaughter only, or born in the quarantine ward beside a
+    confirmed Johne's positive, carries the MEAT_ONLY_LITTER bar from birth,
+    the kidding entered on the day or late (services/bars.settle_litter_bars).
+
     Only a confirmed, not-yet-delivered pregnancy of an ACTIVE doe can deliver:
     a sold/dead doe must not "deliver" new stock onto the farm. The kidding
     date must imply a plausible gestation (goats ~150 days) — the accepted
@@ -878,6 +883,15 @@ async def record_kidding(
         pre_kidding_dose_pending=pre_kidding_dose_pending,
         in_quarantine=in_quarantine,
     )
+    if alive_count:
+        # quarantine-v2 round B (R34 (4), R45 (4); OD-19 parts 5 and 6): a
+        # kid of a goat kept for slaughter only, or born in the ward beside a
+        # confirmed Johne's positive, is meat only from birth, as a kid born
+        # before the result is (MEAT_ONLY_LITTER, services/bars). Repair 4:
+        # whatever pen the doe is in by now, a late entry included.
+        from .bars import settle_litter_bars
+
+        await settle_litter_bars(db, doe, created_by_id)
     await db.flush()
     return record
 

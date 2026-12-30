@@ -40,6 +40,7 @@ from ..models import (
 from ..models.helpers import (
     QUARANTINE_ET_FOLLOW_UP_TITLE,
     QUARANTINE_GOAT_LIST_PHRASES,
+    QUARANTINE_GOAT_LIST_VARIANT_PHRASES,
     QUARANTINE_TT_FOLLOW_UP_TITLE,
 )
 from ..models.medicine_reference import RESERVE_CODES
@@ -127,6 +128,7 @@ _FIXED_PHRASE_TITLES = (
     POST_KIDDING_TT_TITLE,
     PREMONSOON_ET_ROUND_TITLE,
     *QUARANTINE_GOAT_LIST_PHRASES,
+    *QUARANTINE_GOAT_LIST_VARIANT_PHRASES,
 )
 
 # Herd-level VACCINE rounds whose programme items are server-owned data, not

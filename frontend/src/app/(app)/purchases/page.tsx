@@ -31,7 +31,7 @@ import { PaginationControls } from "@/components/pagination-controls";
 import { InlineLoading, PageSkeleton, TableSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -316,12 +316,14 @@ function BatchDetailDialog({
   batchId,
   listOffset,
   canViewAnimals,
+  canViewHealth,
   onClose,
 }: {
   batchId: number | null;
   /** The batch list's page, so an animal's back link returns to it. */
   listOffset: number;
   canViewAnimals: boolean;
+  canViewHealth: boolean;
   onClose: () => void;
 }) {
   // Bucket short labels are shared, so
@@ -408,6 +410,20 @@ function BatchDetailDialog({
                   {t("purchases.detail.purposeSire")}
                 </p>
               )}
+              {canViewHealth ? (
+                // quarantine-v2 round B, repair 5: the batch's quarantine page
+                // (its goats' findings, samples, results and steps).
+                <Link
+                  href={withReturnTo(
+                    `/health/quarantine/${detail.batch.id}`,
+                    batchReturnPath(detail.batch.id, listOffset),
+                  )}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  data-testid="batch-quarantine-link"
+                >
+                  {t("purchases.detail.quarantinePage")}
+                </Link>
+              ) : null}
               {releasePenText && (
                 <div className="space-y-1">
                   <p data-testid="batch-release-pen" className="text-sm font-medium">
@@ -932,6 +948,7 @@ function PurchasesPageContent({ perms }: { perms: PermissionsState }) {
         batchId={detailId}
         listOffset={offset}
         canViewAnimals={canViewAnimals}
+        canViewHealth={can("health.view")}
         onClose={closeDetail}
       />
 

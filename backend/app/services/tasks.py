@@ -2,10 +2,11 @@
 
 # MAX_RECUR_DAYS lives in models.py.
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ from ..core.config import get_settings
 from ..models import (
     GOAT_PROFILE,
     MAX_RECUR_DAYS,
+    QUARANTINE_RELEASE_MALES_TITLE_KEY,
     QUARANTINE_STEP_BY_KEY,
     Animal,
     AnimalStatus,
@@ -62,7 +64,11 @@ from .animals import (
     move_animal,
 )
 from .breeding import (
+    LEAVE_PREGNANCY_PEN_KEY,
     PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD,
+    PREGNANCY_PENS,
+    doe_has_open_breeding,
+    pen_after_no_pregnancy,
     pregnancy_bucket_for,
     schedule_remaining_pregnancy_moves,
 )
@@ -128,6 +134,72 @@ async def guard_manual_task_capacity_locked(db: AsyncSession, farm: Farm) -> Non
         )
 
 
+# ---------------------------------------------------------------------------
+# Who may skip a duty (quarantine-v2 round B, repair 5; design 8)
+# ---------------------------------------------------------------------------
+class SkipRule(StrEnum):
+    """Who may skip a duty with a reason."""
+
+    ANYONE = "ANYONE"
+    OWNER = "OWNER"
+    NEVER = "NEVER"
+
+
+# What a NEVER duty needs instead (SKIP_NEVER, params.instead).
+SKIP_INSTEAD_TEST = "TEST"
+SKIP_INSTEAD_CLEARANCE = "CLEARANCE"
+SKIP_INSTEAD_REPORT = "REPORT"
+SKIP_INSTEAD_SCHEDULED = "SCHEDULED"
+
+
+def skip_rule(title_key: str | None, title_args: Mapping[str, object]) -> tuple[SkipRule, str]:
+    """(who may skip this duty, what it needs instead when nobody may). It is
+    decided by the test a duty asks, never by its title alone (it narrows R38
+    (2)): a brucellosis or Johne's test, the vet's clearance a release waits
+    for and a report to the veterinary officer are never skipped, whoever asks;
+    every other step or duty the quarantine's evidence made is the owner's to
+    skip; a scheduled step is never skipped while the batch has a goat in
+    quarantine. The client mirrors this table (frontend
+    lib/task-action-access.ts; tests/test_quarantine_v2_b_repair5_forms.py ties
+    them)."""
+    from .quarantine_wants import OWNED_KEYS
+    from .test_results import (
+        BRUCELLOSIS_DVO_REPORT_KEY,
+        BRUCELLOSIS_HOME_HERD_TEST_KEY,
+        BRUCELLOSIS_TESTS,
+        FINDING_VET_KEY,
+        HERD_TEST_SAMPLE_KEY,
+        JOHNES_REPORT_KEY,
+        JOHNES_TESTS,
+        SAMPLE_STEP_KEYS,
+        goat_asks,
+    )
+
+    raw = title_args.get("ask_key") if title_key == HERD_TEST_SAMPLE_KEY else title_key
+    key = raw if isinstance(raw, str) else ""
+    if key == BRUCELLOSIS_HOME_HERD_TEST_KEY:
+        return SkipRule.NEVER, SKIP_INSTEAD_TEST
+    if key == FINDING_VET_KEY:
+        return SkipRule.NEVER, SKIP_INSTEAD_CLEARANCE
+    if key in (BRUCELLOSIS_DVO_REPORT_KEY, JOHNES_REPORT_KEY):
+        return SkipRule.NEVER, SKIP_INSTEAD_REPORT
+    step = QUARANTINE_STEP_BY_KEY.get(key)
+    if title_key == QUARANTINE_RELEASE_MALES_TITLE_KEY or (
+        step is not None and step.kind == QuarantineStepKind.SCHEDULED
+    ):
+        return SkipRule.NEVER, SKIP_INSTEAD_SCHEDULED
+    if title_key == HERD_TEST_SAMPLE_KEY or key in SAMPLE_STEP_KEYS:
+        asked = {
+            test for ask in goat_asks(key, 0, "", title_args) for test in (*ask.tests, *ask.choices)
+        }
+        if asked & (BRUCELLOSIS_TESTS | JOHNES_TESTS):
+            return SkipRule.NEVER, SKIP_INSTEAD_TEST
+        return SkipRule.OWNER, ""
+    if step is not None or key in OWNED_KEYS:
+        return SkipRule.OWNER, ""
+    return SkipRule.ANYONE, ""
+
+
 def actionable_pending_task_predicate() -> ColumnElement[bool]:
     """A pending duty that can still be acted on through the task UI.
 
@@ -148,6 +220,9 @@ def actionable_pending_task_predicate() -> ColumnElement[bool]:
         Task.status == TaskStatus.PENDING.value,
         or_(Task.animal_id.is_(None), active_animal),
     )
+
+
+_STEPS_FIRST = "All recorded quarantine prerequisite tasks must be completed first"
 
 
 async def _guard_quarantine_release(
@@ -192,6 +267,23 @@ async def _guard_quarantine_release(
     if release_spec is None or task.due_date != release_spec["due_date"]:
         raise ValueError("The quarantine release duty does not match the recorded protocol date")
 
+    # quarantine-v2 round B, repair 5 (IR22): the quarantine is settled before
+    # the release judges it (every goat's samples, treatments, drenches and
+    # worm counts, and the goat-list steps nobody is owed any more), under the
+    # goats, the ward and the batch rows the caller holds
+    # (api/tasks._lock_completion_animals).
+    from .quarantine_settle import settle_quarantine
+
+    release_farm = await db.get(Farm, task.farm_id)
+    release_day = today(release_farm.timezone if release_farm is not None else "Asia/Kolkata")
+    settled = await settle_quarantine(
+        db,
+        task.farm_id,
+        day=release_day,
+        animal_ids=[animal.id for animal in locked_animals],
+        plan="DERIVED",
+    )
+
     prerequisites = list(
         (
             await db.execute(
@@ -203,6 +295,7 @@ async def _guard_quarantine_release(
                 )
                 .order_by(Task.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
         ).scalars()
     )
@@ -218,26 +311,9 @@ async def _guard_quarantine_release(
         and animal.current_bucket == Bucket.QUARANTINE.value
         for animal in locked_animals
     )
-    # quarantine-v2 round A, repair 1 (INV1, INV6): the goat-list steps' own
-    # closure rule first (a step whose goats left quarantine, or every one of
-    # them had its dose since), under the batch row the release already holds
-    # (api/tasks._lock_completion_animals: Animal -> Batch -> Task). So only a
-    # follow-up whose vaccine really was not given is closed below.
-    from .quarantine_steps import settle_goat_list_steps
-
-    settle_farm = await db.get(Farm, task.farm_id)
-    settled = set(
-        await settle_goat_list_steps(
-            db,
-            batch,
-            business_day=today(settle_farm.timezone if settle_farm is not None else "Asia/Kolkata"),
-        )
-    )
-    for item in prerequisites:
-        if item.id in settled:
-            await db.refresh(item)
     # quarantine-v2 (H06-PARTIAL, R24 (4)): a tetanus follow-up still open at
-    # the release closes 'not given in quarantine'; release needs ET only.
+    # the release closes 'not given in quarantine'; release needs ET only (the
+    # settle step above closed the ones whose goats left or had their dose).
     for item in prerequisites:
         if (
             item.status == TaskStatus.PENDING.value
@@ -266,8 +342,21 @@ async def _guard_quarantine_release(
         )
 
     incomplete = [item for item in prerequisites if not accepted(item)]
-    if incomplete:
-        raise ValueError("All recorded quarantine prerequisite tasks must be completed first")
+    if any(item.id not in settled.created for item in incomplete):
+        raise ValueError(_STEPS_FIRST)
+    # quarantine-v2 round B, repair 4 (R57, R58 (3); pa-02 'release is refused
+    # until both are done'): the shed's skin treatment and its repeat list
+    # every goat in the shed, this batch's included, whichever batch the step
+    # is linked to. Read without a lock: its batch's row is not held here.
+    from .quarantine_steps import pending_ward_steps
+
+    shed = await pending_ward_steps(db, task.farm_id, not_batch_id=task.purchase_batch_id)
+    if shed:
+        raise ValueError(
+            "Quarantine release waits for the quarantine shed's skin parasite treatment "
+            f"(batch #{shed[0].purchase_batch_id}'s duty lists every goat in the shed): do it and "
+            "its repeat first"
+        )
     # The router locks every ACTIVE animal in the batch, including animals an
     # owner historically reclassified out of QUARANTINE, and every kid born in
     # quarantine to the batch's animals (breeding-01). That wider lock set
@@ -283,10 +372,110 @@ async def _guard_quarantine_release(
         raise ValueError(
             "Quarantine release is blocked by a recorded movement restriction or disease hold"
         )
+    await _guard_quarantine_results(db, task, animals, release_day)
+    if incomplete:
+        # A step this very check booked, with no goat's test, finding or case
+        # to name for it.
+        raise ValueError(_STEPS_FIRST)
     return animals
 
 
+async def _guard_quarantine_results(
+    db: AsyncSession, task: Task, animals: Sequence[Animal], on: date
+) -> None:
+    """quarantine-v2 round B: the batch is not released while a goat of it
+    in quarantine awaits a test result (a Johne's sample kept frozen never
+    waits), has an open brucellosis investigation, carries a bar that keeps
+    her out of the herd pens (a slaughter-only bar, or eggs after the
+    re-drench), or has a finding the vet has not cleared; nor (repair 5, the
+    one exit rule: services/exits.shed_exposure) while a goat of its
+    brucellosis cohort shared the shed with one, of any batch, whose case is
+    open or confirmed there, or that left it with her blood unread. Round C
+    releases per goat (its release rule), so the others need not wait."""
+    from ..models import BrucellosisInvestigation, QuarantineFinding
+    from ..models.quarantine_results import (
+        FINDINGS_NEEDING_CLEARANCE,
+        INVESTIGATION_OPEN,
+        RELEASE_FORBIDDING_BARS,
+    )
+    from .bars import live_bars
+    from .test_results import pending_result_goats
+
+    ids = [animal.id for animal in animals]
+    tags = {animal.id: animal.tag_number for animal in animals}
+
+    def named(found: Iterable[int]) -> str:
+        shown = sorted(tags.get(animal_id, f"#{animal_id}") for animal_id in found if animal_id)
+        return ", ".join(shown[:10]) + (f" +{len(shown) - 10} more" if len(shown) > 10 else "")
+
+    pending = await pending_result_goats(db, task.farm_id, ids, task.purchase_batch_id)
+    if pending:
+        goats = [animal_id for animal_id in pending if animal_id]
+        raise ValueError(
+            "Quarantine release waits for test results still at the lab"
+            + (f": {named(goats)}" if goats else " (the batch's pooled dung sample)")
+        )
+    investigations = list(
+        (
+            await db.execute(
+                select(BrucellosisInvestigation.animal_id).where(
+                    BrucellosisInvestigation.farm_id == task.farm_id,
+                    BrucellosisInvestigation.animal_id.in_(ids or [0]),
+                    BrucellosisInvestigation.status == INVESTIGATION_OPEN,
+                    BrucellosisInvestigation.voided_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
+    if investigations:
+        raise ValueError(
+            "Quarantine release waits for the brucellosis tests of "
+            f"{named(investigations)} (the batch's females and breeding males stay held)"
+        )
+    from .exits import shed_exposure
+
+    exposed = await shed_exposure(db, task.farm_id, animals, leaving_on=on)
+    if exposed:
+        waiting = sorted({tag for tags_ in exposed.values() for tag in tags_})
+        shown = ", ".join(waiting[:10]) + (f" +{len(waiting) - 10} more" if waiting[10:] else "")
+        raise ValueError(
+            f"Quarantine release waits for the brucellosis tests of {shown}: {named(exposed)} "
+            "shared the shed with her (females and breeding males stay held until she is cleared, "
+            "or has left with her blood read)"
+        )
+    barred = [
+        animal_id
+        for animal_id, bars in (await live_bars(db, task.farm_id, ids)).items()
+        if any(bar.reason in RELEASE_FORBIDDING_BARS for bar in bars)
+    ]
+    if barred:
+        raise ValueError(
+            f"{named(barred)} may never join the herd pens: she leaves only for slaughter "
+            "(or for meat), so the batch is released once she has left"
+        )
+    findings = list(
+        (
+            await db.execute(
+                select(QuarantineFinding.animal_id).where(
+                    QuarantineFinding.farm_id == task.farm_id,
+                    QuarantineFinding.animal_id.in_(ids or [0]),
+                    QuarantineFinding.kind.in_(list(FINDINGS_NEEDING_CLEARANCE)),
+                    QuarantineFinding.cleared_on.is_(None),
+                    QuarantineFinding.voided_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
+    if findings:
+        raise ValueError(
+            f"Quarantine release waits for the vet to clear {named(findings)} (orf, an abscess, "
+            "lameness, foot rot, mange or a swollen testicle found at arrival)"
+        )
+
+
 QUARANTINE_RELEASE_REASON = "45-day quarantine complete"
+# quarantine-v2 round B: the Mover's duty to pen a male apart in quarantine.
+QUARANTINE_SEPARATE_MALE_KEY = "quarantine_separate_male"
 # quarantine-v2 (R24 (4)): the tetanus follow-up of a one-vaccine ET + TT
 # record, still open when the goats leave: her next ET dose is given as ET + TT.
 QUARANTINE_TT_FOLLOW_UP_KEY = "quarantine_tt_follow_up"
@@ -1234,6 +1423,8 @@ async def complete_task(
     movement_animal: Animal | None = None
     postpartum_doe: Animal | None = None
     day100_doe: Animal | None = None
+    leaving_doe: Animal | None = None
+    leaving_to = Bucket.FOUNDATION.value
     weaning_kids: list[Animal] | None = None
     weaning_doe: Animal | None = None
     weaning_doe_can_rest = False
@@ -1302,6 +1493,33 @@ async def complete_task(
                 reference_date=resolved_movement_date,
             ):
                 raise ValueError(error)
+    elif (
+        task.category == TaskCategory.BUCKET_MOVE.value
+        and task.title_key == QUARANTINE_SEPARATE_MALE_KEY
+    ):
+        # quarantine-v2 round B (R2 (11)): the male is penned apart inside the
+        # quarantine shed; his pen (QUARANTINE) does not change.
+        pass
+    elif (
+        task.category == TaskCategory.BUCKET_MOVE.value
+        and task.title_key == LEAVE_PREGNANCY_PEN_KEY
+    ):
+        # Repair 5: her pregnancy never was (a corrected scan or estimate).
+        leaving_doe = animals_by_id.get(task.animal_id) if task.animal_id is not None else None
+        if leaving_doe is None or leaving_doe.farm_id != task.farm_id:
+            raise ValueError("The animal linked to this movement duty is unavailable")
+        if await doe_has_open_breeding(db, task.farm_id, leaving_doe.id):
+            raise ValueError(f"{leaving_doe.tag_number} has an open service or pregnancy")
+        leaving_to = await pen_after_no_pregnancy(db, leaving_doe)
+        if leaving_doe.current_bucket not in PREGNANCY_PENS:
+            leaving_doe = None  # she left the pen already
+        elif error := bucket_transition_error(
+            leaving_doe,
+            leaving_to,
+            context="pregnancy_corrected",
+            reference_date=resolved_movement_date,
+        ):
+            raise ValueError(error)
     elif task.category == TaskCategory.BUCKET_MOVE.value:
         if locked_animals is None:
             raise ValueError("Task completion animals were not pre-locked")
@@ -1315,7 +1533,7 @@ async def complete_task(
         # DELIVERY/kidding shape, so it bypasses the gates below. Kidding and
         # abortion skip the row, so a PENDING one implies the pregnancy it
         # came from is still the live one.
-        if (
+        if task.title_key == "move_to_pregnancy_late" or (
             breeding.expected_kidding_date is not None
             and task.due_date
             == breeding.expected_kidding_date - timedelta(days=PREGNANCY_LATE_MOVE_DAYS_BEFORE_EKD)
@@ -1530,6 +1748,17 @@ async def complete_task(
                 user,
             ):
                 await complete_task(db, finished, None)
+
+    elif leaving_doe is not None:
+        move_animal(
+            db,
+            leaving_doe,
+            leaving_to,
+            "Not pregnant after all: the record was corrected",
+            created_by_id=user.id if user else None,
+            context="pregnancy_corrected",
+            reference_date=resolved_movement_date,
+        )
 
     elif (
         task.category == TaskCategory.BUCKET_MOVE.value

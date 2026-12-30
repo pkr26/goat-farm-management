@@ -33,6 +33,7 @@ from app.services.health import validated_template
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_legacy import seed_pooled_baseline
 from .test_breeding_extended import post_kidding
 from .test_breeding_unrecorded_service import buy_batch, kids_of, recorded
 from .test_lock_order_hardening import second_client
@@ -336,6 +337,10 @@ async def test_work_done_before_the_last_goat_left_is_closed_but_never_reopened(
     out = await _override(client, owner, first, "FOUNDATION", "Bought earlier")
     assert out.status_code == 200, out.text
     assert all(_pristine(duty) for duty in await _duties(batch_id))
+    # quarantine-v2 round B, repair 4 re-baseline: drenched weeks ago with no
+    # day-1 pooled dung sample, the batch would also owe the safety fluke
+    # drench (R16 (2), IR20); this test is about the protocol's own rows.
+    await seed_pooled_baseline(batch_id)
 
     deworm = next(duty for duty in await _duties(batch_id) if duty.category == "DEWORMING")
     dosed = await _record_linked_dose(client, owner, batch_id, deworm)

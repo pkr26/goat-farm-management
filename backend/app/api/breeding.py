@@ -1,6 +1,11 @@
 """Breeding: records list/detail, add breeding, ultrasound result (pregnant,
-not pregnant, or not sure and check again), recheck, abort, and a pregnancy
-from an off-farm or unrecorded service (breeding-01)."""
+not pregnant, or not sure and check again), recheck, abort, a pregnancy from an
+off-farm or unrecorded service (breeding-01), and the vet's correction of an
+estimated one (quarantine-v2 round B).
+
+A write about a goat the quarantine still follows is settled in the same
+transaction (services/quarantine_settle): the ward lock is taken after the
+goats and before any duty (R89)."""
 
 import logging
 from datetime import date, timedelta
@@ -23,6 +28,7 @@ from ..schemas.breeding import (
     BreedingCreateIn,
     BreedingListOut,
     BreedingRecordOut,
+    CorrectEstimateIn,
     PregnancyLossIn,
     RecheckIn,
     UltrasoundIn,
@@ -30,6 +36,7 @@ from ..schemas.breeding import (
 )
 from ..schemas.common import (
     AWAITS_QUARANTINE_RELEASE_REASON,
+    BREEDING_BARRED_REASON,
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
@@ -58,6 +65,11 @@ from ..services import (
     sire_in_herd_on,
 )
 from ..services.animals import AwaitsQuarantineReleaseError
+from ..services.bars import BreedingBarredError, require_breedable
+from ..services.exits import breeding_refused_text
+from ..services.quarantine_pregnancy import correct_estimate, late_pregnant_looks
+from ..services.quarantine_settle import concerns_the_quarantine, settle_quarantine
+from ..services.quarantine_steps import lock_quarantine
 from ..utils import today
 from ._shared import breeding_out
 
@@ -84,6 +96,15 @@ UNRECORDED_SERVICE_OWNER_ONLY_DETAIL = (
     "Only the farm owner can record this pregnancy: a manager can record one only for "
     "a doe bought already pregnant (a service before her purchase date) and with no "
     "herd buck named"
+)
+
+# 403 from POST /api/breeding with already_happened (quarantine-v2 round B).
+ALREADY_HAPPENED_OWNER_ONLY_DETAIL = (
+    "Only the farm owner can record a mating that already happened with a goat no service "
+    "would be recorded for"
+)
+ALREADY_HAPPENED_PAIR_DETAIL = (
+    "A mating that already happened needs a female in the herd and a male that was in it that day"
 )
 
 # History and candidate identities are independently paginated. The history
@@ -156,7 +177,39 @@ async def _lock_doe_then_breeding_record(
         .where(Animal.id == row.doe_id, Animal.farm_id == farm.id)
         .with_for_update()
     )
+    await _lock_the_ward(db, farm, [row.doe_id])
     return await _get_breeding_record(db, farm, record_id, for_update=True)
+
+
+async def _lock_the_ward(db: AsyncSession, farm: Farm, animal_ids: list[int]) -> bool:
+    """The farm's ward lock when the quarantine follows one of these goats, whom
+    the caller holds (R89: before any batch or duty row)."""
+    followed = await concerns_the_quarantine(db, farm.id, animal_ids)
+    if followed:
+        await lock_quarantine(db, farm.id)
+    return followed
+
+
+async def _settle(db: AsyncSession, farm: Farm, user: CurrentUser, animal_ids: list[int]) -> None:
+    """What the write leaves the quarantine to do (services/quarantine_settle)."""
+    await db.flush()
+    if await concerns_the_quarantine(db, farm.id, animal_ids):
+        await settle_quarantine(
+            db, farm.id, day=today(farm.timezone), actor_id=user.id, animal_ids=animal_ids
+        )
+
+
+async def _refuse_the_barred(db: AsyncSession, participants: list[Animal]) -> None:
+    """409 BREEDING_BARRED naming the goat, why, and what to do instead
+    (services/exits' one table)."""
+    try:
+        await require_breedable(db, participants)
+    except BreedingBarredError as exc:
+        raise lifecycle_conflict(
+            detail=breeding_refused_text(exc.tag, exc.bar),
+            reason=BREEDING_BARRED_REASON,
+            params={"tag": exc.tag, "bar": exc.bar},
+        ) from None
 
 
 @router.get("")
@@ -263,6 +316,11 @@ async def breeding_candidates(
         offset=offset,
         reference_date=reference_date,
     )
+    looks = (
+        await late_pregnant_looks(db, farm.id, [animal.id for animal, _kg in page])
+        if kind == "pregnancy_record"
+        else {}
+    )
     return BreedingCandidateListOut(
         candidates=[
             BreedingCandidateOut(
@@ -281,6 +339,8 @@ async def breeding_candidates(
                 # CHECK-constrained to the status vocabulary (ck_animals_status).
                 status=cast(AnimalStatusStr, animal.status),
                 effective_dob=animal.effective_dob,
+                looks_late_pregnant=(look := looks.get(animal.id)) is not None
+                and look.live_on(farm_today),
             )
             for animal, latest_weight_kg in page
         ],
@@ -310,6 +370,15 @@ async def create_breeding(
     perms: Annotated[set[str], Depends(require_perm("breeding.manage"))],
     idempotency_key: IdempotencyKey = None,
 ) -> BreedingRecordOut:
+    """Record a service.
+
+    A goat with a breeding bar or an open brucellosis case, a bought goat with
+    no negative brucellosis test, or one waiting for a test, is refused with 409
+    BREEDING_BARRED and what to do instead: test first, then enter a mating that
+    already happened with its real date (quarantine-v2 round B, IR42).
+    ``already_happened`` records one nobody chose, with a goat that will not be
+    tested first: the owner only (403 otherwise).
+    """
     try:
         require_farm_not_future(payload.breeding_date, farm, "breeding_date")
     except ValueError as exc:
@@ -323,6 +392,8 @@ async def create_breeding(
         payload.buck_id is not None and payload.buck_id > MAX_INT32_ID
     ):
         raise HTTPException(status_code=404, detail="Doe or buck not found")
+    if payload.already_happened and user.id != farm.owner_id:
+        raise HTTPException(status_code=403, detail=ALREADY_HAPPENED_OWNER_ONLY_DETAIL)
 
     async def mutate() -> BreedingRecordOut:
         # The doe row is locked FOR UPDATE: a concurrent sale/death must
@@ -360,6 +431,12 @@ async def create_breeding(
         animals_by_id = {animal.id: animal for animal in animals}
         doe = animals_by_id[payload.doe_id]
         buck = animals_by_id.get(payload.buck_id) if payload.buck_id is not None else None
+        participants = [doe, *([buck] if buck is not None else [])]
+        # quarantine-v2 round B (R44, R72; IR42): a goat with a breeding bar, an
+        # open brucellosis investigation, or a test still missing is never bred.
+        if not payload.already_happened:
+            await _refuse_the_barred(db, participants)
+        await _lock_the_ward(db, farm, candidate_ids)
         weights = await breeding_weights_as_of(db, candidate_ids, payload.breeding_date)
         has_open_breeding = await doe_has_open_breeding(db, farm.id, doe.id)
         if (
@@ -394,7 +471,17 @@ async def create_breeding(
             if buck is not None
             else payload.method in ("AI", "AI_SEXED")
         )
-        if (
+        if payload.already_happened:
+            # A fact, not a choice: only what makes it impossible refuses it.
+            if (
+                doe.sex != "F"
+                or doe.status != AnimalStatus.ACTIVE.value
+                or buck is None
+                or buck.sex != "M"
+                or not sire_in_herd_on(buck, payload.breeding_date)
+            ):
+                raise HTTPException(status_code=400, detail=ALREADY_HAPPENED_PAIR_DETAIL)
+        elif (
             not is_breeding_candidate(
                 doe,
                 latest_weight_kg=weights.get(doe.id),
@@ -421,6 +508,7 @@ async def create_breeding(
                 method=payload.method,
                 semen_sire_name=payload.semen_sire_name,
                 actor_is_owner=user.id == farm.owner_id,
+                **({"already_happened": True} if payload.already_happened else {}),
             )
             br_id = br.id
         except BreedingChronologyError as exc:
@@ -441,6 +529,17 @@ async def create_breeding(
             raise lifecycle_conflict(
                 detail=f"{doe_tag} already has an unresolved breeding/pregnancy",
             ) from None
+        if payload.already_happened:
+            logger.warning(
+                "Mating that already happened: owner %s recorded a service of doe %s by buck %s "
+                "on %s (farm %s)",
+                user.id,
+                doe_tag,
+                payload.buck_id,
+                payload.breeding_date.isoformat(),
+                farm.id,
+            )
+        await _settle(db, farm, user, candidate_ids)
         # Re-fetch with eager loads: the fresh row has no relationships loaded, and
         # async sessions forbid the lazy load a response build would trigger.
         refreshed = await db.execute(
@@ -536,6 +635,7 @@ async def record_unrecorded_service(
         doe = animals[payload.doe_id]
         buck = animals.get(payload.buck_id) if payload.buck_id is not None else None
         is_owner = user.id == farm.owner_id
+        await _lock_the_ward(db, farm, candidate_ids)
         bought_in_kid = (
             doe.purchase_date is not None and payload.estimated_service_date < doe.purchase_date
         )
@@ -557,6 +657,7 @@ async def record_unrecorded_service(
                 external_sire_breed=payload.external_sire_breed,
                 has_open_breeding=await doe_has_open_breeding(db, farm.id, doe.id),
                 created_by_id=user.id,
+                confirmed_by=payload.confirmed_by,
             )
             br_id = br.id
         except (BreedingChronologyError, LitterSizeError) as exc:
@@ -593,6 +694,7 @@ async def record_unrecorded_service(
                 payload.estimated_service_date.isoformat(),
                 f" by buck {buck.tag_number}" if buck is not None else "",
             )
+        await _settle(db, farm, user, candidate_ids)
         refreshed = await db.execute(
             select(BreedingRecord)
             .options(
@@ -679,8 +781,20 @@ async def submit_ultrasound(
         # guard only fires for a row written outside that path.
         await db.rollback()
         raise lifecycle_conflict(detail=str(exc)) from None
+    return await _settled_out(db, farm, user, br)
+
+
+async def _settled_out(
+    db: AsyncSession, farm: Farm, user: CurrentUser, br: BreedingRecord
+) -> BreedingRecordOut:
+    """Settle the shed after a write on her record, commit, and answer with the
+    record as it now stands (the settle step may have re-dated it)."""
+    record_id, doe_id = br.id, br.doe_id
+    await _settle(db, farm, user, [doe_id])
+    fresh = await _get_breeding_record(db, farm, record_id)
+    out = breeding_out(fresh)
     await db.commit()
-    return breeding_out(br)
+    return out
 
 
 def _require_open_for_scan(br: BreedingRecord) -> None:
@@ -805,5 +919,71 @@ async def abort_pregnancy(
     except ValueError as exc:
         await db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    await db.commit()
-    return breeding_out(br)
+    return await _settled_out(db, farm, user, br)
+
+
+@router.post("/{record_id}/correct-estimate")
+async def correct_estimated_pregnancy(
+    record_id: int,
+    payload: CorrectEstimateIn,
+    response: Response,
+    db: DbSession,
+    user: CurrentUser,
+    farm: CurrentFarm,
+    _perms: Annotated[set[str], Depends(require_perm("health.manage"))],
+    idempotency_key: IdempotencyKey = None,
+) -> BreedingRecordOut:
+    """The vet's correction of an estimated pregnancy (quarantine-v2 round B).
+
+    ``gestation_day`` on ``seen_on`` re-dates it: the expected kidding, the
+    pre-kidding duties still owed and her pen follow. ``not_pregnant``: the
+    estimate was wrong; the record closes UNASSESSED and no loss is recorded.
+    Both write an audit row with the vet's name and the reason. 409 for a
+    service whose day was seen on the farm, or a pregnancy already closed; 422
+    for a day the recorder's own rules refuse.
+    """
+    try:
+        require_farm_not_future(payload.seen_on, farm, "seen_on")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    async def mutate() -> BreedingRecordOut:
+        br = await _lock_doe_then_breeding_record(db, farm, record_id)
+        if not br.service_date_estimated or br.kidding_record is not None:
+            raise lifecycle_conflict(
+                detail="Only a pregnancy recorded from an estimate can be corrected here"
+            )
+        if br.outcome != BreedingOutcome.CONFIRMED_PREGNANT.value:
+            raise lifecycle_conflict(detail="This pregnancy is already closed")
+        doe_id = br.doe_id
+        try:
+            await correct_estimate(
+                db,
+                br,
+                br.doe,
+                gestation_day=payload.gestation_day,
+                seen_on=payload.seen_on,
+                vet=payload.vet_name,
+                reason=payload.reason,
+                day=today(farm.timezone),
+                actor_id=user.id,
+            )
+        except ValueError as exc:
+            await db.rollback()
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        await _settle(db, farm, user, [doe_id])
+        return breeding_out(await _get_breeding_record(db, farm, record_id))
+
+    return await execute_idempotent(
+        db,
+        http_response=response,
+        key=idempotency_key,
+        farm_id=farm.id,
+        actor_id=user.id,
+        operation="POST /api/breeding/{record_id}/correct-estimate",
+        payload=payload,
+        path_identity={"record_id": record_id},
+        success_status=200,
+        response_type=BreedingRecordOut,
+        mutate=mutate,
+    )

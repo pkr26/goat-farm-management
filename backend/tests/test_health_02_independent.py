@@ -36,6 +36,7 @@ from app.utils import add_months, today, utcnow
 
 from .conftest import owner_with_farm
 from .herd_round_deferrals_helpers import deferral_rows
+from .quarantine_v2_legacy import seed_pooled_baseline
 from .test_cadence import (
     age_animal_introduction,
     age_farm_creation,
@@ -186,13 +187,16 @@ async def _protocol_dose(
 ) -> list[int]:
     """Close one batch protocol duty the way the crew does, on its due day.
     quarantine-v2 round A, repair 1 (S2): the crew gives the day-4 drench
-    first, so a batch vaccine is never held by an owed drench."""
+    first, so a batch vaccine is never held by an owed drench. Round B,
+    repair 4: and before it the day-1 pooled dung sample (R4), so the batch is
+    not owed the safety fluke drench either (IR20)."""
     if title_key != "quarantine_deworm" and any(
         task.purchase_batch_id == batch_id
         and task.title_key == "quarantine_deworm"
         and task.status == "PENDING"
         for task in await farm_tasks(farm_id)
     ):
+        await seed_pooled_baseline(batch_id)
         await _protocol_dose(client, headers, farm_id, batch_id, "quarantine_deworm")
     duty = next(
         task

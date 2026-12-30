@@ -26,4 +26,6 @@ export const AnimalOutMortalityCauseCode = {
   OLD_AGE: 'OLD_AGE',
   OTHER: 'OTHER',
   UNKNOWN: 'UNKNOWN',
+  PUT_DOWN: 'PUT_DOWN',
+  CCPP_SUSPECTED: 'CCPP_SUSPECTED',
 } as const;

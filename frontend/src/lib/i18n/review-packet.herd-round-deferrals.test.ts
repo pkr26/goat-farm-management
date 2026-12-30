@@ -111,8 +111,14 @@ const HERD_VACCINES_01_KEYS: ReadonlySet<string> = new Set([
 ]);
 // quarantine-v2 re-baseline: the two deferral reasons it added (the
 // quarantine drench spacing and the release day), their lines and guide
-// bullets carry its own flags (review-packet.quarantine-v2.test.ts).
+// bullets carry its own flags (review-packet.quarantine-v2.test.ts), and so
+// does the line its round B's repair 4 added for a doe that looked late in
+// pregnancy at arrival (review-packet.quarantine-v2-b-repair4.test.ts), and the
+// one its repair 6 added for a quarantine drench whose day has passed
+// (review-packet.quarantine-v2-b-repair6.test.ts).
 const QUARANTINE_V2_KEYS: ReadonlySet<string> = new Set([
+  "health.deferral.pprLateLook",
+  "health.deferral.quarantineDrenchOverdue",
   "health.vaxGuide.reason.quarantineDrench",
   "health.vaxGuide.reason.releasedToday",
   "health.deferral.quarantineDrench",

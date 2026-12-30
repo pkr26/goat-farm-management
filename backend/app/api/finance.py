@@ -27,6 +27,7 @@ from ..models import (
 )
 from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
+    CULL_NOT_PRICED_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
     WITHDRAWAL_REASON,
@@ -63,6 +64,7 @@ from ..services import (
     require_status_after_recorded_facts,
     sync_feed_reorder_duty,
 )
+from ..services.exits import left_as_a_plain_cull
 from ..services.finance import (
     PolicyAlreadyClaimedError,
     claim_insurance_policy,
@@ -73,6 +75,7 @@ from ..services.finance import (
     mortality_memo,
     renew_insurance_policy,
 )
+from ..services.quarantine_steps import lock_quarantine
 from ..utils import add_months, money, today, utcnow
 from ._shared import unique_constraint_name
 
@@ -375,6 +378,17 @@ async def _reconcile_source_record(
     canonical_related: tuple[int | None, str | None]
     if txn.source_type == "ANIMAL_SALE":
         animal = await _locked_source_animal(db, farm, txn.source_id)
+        if amount > 0 and left_as_a_plain_cull(animal):
+            raise lifecycle_conflict(
+                detail=(
+                    f"{animal.tag_number} left the quarantine as a plain cull: no price can be "
+                    "put on it now. A goat that leaves during the 45 days for money is recorded "
+                    "with its price and buyer, or its licensed slaughterhouse and reference, on "
+                    "the day it leaves"
+                ),
+                reason=CULL_NOT_PRICED_REASON,
+                params={"tag": animal.tag_number},
+            )
         auto_aborted = (
             await db.execute(
                 select(BreedingRecord.id)
@@ -494,6 +508,8 @@ async def _reconcile_source_record(
                 status_code=422,
                 detail="Purchase batch date must be year 2000 or later",
             )
+        # quarantine-v2 round B, repair 5 (IR36): the ward before any batch row.
+        await lock_quarantine(db, farm.id, txn.source_id)
         batch = (
             await db.execute(
                 select(PurchaseBatch)

@@ -1,29 +1,12 @@
 "use client";
 
 import { TriangleAlert, WifiOff, type LucideIcon } from "lucide-react";
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
+import { useOnline } from "@/lib/use-online";
 import { cn } from "@/lib/utils";
-
-function subscribeConnectivity(onChange: () => void): () => void {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
-
-/** The browser's own connectivity verdict; the server render assumes online. */
-function useBrowserOnline(): boolean {
-  return useSyncExternalStore(
-    subscribeConnectivity,
-    () => navigator.onLine,
-    () => true,
-  );
-}
 
 /**
  * A load failure (UI-069). EmptyState is for a list that loaded and is
@@ -66,7 +49,7 @@ export function ErrorState({
   className?: string;
 }) {
   const t = useT();
-  const online = useBrowserOnline();
+  const online = useOnline();
   const Icon = icon ?? (online ? TriangleAlert : WifiOff);
   const hasDescription = Boolean(description) || description === 0;
   const hasActions = onRetry !== undefined || Boolean(children) || children === 0;

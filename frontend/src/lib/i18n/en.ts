@@ -1129,6 +1129,10 @@ const en = {
     "Market-ready: sale expected within 60 days (no FMD)",
   "health.deferral.pprLate":
     "Day {day} of her pregnancy: no PPR from day 90",
+  // quarantine-v2 round B, repair 4: the arrival check's late-pregnant tick
+  // stands for day 90 or later until her records settle it.
+  "health.deferral.pprLateLook":
+    "Looked late-pregnant at the arrival check ({on}): no PPR until her pregnancy, scan or kidding is recorded",
   "health.deferral.pprPossible":
     "May be in kid and already had an adult PPR dose: no PPR until after kidding",
   "health.deferral.livePossible":
@@ -5696,11 +5700,12 @@ const en = {
   "health.medicine.caution.tickFailure": "{drug} (recheck on {date})",
   "health.medicine.caution.imidocarbSameDay": "Imidocarb and {drugs} on the same day: both block the same nerve enzyme, so together they can poison the goat. Do not give them on the same day.",
   "health.medicine.caution.tickFeverPregnancy": "Pregnant (day {day}): {drug} is not given to a pregnant doe unless the vet judges the tick fever worse than the risk. Ask the vet first.",
+  "health.medicine.caution.tickFeverLateLook": "Looked late-pregnant at the arrival check: {drug} is not given to a pregnant doe unless the vet judges the tick fever worse than the risk. Ask the vet first.",
   "health.medicine.caution.goatFatal": "{drugs}: an injection of it has killed goats, and its label forbids it for goats. Do not give it. If it was already given, tell the owner today and watch the goat closely.",
   "health.medicine.choice.omit": "Gave the rest, left {drug} out",
   "health.medicine.choice.keepOnly": "Gave only {drug}",
   "health.medicine.choice.leaveOut": "Not given: leave out",
-  "health.medicine.choice.ownFirst": "Record her on her own first, then review again",
+  "health.medicine.choice.ownFirst": "This is the batch's duty: leave only the marked drug out on her row. She then counts as drenched with the rest.",
   "health.medicine.choice.givenAnyway": "Given anyway",
   "health.medicine.choice.keepDate": "Keep the date",
   "health.medicine.choice.tickAll": "Given anyway, for every marked goat",
@@ -5797,7 +5802,7 @@ const en = {
   "health.medicine.procedure.step12": "If the record's date is before today, say when the doses were given: on that date, or today. Then save.",
   "health.medicine.procedure.step13": "A male marked 'Bakrid lot': treat him if he needs it. With this medicine he cannot be sold for Bakrid and leaves the Bakrid lot, so tell the owner. A drench: where one with a shorter hold will do, use it. An antibiotic: give the first-line antibiotic for the illness, as the vet prescribed; never a reserve antibiotic, and never a switch to another antibiotic, to shorten the hold.",
   "health.medicine.cautionProcedure.step1": "Do not give the goat the drug its mark names. If the mark says two of her medicines give the same drug, give it once, from one of them.",
-  "health.medicine.cautionProcedure.step2": "On a pen, round or batch record: if she got the record's other medicines, choose 'Gave the rest, left the drug out' on her row; if two of her medicines give the same drug and she got one of them, choose 'Gave only' that one; if she got none of them, choose 'Not given: leave her out' (on a quarantine batch duty, record her on her own first, then review the batch again).",
+  "health.medicine.cautionProcedure.step2": "On a pen, round or batch record: if she got the record's other medicines, choose 'Gave the rest, left the drug out' on her row; if two of her medicines give the same drug and she got one of them, choose 'Gave only' that one; if she got none of them, choose 'Not given: leave her out' (on a quarantine batch duty never leave her out: leave only the marked drug out on her row, and she counts as drenched).",
   "health.medicine.cautionProcedure.step3": "Give what the mark says instead, on its own, and record it on that goat.",
   "health.medicine.cautionProcedure.step4": "Choose 'Given anyway' only when the vet ordered it or it was already given.",
   "health.medicine.prohibited.step1": "Do not give it.",
@@ -6035,6 +6040,649 @@ const en = {
   "tickCheck.resultShort.WORKED": "Worked",
   "tickCheck.resultShort.FAILED": "Failed: ticks survived",
   "tickCheck.resultShort.UNCLEAR": "Unclear",
+  // ---------- quarantine-v2 round B: results, arrival findings, chains ----------
+  // The steps the arrival check and the results create (backend
+  // models/helpers QUARANTINE_STEPS, round B); a goat-list step names its
+  // goats ({tags}).
+  "taskGen.quarantine_skin_treatment":
+    "Ticks, lice or mange found: treat every goat in the quarantine shed by the drug's label (late-pregnant does: spot treatment only) and record it as a treatment",
+  // repair 4: both second treatments keep the first one's rule for a doe
+  // late in pregnancy (pa-02 (3)).
+  "taskGen.quarantine_skin_repeat":
+    "Skin parasite treatment again, 14 days after the first, for every goat in the quarantine shed (late-pregnant does: spot treatment only): record it as a treatment",
+  "taskGen.quarantine_skin_repeat_late":
+    "Skin parasite second treatment for goats that came after the first treatment (late-pregnant does: spot treatment only): {tags}",
+  "taskGen.quarantine_skin_scraping":
+    "Vet: skin scraping of the itchy, crusted goats (kept apart, gloves on): {tags}",
+  "taskGen.quarantine_mange_treatment":
+    "Mange: clip the hair and remove the crusts, then the vet's ivermectin injection: {tags}",
+  "taskGen.quarantine_mange_repeat":
+    "Mange treatment again, 14 days after the last: the vet's ivermectin injection: {tags}",
+  "taskGen.quarantine_blood_smear": "Vet: blood smear for tick fever of the pale or feverish goats: {tags}",
+  "taskGen.quarantine_tick_fever_treatment":
+    "Tick fever: the vet's treatment on prescription, recorded as a treatment: {tags}",
+  "taskGen.quarantine_redrench_counts":
+    "Worm egg count after the re-drench: dung from each goat in her own numbered pot: {tags}",
+  "taskGen.quarantine_count_catch_up": "Worm egg count catch-up: dung from each goat in her own numbered pot: {tags}",
+  "taskGen.quarantine_resample": "Take the sample again (the last one failed or was not taken): {tags}",
+  "taskGen.quarantine_rescan": "Vet: pregnancy scan again (the last scan was not sure): {tags}",
+  "taskGen.quarantine_brucellosis_rbpt": "Vet: blood for the brucellosis test (RBPT): {tags}",
+  "taskGen.quarantine_brucellosis_confirm":
+    "Vet: brucellosis confirmation test (iELISA or CFT) of the reactors, kept apart: {tags}",
+  "taskGen.quarantine_brucellosis_reconfirm":
+    "Vet: second brucellosis confirmation test, 30 or more days after the first negative: {tags}",
+  "taskGen.quarantine_brucellosis_retest":
+    "Vet: brucellosis retest (RBPT) of the goats kept with a reactor, 30 or more days after she left: {tags}",
+  "taskGen.quarantine_johnes_retest":
+    "Vet: Johne's retest: each goat's own dung PCR (and a fresh blood ELISA when asked): {tags}",
+  // The vet's and the owner's duties round B creates, naming the goat ({tag}).
+  "taskGen.quarantine_fever_vet": "Vet within 24 hours: {tag} had {temperature} °C at the arrival check",
+  "taskGen.quarantine_fever_vet_signs":
+    "Vet within 24 hours: {tag} had {temperature} °C at the arrival check with {signs}: a scheduled disease may be starting — keep her apart and tell the owner at once",
+  "taskGen.quarantine_finding_vet": "Vet: see {tag} in quarantine ({findings}): keep her apart until you clear it",
+  "taskGen.brucellosis_isolate":
+    "Keep {tag} apart now: a brucellosis suspect (gloves and mask; no pregnant crew near her); the vet takes blood for the test",
+  "taskGen.brucellosis_dvo_report":
+    "Report {tag}'s confirmed brucellosis to the veterinary officer (DVO) in writing; she leaves only for slaughter as the DVO directs, or put down",
+  "taskGen.brucellosis_home_herd_test":
+    "Brucellosis test of the home herd once: blood (RBPT) of every female 6 months+ and every breeding male",
+  "taskGen.johnes_report":
+    "Report {tag}'s Johne's disease in writing (village officer or panchayat) and send the lab report to the VAS",
+  "taskGen.johnes_segregate":
+    "Segregate {tag} today: Johne's positive — a hospital pen with its own trough and drain; never sold live; she leaves only for slaughter",
+  "taskGen.johnes_segregate_reactor":
+    "Segregate {tag} today: a Johne's reactor — a hospital pen with its own trough and drain; never bred; she leaves only for slaughter",
+  "taskGen.johnes_source_goats": "Johne's found in {tag}: check the other goats from the same flock ({tags})",
+  "taskGen.herd_test_sample": "Vet: sample from {tag} for {tests}",
+  "taskGen.quarantine_scan_review": "Vet: check {tag}'s pregnancy records",
+  "taskGen.quarantine_scan_review_open":
+    "Vet: {tag} was scanned empty but is recorded pregnant — record the pregnancy loss, or that the estimate was wrong",
+  "taskGen.quarantine_scan_review_conflict":
+    "Vet: {tag}'s scan does not fit her records (a kidding or a loss since her purchase) — check them",
+  "taskGen.quarantine_record_pregnancy_owner":
+    "Owner: {tag} was scanned pregnant from a service after her purchase — record the pregnancy; a male reached the females in quarantine",
+  "taskGen.quarantine_mange_vet_review": "Vet: {tag} still has mange after {count} treatments — decide her treatment",
+  "taskGen.quarantine_separate_male":
+    "Keep {tag} apart in the quarantine shed: an intact male of 4 months must not meet the females",
+  // What the arrival check finds, and the signs that may be a scheduled disease.
+  "quarantine.finding.ORF": "orf (scabs on lips or nose)",
+  "quarantine.finding.ABSCESS": "an abscess",
+  "quarantine.finding.LAMENESS": "lameness",
+  "quarantine.finding.FOOT_ROT": "foot rot",
+  "quarantine.finding.ITCHY_CRUSTED": "itchy, crusted skin",
+  "quarantine.finding.TICKS": "ticks",
+  "quarantine.finding.LICE": "lice",
+  "quarantine.finding.PALE": "pale eyelids",
+  "quarantine.finding.ORCHITIS": "a hard, swollen or uneven testicle",
+  "quarantine.sign.COUGH": "cough",
+  "quarantine.sign.FAST_BREATHING": "fast breathing",
+  "quarantine.sign.NASAL_DISCHARGE": "runny nose",
+  "quarantine.sign.EYE_DISCHARGE": "runny eyes",
+  "quarantine.sign.MOUTH_SORES": "mouth sores",
+  "quarantine.sign.DIARRHOEA": "diarrhoea",
+  "quarantine.sign.POX_LESIONS": "pox-like lumps or scabs",
+  "quarantine.sign.FOOT_BLISTERS": "blisters or raw skin at the feet",
+  // A breeding bar (and the two other reasons a goat is not bred).
+  "quarantine.bar.BRUCELLOSIS_POSITIVE": "brucellosis positive: slaughter only",
+  "quarantine.bar.JOHNES_POSITIVE": "Johne's positive: slaughter only",
+  "quarantine.bar.JOHNES_REACTOR": "a Johne's reactor: slaughter only",
+  "quarantine.bar.CCPP_CARRIER": "a CCPP carrier: slaughter only",
+  "quarantine.bar.EGGS_AFTER_REDRENCH": "worm eggs after the re-drench: meat only",
+  "quarantine.bar.MEAT_ONLY_LITTER": "meat only: never bred",
+  "quarantine.bar.INVESTIGATION_OPEN": "her brucellosis tests are not finished",
+  "quarantine.bar.SIRE_RBPT_REQUIRED": "a bought goat is bred only after a negative brucellosis blood test (RBPT). Take the blood first (for a male, 'Keep for breeding' on his page asks the test); a mating that already happened is entered afterwards with its real date",
+  "quarantine.clearance.VET_NOTE": "Vet's note",
+  "quarantine.clearance.LAB_RESULT": "Lab result",
+  "quarantine.clearance.AHD_NOTE": "AH Department note",
+  // Tests, samples and their results.
+  "labTest.test.FEC": "worm egg count",
+  "labTest.test.RBPT": "brucellosis RBPT",
+  "labTest.test.IELISA": "brucellosis iELISA",
+  "labTest.test.CFT": "brucellosis CFT",
+  "labTest.test.JOHNES_PCR": "Johne's dung PCR",
+  "labTest.test.JOHNES_ELISA": "Johne's blood ELISA",
+  "labTest.test.BLOOD_SMEAR": "blood smear",
+  "labTest.test.SKIN_SCRAPING": "skin scraping",
+  "labTest.test.PREGNANCY_SCAN": "pregnancy scan",
+  "labTest.kind.FEC_POOLED": "pooled dung sample",
+  "labTest.kind.FEC": "dung sample",
+  "labTest.kind.SERUM": "blood (serum)",
+  "labTest.kind.JOHNES_FAECES": "dung for Johne's",
+  "labTest.kind.BLOOD_SMEAR": "blood smear",
+  "labTest.kind.SKIN_SCRAPING": "skin scraping",
+  "labTest.kind.PREGNANCY_SCAN": "pregnancy scan",
+  "labTest.result.POSITIVE": "positive",
+  "labTest.result.NEGATIVE": "negative",
+  "labTest.result.INCONCLUSIVE": "not clear",
+  "labTest.result.SAMPLE_FAILED": "sample spoiled",
+  "labTest.result.PREGNANT": "pregnant",
+  "labTest.result.OPEN": "empty (not pregnant)",
+  "labTest.result.NOT_SURE": "not sure",
+  "labTest.route.TRANSRECTAL": "through the rectum",
+  "labTest.route.TRANSABDOMINAL": "through the belly",
+  "labTest.method.MCMASTER": "McMaster",
+  "labTest.method.MINI_FLOTAC": "Mini-FLOTAC",
+  "labTest.method.FLOTAC": "FLOTAC",
+  "labTest.method.WISCONSIN": "Wisconsin",
+  // The samples and results page (/health/samples?task_id=).
+  "labTest.page.title": "Samples and results",
+  "labTest.page.description":
+    "Take each sample the duty lists, then enter each result when the lab sends it. A wrong result is corrected by voiding it and entering the right one on the same sample.",
+  "labTest.page.notFound": "This duty takes no samples, or it is not on this farm.",
+  "labTest.page.asks": "Samples to take",
+  "labTest.page.noAsks": "Every sample this duty asks for is recorded.",
+  "labTest.page.goat": "Goat",
+  "labTest.page.pooled": "Pooled dung sample",
+  "labTest.page.poolPick": "Pick {count} goats for the pool (every goat if fewer):",
+  "labTest.page.kind": "Sample",
+  "labTest.page.tests": "Tests",
+  "labTest.page.pot": "Pot number",
+  "labTest.page.noSample": "No sample today",
+  "labTest.page.noSampleReason": "Why not",
+  "labTest.page.frozen": "Keep frozen (no lab yet)",
+  "labTest.page.sampledOn": "Sampled on",
+  "labTest.page.sexesApart": "The males were still penned apart from the females",
+  "labTest.page.sexesApartRequired": "Answer whether the males were still penned apart.",
+  "labTest.page.save": "Save samples",
+  "labTest.page.saved": "Samples saved.",
+  "labTest.page.recorded": "Recorded samples",
+  "labTest.page.noneRecorded": "No sample recorded yet.",
+  "labTest.page.enterResult": "Enter result",
+  "labTest.page.result": "Result",
+  "labTest.page.resultedOn": "Result date",
+  "labTest.page.method": "Method",
+  "labTest.page.factor": "Multiplication factor",
+  "labTest.page.eggsCounted": "Eggs counted",
+  "labTest.page.strongyle": "Strongyle-type eggs per gram",
+  "labTest.page.nematodirus": "Nematodirus eggs per gram",
+  "labTest.page.trichuris": "Trichuris eggs per gram",
+  "labTest.page.moniezia": "Moniezia (tapeworm) eggs per gram",
+  "labTest.page.sedimentation": "Sedimentation done (fluke and amphistome eggs)",
+  "labTest.page.fasciola": "Fasciola (liver fluke) eggs per gram",
+  "labTest.page.amphistome": "Amphistome eggs per gram",
+  "labTest.page.opg": "Coccidia oocysts per gram (OPG)",
+  "labTest.page.opgRule":
+    "Coccidia oocysts found. A kid 3 weeks–6 months with watery or bloody scours gets, at once, toltrazuril 20 mg/kg once (up to 6 weeks and 20 kg), else amprolium 50 mg/kg daily for 5 days, with fluids and a dung sample the same day. Treat the whole pen once oocysts are confirmed or 2 or more kids scour within 7 days. Treated kids' dung goes to the marked heap for 42 days.",
+  "labTest.page.route": "Scan route",
+  "labTest.page.gestationDay": "Gestation day",
+  "labTest.page.kidCount": "Kids seen",
+  "labTest.page.labReference": "Lab reference",
+  "labTest.page.note": "Note",
+  "labTest.page.saveResult": "Save result",
+  "labTest.page.resultSaved": "Result saved.",
+  "labTest.page.void": "Correct (void)",
+  "labTest.page.voidReason": "Why is this result wrong?",
+  "labTest.page.voidConfirm": "Void result",
+  "labTest.page.voidedToast": "Result voided. Enter the right one on the same sample.",
+  "labTest.page.voided": "Voided: {reason}",
+  "labTest.page.waiting": "Waiting for the lab",
+  "labTest.page.outcomeNote": "Note: {note}",
+  "labTest.page.closed": "This duty is done.",
+  // The arrival check page (/health/quarantine/{batch}/arrival).
+  "quarantine.arrival.title": "Day-1 arrival check",
+  "quarantine.arrival.description":
+    "Check every goat once they have drunk and rested in shade. A hot goat breathing fast with no other sign: take her temperature again once she is cool.",
+  "quarantine.arrival.oneBatch":
+    "One batch at a time. The shed is emptied, cleaned, dried and disinfected before new goats come in.",
+  "quarantine.arrival.notFound": "This batch is not on this farm.",
+  "quarantine.arrival.noGoats": "No goat of this batch is in quarantine.",
+  "quarantine.arrival.recorded": "The arrival check is recorded.",
+  "quarantine.arrival.temperature": "Temperature (°C)",
+  "quarantine.arrival.recheck": "Again once cool (°C)",
+  "quarantine.arrival.recheckHint": "Only for a goat at 40.0 °C or more that is breathing fast with no other sign",
+  "quarantine.arrival.weight": "Weight (kg)",
+  "quarantine.arrival.famacha": "FAMACHA (1-5)",
+  "quarantine.arrival.bcs": "Body score (1-5)",
+  "quarantine.arrival.age": "Age by teeth (months)",
+  "quarantine.arrival.nursing": "Kids at foot",
+  "quarantine.arrival.latePregnant": "Visibly late pregnant",
+  "quarantine.arrival.signs": "Signs",
+  "quarantine.arrival.findings": "Found",
+  "quarantine.arrival.footbath":
+    "Footbath done (10% zinc sulphate, 5-10 minutes, then at least 1 hour on a dry floor)",
+  "quarantine.arrival.sexesApart": "Males 4 months+ penned apart from females 3 months+",
+  "quarantine.arrival.inspectedOn": "Checked on",
+  "quarantine.arrival.save": "Save the arrival check",
+  "quarantine.arrival.saved": "Arrival check saved.",
+  "quarantine.arrival.required": "Enter the temperature, weight, FAMACHA and body score of every goat.",
+  // The batch page (/health/quarantine/{batch}).
+  "quarantine.batch.title": "Quarantine batch #{id}",
+  "quarantine.batch.description": "Each goat's checks, findings, samples and bars.",
+  "quarantine.batch.goats": "Goats",
+  "quarantine.batch.ageUnknown": "age unknown",
+  "quarantine.batch.cohort": "brucellosis test",
+  "quarantine.batch.findings": "Findings",
+  "quarantine.batch.clear": "Clear",
+  "quarantine.batch.cleared": "Cleared {date} ({vet})",
+  "quarantine.batch.clearTitle": "Clear {finding} on {tag}",
+  "quarantine.batch.clearKind": "Reference type",
+  "quarantine.batch.clearReference": "Reference (the vet's note or the lab result)",
+  "quarantine.batch.vetName": "Vet's name",
+  "quarantine.batch.clearSave": "Clear finding",
+  "quarantine.batch.clearedToast": "Finding cleared.",
+  "quarantine.batch.bars": "Bars",
+  "quarantine.batch.investigation": "Brucellosis investigation open since {date}",
+  "quarantine.batch.samples": "Samples",
+  "quarantine.batch.steps": "Open steps",
+  "quarantine.batch.noSteps": "No open step.",
+  "quarantine.batch.open": "Open",
+  "quarantine.batch.arrival": "Arrival check",
+  "quarantine.batch.recordArrival": "Record the arrival check",
+  "quarantine.batch.voidArrival": "Void the arrival check",
+  "quarantine.batch.voidReason": "Why is it wrong?",
+  "quarantine.batch.voidedToast": "Arrival check voided. Record the corrected one.",
+  // The duty's record link when it opens a form (lib/task-treatment.ts).
+  "tasks.recordSamples": "Record samples and results",
+  "tasks.recordArrivalCheck": "Record the arrival check",
+  "tasks.recordSamplesHint": "The duty closes once every goat it lists is sampled or marked 'no sample today'.",
+  "tasks.recordArrivalHint": "The duty closes when every goat's arrival check is saved.",
+  "tasks.recordTreatmentHintQuarantine": "Record the treatment for every goat it lists first, then tap Done.",
+  "worker.recordSamples": "Record samples",
+  "worker.recordArrivalCheck": "Record the arrival check",
+  // Refusals (lib/server-error-phrases.ts).
+  "serverErrors.treatmentRecordRequired": "Record the treatment first for every goat this duty lists: {tags}",
+  "serverErrors.breedingBarred": "{tag} is not bred: {why}",
+  "serverErrors.slaughterOnly.LIVE_SALE":
+    "{tag} is never sold live: cull her to a licensed slaughterhouse with the DVO's or slaughterhouse's reference, or record her put down",
+  "serverErrors.slaughterOnly.DESTINATION_REQUIRED":
+    "{tag} leaves only to a licensed slaughterhouse: tick 'Sent to a licensed slaughterhouse' and give the DVO's or slaughterhouse's reference",
+  "serverErrors.slaughterOnly.PREGNANT": "{tag} cannot go for slaughter while she is pregnant",
+  "serverErrors.slaughterOnly.KID_UNDER_3_MONTHS": "{tag} cannot go for slaughter while she has a kid under 3 months",
+  "serverErrors.slaughterOnly.PUT_DOWN_PREGNANT":
+    "{tag} is pregnant: she is put down only on the vet's or veterinary officer's order. Give the order's reference",
+  "serverErrors.slaughterOnly.PUT_DOWN_KID_UNDER_3_MONTHS":
+    "{tag} has a kid under 3 months: she is put down only on the vet's or veterinary officer's order. Give the order's reference",
+  "animalDetail.statusDialog.licensedSlaughterhouse":
+    "Sent to a licensed slaughterhouse",
+  "animalDetail.statusDialog.licensedSlaughterhouseHint":
+    "A goat kept for slaughter only (a brucellosis or Johne's positive), or one whose brucellosis tests are not finished, leaves this way, with the DVO's or the slaughterhouse's reference.",
+  "animalDetail.statusDialog.removalReference":
+    "Reference (DVO letter or slaughterhouse receipt)",
+  "animalDetail.statusDialog.putDownReference":
+    "Order reference (the vet's or veterinary officer's order)",
+  "animalDetail.statusDialog.putDownReferenceHint":
+    "Needed when a goat kept for slaughter only (a brucellosis or Johne's positive) is pregnant or has a kid under 3 months.",
+  "animalDetail.validation.removalReferenceTooLong":
+    "The reference cannot exceed 200 characters",
+  // quarantine-v2 round B, repair 1: counts, floors, sample voids, organisms.
+  "labTest.page.countInvalid": "Type a whole number (1,200 and 1,20,000 are fine); fix this before saving",
+  "labTest.page.notBefore": "Not yet: this sample counts from {date}",
+  "labTest.page.notAfter": "Too late for the pooled sample: it is taken before any drench (by {date}). Mark it 'no sample today'.",
+  "labTest.page.voidSample": "Void sample",
+  "labTest.page.voidSampleReason": "Why is this sample wrong (the wrong goat's tube)?",
+  "labTest.page.voidSampleConfirm": "Void sample",
+  "labTest.page.sampleVoidedToast": "Sample voided. The goat is asked again.",
+  "labTest.page.smearOrganism": "Organism seen",
+  "labTest.organism.THEILERIA": "Theileria",
+  "labTest.organism.BABESIA": "Babesia",
+  "labTest.organism.ANAPLASMA": "Anaplasma",
+  "labTest.organism.OTHER": "Other",
+  "labTest.organism.NONE": "Not named",
+  // The arrival page.
+  "quarantine.arrival.answerYesNo": "Answer both questions: the footbath and the sexes kept apart",
+  "quarantine.arrival.fieldInvalid": "Not readable: type a number",
+  "quarantine.arrival.weightConfirm": "Weighed her again: this weight is right",
+  "quarantine.arrival.weightReference": "{tag}: {weight} kg is far from her {reference} kg ({kind}). Weigh her again and tick if it is right.",
+  "quarantine.arrival.referenceKind.EARLIER_WEIGHT": "her last weight",
+  "quarantine.arrival.referenceKind.BATCH_AVERAGE": "the batch average",
+  "quarantine.arrival.referenceKind.BREED_AGE": "an Osmanabadi goat of her age",
+  // The batch page.
+  "quarantine.batch.awaitingClearance": "Awaiting the vet's clearance",
+  "quarantine.investigation.reactor": "a brucellosis test reactor: two negative iELISA or CFT 30+ days apart close it",
+  "quarantine.inspection.visitRecorded": "Day-30 vet visit recorded",
+  "quarantine.inspection.voidVisit": "Void the day-30 visit record",
+  "quarantine.inspection.voidVisitConfirm": "Void the visit record",
+  "quarantine.inspection.voidedToast": "The visit record is voided: no open scan of this batch counts until it is recorded again.",
+  // Duty-text variants (lib/task-title.ts).
+  "taskGen.quarantine_redrench_oxyclozanide": "amphistome eggs were found: oxyclozanide 15 mg/kg in place of closantel, not both",
+  // repair 4: the levamisole rule its sibling drench texts carry.
+  "taskGen.quarantine_drench_catch_up_redrench":
+    "Re-drench catch-up (the four drugs again by each goat's weight, by mouth; oral moxidectin for ivermectin if you have it; no levamisole for a doe whose udder is filling): {tags}",
+  "taskGen.quarantine_drench_catch_up_fluke":
+    "Fluke drench catch-up (triclabendazole only, by mouth, by each goat's weight; no vaccine today): {tags}",
+  "taskGen.quarantine_fluke_drench_baseline_missed": "no fluke egg count from before the first drench, so it is given to be safe",
+  "taskGen.quarantine_brucellosis_rbpt_confirm":
+    "Vet: blood for the second brucellosis test (RBPT, and iELISA or CFT on the same serum): {tags}",
+  "taskGen.quarantine_scan_review_arrival":
+    "Vet: {tag} was scanned empty but looked late-pregnant at arrival — record the loss, or that the look was wrong",
+  // repair 4: a doe ticked visibly late pregnant with no pregnancy recorded.
+  "taskGen.quarantine_scan_review_looks_pregnant":
+    "Vet: {tag} looked late-pregnant at the arrival check and no vet's look since says how far on she is — record how far on she is, or that she is not pregnant",
+  // Refusals (lib/server-error-phrases.ts).
+  "serverErrors.sampleNotDue": "Too early for {tag}'s sample: take it on or after {date}",
+  "serverErrors.sampleNotDueNoDate": "Too early for {tag}'s sample: a worm count is taken 14 days after her drench",
+  "serverErrors.sampleTooLate": "The pooled dung sample counts only before the first drench (by {date}): mark it 'no sample today'",
+  "serverErrors.weightConfirmRequired": "{tag}: {weight} kg is far from her reference of {reference} kg. Weigh her again; if it is right, tick 'weighed again'",
+  "serverErrors.weightNotCredible": "{tag}: the weight is over {cap} kg, more than any goat weighs. Check the number",
+  "serverErrors.treatmentRecordRequiredItem": "{tag}: {need}",
+  "serverErrors.treatmentRecordRequiredClass": "no record of the right medicine yet",
+  "serverErrors.treatmentRecordRequiredInjection": "the vet's ivermectin injection is needed (a drench by mouth does not count)",
+  "serverErrors.treatmentRecordRequiredRouteUnknown":
+    "the record does not say how it was given: void it and record it again with the route (do not give it again)",
+  "serverErrors.treatmentRecordRequiredRepeat": "the repeat counts from {date}, 14 days after her last dose",
+  "serverErrors.treatmentRecordRequiredOrganism": "this medicine does not treat the organism the smear found",
+  "serverErrors.slaughterOnly.OWN_AGE_UNDER_3_MONTHS": "{tag} is under 3 months old: no goat under 3 months goes for slaughter",
+  "serverErrors.slaughterOnly.AGE_UNKNOWN":
+    "{tag}'s age is not known: she goes for slaughter or meat only with the vet's certificate. Give its reference",
+  "serverErrors.slaughterOnly.POSSIBLY_PREGNANT":
+    "{tag} may be pregnant: she goes for slaughter or meat only with the vet's certificate that she is not. Give its reference",
+  "serverErrors.slaughterOnly.PUT_DOWN_OWN_AGE_UNDER_3_MONTHS":
+    "{tag} is under 3 months old: she is put down only on the vet's or veterinary officer's order. Give the order's reference",
+  "serverErrors.slaughterOnly.PUT_DOWN_AGE_UNKNOWN":
+    "{tag}'s age is not known: she is put down only on the vet's or veterinary officer's order. Give the order's reference",
+  "serverErrors.slaughterOnly.PUT_DOWN_POSSIBLY_PREGNANT":
+    "{tag} may be pregnant: she is put down only on the vet's or veterinary officer's order. Give the order's reference",
+  // quarantine-v2 round B, repair 2 (R40, R35): a goat whose brucellosis
+  // tests are not finished is never sold live; a meat sale out of quarantine
+  // waits for hers and her group's.
+  "serverErrors.slaughterOnly.INVESTIGATION_OPEN":
+    "{tag}'s brucellosis tests are not finished: she is never sold live until they clear her. Cull her to a licensed slaughterhouse with the DVO's or slaughterhouse's reference, or record her put down",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING":
+    "{tag} is sold only when the brucellosis tests are finished: a result of hers is still at the lab, a test is still due for her, or a goat that shared the quarantine shed with her is still under investigation or was confirmed positive there",
+  // quarantine-v2 round B, repair 4 (OD-19 parts 2 and 5): no live sale while
+  // a Johne's result is at the lab or a Johne's retest is due.
+  "serverErrors.slaughterOnly.JOHNES_PENDING":
+    "{tag} is not sold until the Johne's tests are finished: a result is still at the lab, or a retest is due",
+  // The medicine check's dose line: where its weight came from.
+  "health.doseWeight.withSource": "{line} ({source})",
+  "health.doseWeight.source.ARRIVAL_CHECK": "arrival check weight",
+  "health.doseWeight.source.WEIGHED": "weighed",
+  "health.doseWeight.source.BATCH_ESTIMATE": "batch average estimate, not her own weight",
+  "health.doseWeight.source.ENTRY": "weight given when entered",
+  // The animal page's weight form.
+  "animalDetail.statusDialog.vetCertificate": "Vet's certificate reference (her age, or that she is not pregnant)",
+  "animalDetail.weight.confirmTick": "Weighed again: this weight is right",
+  // quarantine-v2 round B, repair 3 (R61, R4): FAMACHA 4-5 is pale for the
+  // arrival smear; the day-1 pool is the fluke baseline only with its
+  // sedimentation's Fasciola count.
+  "quarantine.arrival.famachaHint": "4 or 5 (pale or white eyelids): she gets a blood smear for tick fever",
+  "labTest.page.poolNoFlukeCount":
+    "Without the sedimentation's Fasciola count this pooled sample says nothing about liver fluke: once drenched, the batch gets the fluke drench (triclabendazole) from day 18, to be safe.",
+  "labTest.page.fasciolaRequired": "Enter the Fasciola eggs per gram the sedimentation found (0 when none were seen)",
+  // ---------- quarantine-v2 round B, repair 7 ----------
+  // The shed's treatment asked again because a tick recheck found the ticks
+  // alive after it; the drug they survived, on its other treatments; and a
+  // treatment duty whose goats are all recorded.
+  "taskGen.quarantine_skin_retreat":
+    "Ticks survived {failed} (counted {failed_on}): treat every goat in the quarantine shed again, with {next} by its label (late-pregnant does: spot treatment only). Dip 5 to 10 goats first, the rest the next day; record it as a treatment",
+  "taskGen.quarantine_some_skin_retreat":
+    "Ticks survived {failed} (counted {failed_on}): treat only these goats again, with {next} by its label (late-pregnant does: spot treatment only). Dip 5 to 10 goats first, the rest the next day; record it as a treatment: {tags}",
+  "taskGen.quarantine_one_skin_retreat":
+    "Ticks survived {failed} (counted {failed_on}): treat {tag} in the quarantine shed again, with {next} by its label (a late-pregnant doe: spot treatment only), and record it as a treatment",
+  "taskGen.quarantine_tick_drug": "ticks survived {failed} here ({failed_on}): use {next}",
+  "taskGen.quarantine_recorded": "every goat is recorded: tap Done",
+  // The batch page: who is left out of a treatment, and taking a wrong one back.
+  "quarantine.leftOutList.title": "Left out of a treatment",
+  "quarantine.leftOutList.row": "{tag}: left out of {treatment} on {date} ({reason})",
+  "quarantine.leftOutList.askedOn": "The app asks about her again on {date}.",
+  "quarantine.leftOutList.skin": "the shed's skin treatment",
+  "quarantine.leftOutList.mange": "the mange injection",
+  "quarantine.leftOutList.tickFever": "the tick-fever treatment",
+  "quarantine.takeBack.open": "Take back in",
+  "quarantine.takeBack.title": "Take {tag} back into {treatment}",
+  "quarantine.takeBack.why": "Left out on {date}: {reason}",
+  "quarantine.takeBack.day": "From which day? *",
+  "quarantine.takeBack.hint": "From that day the app asks for this treatment for her again.",
+  "quarantine.takeBack.reason": "Why? (left out by mistake, the vet's new word) *",
+  "quarantine.takeBack.save": "Take back in",
+  "quarantine.takeBack.saved": "{tag} is asked again from {date}",
+  // Any record form: a goat somebody left out of the very treatment it gives.
+  "quarantine.leaveOut.formNote":
+    "{tag} was left out of this treatment on {date}: {reason}. Give it only if she may have it now.",
+  // ---------- quarantine-v2 round B, repair 6 ----------
+  // A goat left out of the shed's first skin treatment is asked again at its
+  // repeat: the duty, its form and the refusal say so, with the reason.
+  "taskGen.quarantine_leave_out": "leave out: {tags}",
+  "taskGen.quarantine_ask_first": "left out last time, ask the manager first: {tags}",
+  "quarantine.leaveOut.repeatHint":
+    "No day: they are not treated this time. The shed's repeat asks about them again, 14 days after this treatment, and shows this reason. If they still may not have it, leave them out there too.",
+  "quarantine.leaveOut.before":
+    "{tag} was left out on {date}: {reason}. Treat her only if she may have it now; if not, leave her out here too.",
+  "health.review.leftOutBefore":
+    "Left out on {date}: {reason}. Tick her only if she may have it now; if not, leave her out on the quarantine page.",
+  "serverErrors.treatmentRecordRequiredLeftOutBefore":
+    "left out last time: treat her if she may have it now, or leave her out of this one too (quarantine page)",
+  // A fluke drench or re-drench whose day has passed still holds her vaccines.
+  "health.deferral.quarantineDrenchOverdue":
+    "In quarantine, her drench of {due} is not given yet: give it first, or the owner skips that duty. This vaccine waits until 7 days after it",
+  // The second blood test of a swollen testicle: one confirmation is needed.
+  "labTest.page.chooseConfirmation": "Tick iELISA or CFT: this blood needs one of them.",
+  // ---------- quarantine-v2 round B, repair 5 ----------
+  // The new and varied duty texts (lib/task-title.ts).
+  "taskGen.quarantine_footbath":
+    "Footbath this morning (10% zinc sulfate, 5–10 minutes, then at least 1 hour on a dry floor): it was not done at the arrival check",
+  "taskGen.quarantine_some_skin_treatment":
+    "Ticks, lice or mange found: treat only these goats today by the drug's label (late-pregnant does: spot treatment only) and record it as a treatment: {tags}",
+  "taskGen.quarantine_some_skin_repeat":
+    "Skin parasite treatment again, 14 days after their last, only for these goats (late-pregnant does: spot treatment only); record it as a treatment: {tags}",
+  "taskGen.quarantine_one_skin_treatment":
+    "Ticks, lice or mange found: treat {tag} in the quarantine shed by the drug's label (a late-pregnant doe: spot treatment only) and record it as a treatment",
+  "taskGen.quarantine_one_skin_repeat":
+    "Skin parasite treatment again for {tag} in the quarantine shed, 14 days after her last (a late-pregnant doe: spot treatment only): record it as a treatment",
+  "taskGen.quarantine_tick_fever_treatment_anaplasma":
+    "Tick fever (Anaplasma): the vet's treatment on prescription (oxytetracycline: one long-acting dose, or one dose daily for 3 to 5 days), recorded as a treatment: {tags}",
+  "taskGen.quarantine_dung_counts_moved":
+    "Dung counts: a dung sample from each goat drenched 14 or more days ago, in her own numbered pot, to the lab for a worm egg count",
+  "taskGen.quarantine_rescan_missed": "Vet: pregnancy scan of a goat not scanned yet: {tags}",
+  "taskGen.quarantine_resample_first_dung":
+    "Dung sample for the Johne's test (PCR) of a buck kept for breeding: {tags}",
+  "taskGen.quarantine_kid_scours_vet":
+    "Vet today: {tag}, a bought kid, is scouring: dung sample, coccidiostat and fluids at once",
+  "taskGen.quarantine_kid_scours_vet_pen":
+    "Vet today: {tag}, a bought kid, is scouring: dung sample, coccidiostat and fluids at once; two or more scour, so treat the pen",
+  "taskGen.quarantine_kid_scours_vet_age_unknown":
+    "Vet today: {tag} is scouring and her age is not known: ask her age first; a kid of 3 weeks to 6 months gets a dung sample, a coccidiostat and fluids at once",
+  "taskGen.quarantine_scan_review_much_earlier":
+    "Vet: a scan puts {tag} much earlier in pregnancy than her record or the arrival check: confirm the scan, or enter the right day",
+  "taskGen.herd_test_sample_why": "Vet: sample from {tag} for {tests} ({why})",
+  "taskGen.leave_pregnancy_pen": "{tag} is not pregnant after all: move her to the {bucket} pen",
+  // Why a goat of the herd is sampled (title_args.reason_code).
+  "quarantine.askReason.NOT_SURE": "the last scan was not sure",
+  "quarantine.askReason.MISSED": "no sample was taken last time",
+  "quarantine.askReason.UNREADABLE": "the last sample could not be read",
+  "quarantine.askReason.VOIDED": "the last sample was another goat's, or was voided",
+  "quarantine.askReason.ELISA_POSITIVE":
+    "her Johne's blood test was positive; only the dung test confirms it",
+  "quarantine.askReason.ELISA_POSITIVE_PCR_NEGATIVE":
+    "her Johne's blood and dung tests disagree: both again",
+  "quarantine.askReason.POOL_POSITIVE": "a pooled sample with her dung was positive",
+  "quarantine.askReason.POOL_UNREADABLE": "a pooled sample with her dung could not be read",
+  "quarantine.askReason.POOL_VOIDED": "a pooled sample with her dung was voided",
+  "quarantine.askReason.SUSPECT_SIX_MONTHS": "a Johne's suspect, 6 months after her release",
+  "quarantine.askReason.COHORT_RETEST": "she shared the shed with a brucellosis reactor",
+  "quarantine.askReason.KEPT_FOR_BREEDING": "a bought buck kept for breeding",
+  "quarantine.askReason.BEFORE_BREEDING":
+    "a bought doe is bred only after a negative brucellosis test",
+  "quarantine.askReason.AFTER_KIDDING":
+    "the home herd's brucellosis test, 30 days after her kidding or loss",
+  "quarantine.askReason.AFTER_A_MATING":
+    "mated with a bought goat that had no negative brucellosis test",
+  // The Duties page: a finished sample duty, the owner's skip, a repeat.
+  "tasks.results": "Results",
+  "tasks.skip.skinTreatmentHint":
+    "Its repeat 14 days later goes too: ticks, lice or mange left alive will spread through the shed. Skip only if the goats were already treated, or the vet says so.",
+  "tasks.recordTreatmentHintSkinRepeat":
+    "On the due day dip 5 to 10 goats and watch them for a day; do the rest the next day. Record every goat it lists, then tap Done.",
+  "tasks.recordOpensOn": "Not before {date}: the last treatment must be 14 days old.",
+  "tasks.openGoat": "Open the goat",
+  "tasks.openGoatHint": "Record what the vet found on the goat's page.",
+  "tasks.recordPregnancy": "Record the pregnancy",
+  "tasks.recordPregnancyHint": "The duty closes when her pregnancy is recorded.",
+  // Forms that write straight to the server, and a quarantine list that changed while it was open.
+  "common.needsConnection":
+    "No signal: this form needs a connection. What you typed stays here; save it when the signal is back.",
+  "quarantine.list.left": "No longer in this list: {tags}",
+  "quarantine.list.joined": "New in this list: {tags}",
+  "quarantine.list.typedKept":
+    "What you typed for the others is kept. Check the list, then save again.",
+  // Samples and results (/health/samples).
+  "labTest.page.waitingTitle": "Waiting for the lab",
+  "labTest.page.waitingDescription":
+    "Every sample whose result is not in yet. Enter each result here when the laboratory answers.",
+  "labTest.page.waitingNone": "Nothing is at the laboratory",
+  "labTest.page.waitingNoneHint":
+    "Samples appear here from the day they are taken until their result is entered.",
+  "labTest.page.waitingCount": "Samples waiting: {count}",
+  "labTest.page.quarantineBatches": "Batches in quarantine",
+  "labTest.page.savedWaiting":
+    "Saved. When the laboratory answers, enter each result under its sample below. This page opens again from Health, 'Waiting for the lab', or from the finished duty.",
+  "labTest.page.leftSince": "(has left since)",
+  "labTest.page.lateTitle": "Samples taken before a goat left",
+  "labTest.page.lateHint":
+    "The app closed these duties when the goat died or left. If a sample was taken before that, enter it here.",
+  "labTest.page.lateBy": "taken by {date}",
+  "labTest.page.lateOpen": "Enter a sample",
+  "labTest.page.lateUntil":
+    "The app closed this duty when the goat left. A sample taken by {date} can still be entered: tick her row.",
+  "labTest.page.firstDay": "No goat is due yet: the first can be sampled on {date}.",
+  "labTest.page.visitOn":
+    "The day-30 visit of {date} was voided. Its samples and scans stand: answer its question again, for that day.",
+  "labTest.page.beforeDrench": "Was this dung taken before the drench? *",
+  "labTest.page.beforeDrenchHint":
+    "This is the drench day. Only dung from before the drench tells which worms and flukes the goats came with.",
+  "labTest.page.gestationQuestion":
+    "Is {days} days right? Her record, the arrival check or another scan says she is much further on.",
+  "labTest.page.gestationRight": "Yes, {days} days is right",
+  "labTest.page.gestationUnconfirmed":
+    "{tag}: the scan's {days} days is saved, but it changes none of her dates until it is confirmed. The vet is asked to check her records.",
+  "labTest.page.eyelid": "Eyelid colour (FAMACHA, 1 to 5)",
+  "labTest.page.eyelidInvalid": "A whole number from 1 (red) to 5 (white)",
+  "labTest.page.bodyScore": "Body score (1 to 5)",
+  "labTest.page.bodyScoreInvalid": "From 1 to 5, with at most one decimal (2.5)",
+  "labTest.page.johnesPool": "Owner: one Johne's test for a pool of 2 to 5 goats",
+  "labTest.page.johnesPoolHint":
+    "Cheaper than one test each. If the pool is positive, each of its goats is then asked her own dung sample.",
+  "labTest.page.johnesPoolTwo": "Tick at least 2 goats, or none",
+  "labTest.page.inJohnesPool": "(in the owner's pool)",
+  // The batch page (/health/quarantine/{batch}).
+  "quarantine.finding.LATE_PREGNANT": "Looks late in pregnancy",
+  "quarantine.batch.lookStands":
+    "No PPR vaccine and no levamisole until the vet says how far on she is, or clears this look",
+  "quarantine.batch.clearLook": "The look was wrong",
+  "quarantine.batch.clearLookHint":
+    "The vet saw her: she is not late in pregnancy. Give the vet's reference.",
+  "quarantine.batch.leftOn": "left on {date}",
+  "quarantine.batch.johnesSuspect": "Johne's suspect: both tests again 6 months after her release",
+  "quarantine.batch.pregnantDay": "Pregnant, day {days} by an estimate",
+  "quarantine.batch.pregnant": "Pregnant, by an estimate",
+  "quarantine.batch.howFarOn": "How far on is she?",
+  "quarantine.batch.estimateWrong": "The estimate was wrong",
+  "quarantine.batch.visitScores": "Day-30 visit: eyelid colour {famacha}, body score {bcs}",
+  "quarantine.batch.enterResult": "Enter result",
+  "quarantine.batch.pooledSamples": "Pooled dung samples",
+  "quarantine.batch.recordCorrected": "Enter the corrected arrival check",
+  "quarantine.batch.voidArrivalHint":
+    "Everything this check found is taken back with it. Then enter the corrected check: its values are filled in, and only what really changed asks new work.",
+  "quarantine.inspection.voidVisitHint":
+    "Only the answer whether the males were apart is taken back. The blood and scans of that day stand, and the visit's duty opens again for the answer.",
+  "quarantine.leaveOut.open": "Leave goats out",
+  "quarantine.leaveOut.title": "Leave goats out of this treatment",
+  "quarantine.leaveOut.goats": "Which goats? *",
+  "quarantine.leaveOut.reason": "Why? (too young for the drug's label, the vet's word) *",
+  "quarantine.leaveOut.againOn": "Ask again on (may stay empty)",
+  "quarantine.leaveOut.againHint":
+    "They get a duty of their own on that day; the others' Done does not wait for them.",
+  "quarantine.leaveOut.neverHint": "No day: they are not treated for this finding.",
+  "quarantine.leaveOut.save": "Leave out",
+  "quarantine.leaveOut.saved": "Left out, with the reason",
+  "quarantine.leaveOut.out": "{tag} left out: {reason}",
+  "quarantine.leaveOut.putOff": "{tag} put off to {date}: {reason}",
+  "quarantine.estimate.stageTitle": "How far on is {tag}?",
+  "quarantine.estimate.stageHint":
+    "The vet's own look or scan. Her kidding day, her vaccines before kidding and her pen follow it.",
+  "quarantine.estimate.wrongTitle": "{tag} is not pregnant",
+  "quarantine.estimate.wrongHint":
+    "The estimate is closed. No pregnancy loss is recorded, so nobody looks for an abortion. If she lost her kids, record the loss on the Breeding page instead.",
+  "quarantine.estimate.days": "Days pregnant on that day *",
+  "quarantine.estimate.recordSays": "Her record says day {days} today.",
+  "quarantine.estimate.seenOn": "The day the vet saw her *",
+  "quarantine.estimate.reason": "What the vet saw *",
+  "quarantine.estimate.save": "Save the correction",
+  "quarantine.estimate.saved": "Her pregnancy record is corrected",
+  // The arrival check.
+  "quarantine.arrival.fromVoided":
+    "Correcting the arrival check of {date}: every value it had is filled in. Change only what was wrong.",
+  "quarantine.arrival.leftSince": "Left the shed since that day",
+  "quarantine.arrival.leftSinceHint":
+    "You may enter a goat that was there that day, never must. What was found on her before stays on record.",
+  "quarantine.arrival.footbathDuty": "The crew gets a duty: the footbath tomorrow morning.",
+  "quarantine.arrival.sexesApartDuty":
+    "Each male of 4 months or more in the shed with females gets a duty today: pen him apart.",
+  "health.review.notListedFirstDrenchRecent":
+    "{tag}: had her first four drugs on {date}, under 14 days ago; her own worm count decides if she is drenched again",
+  "health.review.notListedBakridHold":
+    "{tag}: kept for Bakrid and no fluke eggs were found, so he is left out of this drench given to be safe (it would keep him from sale)",
+  // The health record: a shed treatment opened from its duty, and a repeat within 14 days.
+  "health.review.treatedToday": "Treated today",
+  "health.form.earlyRepeatTitle": "Too soon for the same kind of medicine",
+  "health.form.earlyRepeatRow": "{tags}: last given {last}; give it again from {next}",
+  // The void dialog: what the quarantine asks for again.
+  "quarantine.void.askAgain": "Ask for this again",
+  "quarantine.void.askAgainHint":
+    "Untick it if she does not need the treatment after all. It is then not asked again, unless something new is found.",
+  "quarantine.void.asks": "The quarantine asks for:",
+  "quarantine.void.ask": "{duty} — {tags}, on {date}",
+  "quarantine.void.askNamed": "{duty}, on {date}",
+  // The pregnancy and the service forms.
+  "breeding.pregnancy.confirmedByLabel": "Who says how far on she is?",
+  "breeding.pregnancy.confirmedBy.SELLER_WORD": "The seller",
+  "breeding.pregnancy.confirmedBy.VET": "The vet, who examined her",
+  "breeding.pregnancy.confirmedBy.SCAN": "A scan",
+  "breeding.pregnancy.confirmedByHint":
+    "The seller's word sets her dates, but a doe that looked late in pregnancy at the arrival check still waits for the vet or a scan.",
+  "breeding.pregnancy.validation.confirmedBy":
+    "She looked late in pregnancy at the arrival check: say whose word this is",
+  "breeding.form.alreadyHappened":
+    "This mating already happened and nobody chose it (a male got loose)",
+  "breeding.form.alreadyHappenedHint":
+    "Owner only. Pick the two goats as they were: any female, any male. Neither becomes fit for breeding by it; both are asked for a brucellosis blood test.",
+  // Refusals (lib/server-error-phrases.ts), each saying what to do instead.
+  "quarantine.bar.BRUCELLOSIS_PENDING":
+    "her brucellosis blood test is not finished: wait for its result",
+  "quarantine.bar.GROUP_BRUCELLOSIS":
+    "she shared the quarantine shed with a goat whose brucellosis test is open or positive: breed her after that goat is cleared, or after her own blood test 30 days later is negative",
+  "quarantine.bar.JOHNES_PENDING": "her Johne's test is not finished: wait for its result",
+  "serverErrors.cullRefused":
+    "{tag} may not leave the farm alive now: {why}. Send her to a licensed slaughterhouse and give its reference, or record her dead or put down",
+  "serverErrors.cullRefused.BRUCELLOSIS_PENDING": "her brucellosis blood test is not finished",
+  "serverErrors.cullRefused.GROUP_BRUCELLOSIS":
+    "she shared the quarantine shed with a goat whose brucellosis test is open or positive ({mates})",
+  "serverErrors.cullRefused.JOHNES_PENDING": "her Johne's test is not finished",
+  "serverErrors.cullRefused.PREGNANT": "she is pregnant and only meat may be made of her",
+  "serverErrors.cullRefused.KID_UNDER_3_MONTHS":
+    "she has a kid under 3 months and only meat may be made of her",
+  "serverErrors.cullRefused.OWN_AGE_UNDER_3_MONTHS": "she is under 3 months old",
+  "serverErrors.cullRefused.AGE_UNKNOWN": "her age is not known and only meat may be made of her",
+  "serverErrors.cullRefused.POSSIBLY_PREGNANT":
+    "she may be pregnant and only meat may be made of her",
+  "serverErrors.recentTreatment":
+    "{tags}: treated with the same kind of medicine less than 14 days ago. Give it again from {next}, or tick that the vet ordered it",
+  "serverErrors.sampleListChanged":
+    "This duty no longer asks a sample of {tags} on that day: check the list again",
+  "serverErrors.poolBeforeDrenchRequired":
+    "Say whether the pooled dung was taken before the drench",
+  "serverErrors.quarantineListChanged":
+    "The goats in the quarantine shed changed while this form was open. The list is read again below",
+  "serverErrors.skipNever.TEST":
+    "A brucellosis or Johne's test is never skipped: take the sample, or mark the goat 'no sample today' on its form with the reason",
+  "serverErrors.skipNever.CLEARANCE":
+    "The vet's look is never skipped: the vet clears the finding with a reference on the goat's quarantine page",
+  "serverErrors.skipNever.REPORT":
+    "This written report is never skipped: send it, then mark the duty done",
+  "serverErrors.skipOwnerOnly": "Only the owner skips a quarantine duty, with a reason",
+  "serverErrors.cullNotPriced":
+    "{tag} left the quarantine as a plain cull: no price can be put on it now. A goat that leaves for money during the 45 days is recorded with its price and buyer, or its licensed slaughterhouse and reference, on the day it leaves",
+  // The arrival check's notes.
+  "quarantine.arrival.batchNote": "Note about the whole batch",
+  "quarantine.batch.arrivalNote": "Arrival note: {note}",
+  "quarantine.batch.clearedOnDay": "The day the vet saw her (empty: today)",
+  // A single bought male: what he was bought for (R44).
+  "animals.create.forBreeding": "Bought as a breeding buck, to keep",
+  "animals.create.forBreedingHint":
+    "His brucellosis and Johne's tests are then planned from his first day in quarantine",
+  "purchases.detail.quarantinePage": "Open this batch's quarantine page",
+  "animalDetail.johnesSuspect":
+    "Johne's suspect: her blood test was positive and her dung test negative. Both tests again 6 months after her release",
 } as const;
 
 export type MessageKey = keyof typeof en;

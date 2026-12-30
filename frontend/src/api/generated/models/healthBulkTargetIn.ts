@@ -24,4 +24,6 @@ export interface HealthBulkTargetIn {
   event_date?: string | null;
   dosed_on?: string | null;
   vaccine?: VaccineReviewIn | null;
+  treats_task_id?: number | null;
+  treatment_check?: HealthRepeatCheckIn | null;
 }

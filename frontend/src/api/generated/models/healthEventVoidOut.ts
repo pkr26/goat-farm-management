@@ -10,6 +10,7 @@ import type { HealthEventVoidOutTickDrugAfter } from './healthEventVoidOutTickDr
 import type { HealthEventVoidOutTickDrugBefore } from './healthEventVoidOutTickDrugBefore';
 import type { HealthVoidCatchUpOut } from './healthVoidCatchUpOut';
 import type { HealthVoidClosedDutyOut } from './healthVoidClosedDutyOut';
+import type { HealthVoidQuarantineDutyOut } from './healthVoidQuarantineDutyOut';
 
 /**
  * The voided records and what the void left on the duty board.
@@ -27,4 +28,5 @@ export interface HealthEventVoidOut {
   prescription_reviews_closed?: number[];
   tick_drug_before?: HealthEventVoidOutTickDrugBefore;
   tick_drug_after?: HealthEventVoidOutTickDrugAfter;
+  quarantine_duties?: HealthVoidQuarantineDutyOut[];
 }

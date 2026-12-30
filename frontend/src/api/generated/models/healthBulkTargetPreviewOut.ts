@@ -10,6 +10,7 @@ import type { BatchDutyNotListedOut } from './batchDutyNotListedOut';
 import type { ClostridialDoseAfterOut } from './clostridialDoseAfterOut';
 import type { DiseaseHoldOut } from './diseaseHoldOut';
 import type { DrenchVaccineGapOut } from './drenchVaccineGapOut';
+import type { EarlyRepeatOut } from './earlyRepeatOut';
 import type { EtDoseOut } from './etDoseOut';
 import type { FmdDoseNearOut } from './fmdDoseNearOut';
 import type { HealthBulkTargetPreviewOutBucket } from './healthBulkTargetPreviewOutBucket';
@@ -20,6 +21,7 @@ import type { ProtocolNextDueOut } from './protocolNextDueOut';
 import type { RecentDoseOut } from './recentDoseOut';
 import type { RoundAskOut } from './roundAskOut';
 import type { SameDayOtherProductOut } from './sameDayOtherProductOut';
+import type { TreatmentLeftOutOut } from './treatmentLeftOutOut';
 import type { VaccineDeferralOut } from './vaccineDeferralOut';
 
 export interface HealthBulkTargetPreviewOut {
@@ -43,6 +45,10 @@ export interface HealthBulkTargetPreviewOut {
   closes_without_dose?: boolean;
   recent_doses?: RecentDoseOut[];
   same_day_other_products?: SameDayOtherProductOut[];
+  early_repeats?: EarlyRepeatOut[];
+  treats_left_out?: TreatmentLeftOutOut[];
+  treats_left_out_before?: TreatmentLeftOutOut[];
+  leave_outs_stand?: boolean;
   pregnancy_notes?: PregnancyNoteOut[];
   recent_et_doses?: EtDoseOut[];
   protocol_next_dues?: ProtocolNextDueOut[];

@@ -41,6 +41,7 @@ import {
 } from "@/components/unrecorded-pregnancy-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -261,11 +262,13 @@ function NewBreedingDialog({
   open,
   onOpenChange,
   candidateAvailability,
+  isOwner,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   candidateAvailability: BreedingCandidateAvailabilityOut | null;
+  isOwner: boolean;
   onSaved: () => void;
 }) {
   const createMutation = useCreateBreedingApiBreedingPost();
@@ -292,6 +295,10 @@ function NewBreedingDialog({
   const [departedBuckCleared, setDepartedBuckCleared] = useState<DepartedBuckCleared | null>(
     null,
   );
+  // quarantine-v2 round B, repair 5 (RR6, ECm9): a mating nobody chose, with a
+  // goat the pickers would not offer (a fattening male through the fence). The
+  // owner alone records it; both are then tested for brucellosis.
+  const [happened, setHappened] = useState(false);
   const eligibleDoeCount = candidateAvailability?.eligible_doe_count ?? null;
   const eligibleBuckCount = candidateAvailability?.eligible_buck_count ?? null;
   const localizedSchema = useMemo(() => buildBreedingSchema(t), [t]);
@@ -319,12 +326,12 @@ function NewBreedingDialog({
   // covers a day with none), so the farm's only buck, sold since, can still
   // be picked for the services he gave.
   const hasEligibleBuckToday = eligibleBuckCount !== null && eligibleBuckCount > 0;
-  const canPickBuck = hasEligibleBuckToday || asOf !== undefined;
+  const canPickBuck = happened || hasEligibleBuckToday || asOf !== undefined;
   // breeding-fu-02: the same for the does. With none breeding-ready today the
   // form stays, so the date can move to an earlier day; the doe picker then
   // lists that day's does (its own empty message covers a day with none).
   const hasEligibleDoeToday = eligibleDoeCount !== null && eligibleDoeCount > 0;
-  const canPickDoe = hasEligibleDoeToday || asOf !== undefined;
+  const canPickDoe = happened || hasEligibleDoeToday || asOf !== undefined;
   const dateBeforeWindow = beforeCandidateWindow(breedingDate);
   // The notice stays only while the date is on or after his exit.
   const showDepartedBuckCleared =
@@ -386,6 +393,7 @@ function NewBreedingDialog({
             ...(values.method === "NATURAL" ? { buck_id: Number(values.buck_id) } : {}),
             ...semenSirePayload,
             breeding_date: values.breeding_date,
+            ...(happened ? { already_happened: true } : {}),
           },
         });
         // The write belongs to the farm it was addressed to; the completion
@@ -398,6 +406,7 @@ function NewBreedingDialog({
         setDoeOption(null);
         setBuckOption(null);
         setDepartedBuckCleared(null);
+        setHappened(false);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -462,6 +471,35 @@ function NewBreedingDialog({
                 {formError}
               </p>
             )}
+            {isOwner ? (
+              <div className="space-y-1 rounded-lg border p-3">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="breeding-already-happened"
+                    data-testid="breeding-already-happened"
+                    checked={happened}
+                    aria-describedby="breeding-already-happened-hint"
+                    onCheckedChange={(checked) => {
+                      // The two lists differ: a goat picked from the other one
+                      // is not kept.
+                      setHappened(checked === true);
+                      setFormError(null);
+                      setValue("doe_id", "");
+                      setValue("buck_id", "");
+                      setDoeOption(null);
+                      setBuckOption(null);
+                      setDepartedBuckCleared(null);
+                    }}
+                  />
+                  <Label htmlFor="breeding-already-happened" className="font-normal">
+                    {t("breeding.form.alreadyHappened")}
+                  </Label>
+                </div>
+                <p id="breeding-already-happened-hint" className="pl-6 text-xs text-muted-foreground">
+                  {t("breeding.form.alreadyHappenedHint")}
+                </p>
+              </div>
+            ) : null}
             {/* The date comes first: both pickers below are judged on it
                 (breeding-02). */}
             <div className="space-y-1.5">
@@ -507,7 +545,7 @@ function NewBreedingDialog({
                 render={({ field }) => (
                   <BreedingCandidatePicker
                     id="breeding-doe"
-                    kind="doe"
+                    kind={happened ? "pregnancy_record" : "doe"}
                     asOf={asOf}
                     value={field.value}
                     onValueChange={field.onChange}
@@ -598,7 +636,7 @@ function NewBreedingDialog({
                   render={({ field }) => (
                     <BreedingCandidatePicker
                       id="breeding-buck"
-                      kind="buck"
+                      kind={happened ? "herd_sire_of_record" : "buck"}
                       asOf={asOf}
                       value={field.value}
                       onValueChange={field.onChange}
@@ -1712,6 +1750,7 @@ function BreedingPageContent({ perms }: { perms: PermissionsState }) {
           open={newOpen}
           onOpenChange={setNewOpen}
           candidateAvailability={candidateAvailability}
+          isOwner={perms.isOwner}
           onSaved={refresh}
         />
       )}

@@ -306,6 +306,65 @@ TICK_CHECK_GOATS_REASON = "TICK_CHECK_GOATS"
 TICK_RECHECK_WINDOW_REASON = "TICK_RECHECK_WINDOW"
 TICK_FAILURE_CONFIRM_REASON = "TICK_FAILURE_CONFIRM"
 
+# quarantine-v2 round B. TREATMENT_RECORD_REQUIRED (409): a quarantine
+# treatment step's Done before a live treatment of its drug class covers
+# every goat it lists (or she was left out with a reason); {tags: the goats
+# still needing one, more: how many more were not listed}. BREEDING_BARRED
+# (409): a service, joining or BREEDING move of a goat with a breeding bar,
+# an open brucellosis investigation, or a kept sire with no negative
+# brucellosis test since his purchase; {tag, bar: the bar's reason,
+# INVESTIGATION_OPEN or SIRE_RBPT_REQUIRED}. SLAUGHTER_ONLY (409): a live sale
+# of a slaughter-only goat, or her cull with no licensed slaughterhouse and
+# reference, or while slaughter is not lawful, or her put-down while pregnant
+# or nursing without the order's reference; {tag, bar, problem: LIVE_SALE,
+# DESTINATION_REQUIRED, PREGNANT, KID_UNDER_3_MONTHS, PUT_DOWN_PREGNANT or
+# PUT_DOWN_KID_UNDER_3_MONTHS}.
+TREATMENT_RECORD_REQUIRED_REASON = "TREATMENT_RECORD_REQUIRED"
+# RECENT_DOSE (409, repair 5): a goat in the quarantine shed would be treated
+# again under 14 days after her last dose of the same kind, without
+# recent_dose_acknowledged; aligned lists: {tags, kinds (ACARICIDE,
+# IVERMECTIN_INJECTION, DIMINAZENE, IMIDOCARB), last, next: ISO dates}.
+RECENT_DOSE_REASON = "RECENT_DOSE"
+BREEDING_BARRED_REASON = "BREEDING_BARRED"
+SLAUGHTER_ONLY_REASON = "SLAUGHTER_ONLY"
+# quarantine-v2 round B, repair 1. TREATMENT_RECORD_REQUIRED also names each
+# goat's need, aligned with ``tags``: ``needs`` (CLASS: no dose of the step's
+# drugs; INJECTION: given by mouth, the step needs the injection;
+# ROUTE_UNKNOWN: the record has no route: void it and record it again with
+# the route, never give it twice; REPEAT_GAP: no dose 14+ days after the one
+# it repeats; ORGANISM: a drug that does not treat the smear's organism) and
+# ``need_from`` (the ISO day doses count from). SLAUGHTER_ONLY's problem also
+# OWN_AGE_UNDER_3_MONTHS, AGE_UNKNOWN or POSSIBLY_PREGNANT (the last two
+# lifted by the vet's certificate, removal_reference), and their PUT_DOWN_
+# forms. SAMPLE_NOT_DUE (422): a sample taken before its floor; {tag, from:
+# ISO date}. SAMPLE_TOO_LATE (422): the pooled baseline taken after its
+# window; {until: ISO date}. WEIGHT_NOT_CREDIBLE (422): over the species
+# cap; {tag, cap}. WEIGHT_CONFIRM_REQUIRED (422): a quarantine goat's weight
+# 3 times or a third of her reference; {tag, weight, reference,
+# reference_kind: EARLIER_WEIGHT, BATCH_AVERAGE or BREED_AGE}.
+SAMPLE_NOT_DUE_REASON = "SAMPLE_NOT_DUE"
+SAMPLE_TOO_LATE_REASON = "SAMPLE_TOO_LATE"
+# Repair 5. SAMPLE_LIST_CHANGED (409): the duty no longer asks these goats'
+# samples on that day (params.tags). POOL_BEFORE_DRENCH_REQUIRED (422): dung
+# taken on the drench day says whether it was taken before the drench.
+# QUARANTINE_LIST_CHANGED (409): the arrival check's goats are not the ones in
+# the shed (params.left, params.joined).
+SAMPLE_LIST_CHANGED_REASON = "SAMPLE_LIST_CHANGED"
+POOL_BEFORE_DRENCH_REQUIRED_REASON = "POOL_BEFORE_DRENCH_REQUIRED"
+QUARANTINE_LIST_CHANGED_REASON = "QUARANTINE_LIST_CHANGED"
+# SKIP_NEVER (409): nobody skips this duty (services/tasks.skip_rule);
+# params.instead says what closes it: TEST (take the sample), CLEARANCE (the
+# vet clears the finding), REPORT (send the report, then Done).
+# SKIP_OWNER_ONLY (409): a quarantine duty only the owner skips.
+SKIP_NEVER_REASON = "SKIP_NEVER"
+SKIP_OWNER_ONLY_REASON = "SKIP_OWNER_ONLY"
+# CULL_NOT_PRICED (409): Finance puts no price on a goat that left the
+# quarantine as a plain cull (no price, no buyer, no licensed slaughterhouse):
+# {tag}.
+CULL_NOT_PRICED_REASON = "CULL_NOT_PRICED"
+WEIGHT_NOT_CREDIBLE_REASON = "WEIGHT_NOT_CREDIBLE"
+WEIGHT_CONFIRM_REQUIRED_REASON = "WEIGHT_CONFIRM_REQUIRED"
+
 ErrorParamValue = str | int | float | list[str]
 ErrorParams = dict[str, ErrorParamValue]
 

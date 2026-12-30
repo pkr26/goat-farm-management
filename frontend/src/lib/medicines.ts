@@ -234,11 +234,15 @@ export function cautionText(t: TFn, caution: MedicineCautionOut, festivalDate: (
       return t("health.medicine.caution.imidocarbSameDay", {
         drugs: substanceList(t, codesOf(param(caution, "with"))),
       });
-    case "TICK_FEVER_PREGNANCY":
-      return t("health.medicine.caution.tickFeverPregnancy", {
-        day: param(caution, "gestation_day"),
-        drug: substanceLabel(t, param(caution, "substance")),
-      });
+    case "TICK_FEVER_PREGNANCY": {
+      // quarantine-v2 round B, repair 4: no gestation day for a doe the
+      // arrival check saw late in pregnancy.
+      const day = param(caution, "gestation_day");
+      const drug = substanceLabel(t, param(caution, "substance"));
+      return day === ""
+        ? t("health.medicine.caution.tickFeverLateLook", { drug })
+        : t("health.medicine.caution.tickFeverPregnancy", { day, drug });
+    }
     case "GOAT_FATAL":
       return t("health.medicine.caution.goatFatal", { drugs: cautionDrugs(t, caution) });
     case "DOUBLE_DOSE": {
@@ -332,6 +336,17 @@ export function doubledInRecord(caution: Pick<MedicineCautionOut, "kind" | "para
   return caution.params?.date === undefined && caution.params?.course_days === undefined;
 }
 
+/** quarantine-v2 round B, repair 7: the goats of the record somebody left out of
+ * this very treatment, shown as a warning of its own. */
+export function leftOutText(t: TFn, note: MedicineNoteOut, formatDate: (iso: string) => string): string {
+  const params = note.params ?? {};
+  const tag = String(params.tag ?? note.animal_id ?? "");
+  const reason = String(params.reason ?? "");
+  return typeof params.again_on === "string"
+    ? t("quarantine.leaveOut.putOff", { tag, reason, date: formatDate(params.again_on) })
+    : t("quarantine.leaveOut.formNote", { tag, reason, date: formatDate(String(params.on ?? "")) });
+}
+
 export function noteText(t: TFn, note: MedicineNoteOut): string {
   if (note.kind === "SALE_STOCK_PAIR") return t("health.medicine.note.saleStockPair");
   if (note.kind === "SINGLE_DRENCH_GROUP") return t("health.medicine.note.singleDrenchGroup");
@@ -366,23 +381,40 @@ export function doseText(t: TFn, line: MedicineDoseOut, formatDate: (iso: string
       break;
   }
   const weighed = line.weight_date ? formatDate(line.weight_date) : "";
-  if (line.band_kg !== null && line.band_kg !== undefined) {
-    return t("health.medicine.dose.band", {
-      substance,
-      ml: number(line.ml),
-      mg: number(line.mg),
-      band: number(line.band_kg),
-      weight: number(line.weight_kg),
-      date: weighed,
-    });
-  }
-  return t("health.medicine.dose.own", {
-    substance,
-    ml: number(line.ml),
-    mg: number(line.mg),
-    weight: number(line.weight_kg),
-    date: weighed,
-  });
+  const text =
+    line.band_kg !== null && line.band_kg !== undefined
+      ? t("health.medicine.dose.band", {
+          substance,
+          ml: number(line.ml),
+          mg: number(line.mg),
+          band: number(line.band_kg),
+          weight: number(line.weight_kg),
+          date: weighed,
+        })
+      : t("health.medicine.dose.own", {
+          substance,
+          ml: number(line.ml),
+          mg: number(line.mg),
+          weight: number(line.weight_kg),
+          date: weighed,
+        });
+  // quarantine-v2 round B, repair 1 (R1-m10): where the dosing weight came
+  // from (the arrival check, a weighing, the batch average estimate).
+  const source = weightSourceKey(line.weight_source);
+  return source === null ? text : t("health.doseWeight.withSource", { line: text, source: t(source) });
+}
+
+const WEIGHT_SOURCE_KEYS: Readonly<Record<string, MessageKey>> = {
+  ARRIVAL_CHECK: "health.doseWeight.source.ARRIVAL_CHECK",
+  WEIGHED: "health.doseWeight.source.WEIGHED",
+  BATCH_ESTIMATE: "health.doseWeight.source.BATCH_ESTIMATE",
+  ENTRY: "health.doseWeight.source.ENTRY",
+};
+
+function weightSourceKey(source: string | null | undefined): MessageKey | null {
+  return typeof source === "string" && Object.hasOwn(WEIGHT_SOURCE_KEYS, source)
+    ? WEIGHT_SOURCE_KEYS[source]
+    : null;
 }
 
 /** The medicine answers a record form keeps between checks. Each answer

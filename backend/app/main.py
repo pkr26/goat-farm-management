@@ -47,10 +47,12 @@ from .api import (
     owner,
     planner,
     purchases,
+    quarantine,
     screening,
     simulation,
     tasks,
     team,
+    test_results,
 )
 from .audit import emit_transient_security_signal_summary
 from .core.config import Settings, get_settings
@@ -1466,6 +1468,8 @@ def create_app() -> FastAPI:
     app.include_router(breeding.router)
     app.include_router(kidding.router)
     app.include_router(health.router)
+    app.include_router(test_results.router)
+    app.include_router(quarantine.router)
     app.include_router(medicines.router)
     app.include_router(tasks.router)
     app.include_router(feeding.router)

@@ -89,6 +89,17 @@ class BreedingMethod(str, enum.Enum):
     AI_SEXED = "AI_SEXED"  # sexed semen (~90% female)
 
 
+class PregnancyConfirmedBy(str, enum.Enum):
+    """Whose word a pregnancy recorded from an estimated service date rests on
+    (quarantine-v2 round B, repair 5): the seller's or a neighbour's word, the
+    vet's own examination, or a scan. The seller's word never ends the vet's
+    'visibly late in pregnancy' look (IR39)."""
+
+    SELLER_WORD = "SELLER_WORD"
+    VET = "VET"
+    SCAN = "SCAN"
+
+
 class ServiceOrigin(str, enum.Enum):
     """Who served the doe (breeding-01).
 
@@ -225,6 +236,11 @@ class MortalityCause(str, enum.Enum):
     OLD_AGE = "OLD_AGE"
     OTHER = "OTHER"
     UNKNOWN = "UNKNOWN"
+    # quarantine-v2 round B (R40 (3), R45 (1), R47): a slaughter-only goat
+    # put down by a vet (an explained death), and a death the vet suspects of
+    # CCPP (a scheduled disease).
+    PUT_DOWN = "PUT_DOWN"
+    CCPP_SUSPECTED = "CCPP_SUSPECTED"
 
 
 # Bounded carcass-disposal vocabulary (husbandry-standards death audit). The

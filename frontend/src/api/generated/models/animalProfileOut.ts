@@ -29,4 +29,5 @@ export interface AnimalProfileOut {
   breedings_offset: number;
   history_limit: number;
   awaits_batch_release?: boolean;
+  johnes_suspect?: boolean;
 }

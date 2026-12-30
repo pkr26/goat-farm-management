@@ -10,6 +10,7 @@ import type { HealthEventVoidPreviewOutTickDrugAfter } from './healthEventVoidPr
 import type { HealthEventVoidPreviewOutTickDrugBefore } from './healthEventVoidPreviewOutTickDrugBefore';
 import type { HealthVoidCatchUpOut } from './healthVoidCatchUpOut';
 import type { HealthVoidClosedDutyOut } from './healthVoidClosedDutyOut';
+import type { HealthVoidQuarantineDutyOut } from './healthVoidQuarantineDutyOut';
 
 /**
  * What POST /void would do for this scope, persisting nothing (hfu-09).
@@ -18,6 +19,9 @@ import type { HealthVoidClosedDutyOut } from './healthVoidClosedDutyOut';
  * record with no entry). withdrawal_until: the latest withdrawal through
  * today or later the void would lift (the confirmation is then required).
  * unasked assumes ask_again ticked; unasked_without_ask_again unticked.
+ * quarantine_duties: the quarantine duties that would ask for its goats
+ * again, ticked; quarantine_duties_without_ask_again those that would even
+ * unticked (a step of the batch's protocol).
  */
 export interface HealthEventVoidPreviewOut {
   scope: HealthEventVoidPreviewOutScope;
@@ -35,4 +39,6 @@ export interface HealthEventVoidPreviewOut {
   prescription_reviews_closed?: number[];
   tick_drug_before?: HealthEventVoidPreviewOutTickDrugBefore;
   tick_drug_after?: HealthEventVoidPreviewOutTickDrugAfter;
+  quarantine_duties?: HealthVoidQuarantineDutyOut[];
+  quarantine_duties_without_ask_again?: HealthVoidQuarantineDutyOut[];
 }

@@ -22,6 +22,9 @@ TransitionContext = Literal[
     # places the doe by gestation day (services.breeding
     # .record_unrecorded_service_pregnancy). Workflow-only.
     "pregnancy_record",
+    # quarantine-v2 round B, repair 5: a doe in a pregnancy pen whose pregnancy
+    # never was (its scan corrected, the estimate wrong) leaves it.
+    "pregnancy_corrected",
     "quarantine_release",
     "delivery",
     "kidding",
@@ -95,12 +98,25 @@ LEGAL_BUCKET_TRANSITIONS: dict[tuple[str, str], frozenset[str]] = {
     (Bucket.PREGNANCY_EARLY.value, Bucket.PREGNANCY_LATE.value): frozenset({"manual"}),
     (Bucket.PREGNANCY_EARLY.value, Bucket.DELIVERY.value): frozenset({"delivery"}),
     (Bucket.PREGNANCY_LATE.value, Bucket.DELIVERY.value): frozenset({"manual", "delivery"}),
-    (Bucket.PREGNANCY_EARLY.value, Bucket.RESTING.value): frozenset({"abortion"}),
-    (Bucket.PREGNANCY_LATE.value, Bucket.RESTING.value): frozenset({"abortion"}),
+    # quarantine-v2 round B, repair 5: no open pregnancy is left (its scan was
+    # corrected, or the vet found the estimate wrong). The move route and the
+    # duty use this context only for such a doe: FOUNDATION, or RESTING after a
+    # kidding or a loss.
+    (Bucket.PREGNANCY_EARLY.value, Bucket.FOUNDATION.value): frozenset({"pregnancy_corrected"}),
+    (Bucket.PREGNANCY_LATE.value, Bucket.FOUNDATION.value): frozenset({"pregnancy_corrected"}),
+    (Bucket.DELIVERY.value, Bucket.FOUNDATION.value): frozenset({"pregnancy_corrected"}),
+    (Bucket.PREGNANCY_EARLY.value, Bucket.RESTING.value): frozenset(
+        {"abortion", "pregnancy_corrected"}
+    ),
+    (Bucket.PREGNANCY_LATE.value, Bucket.RESTING.value): frozenset(
+        {"abortion", "pregnancy_corrected"}
+    ),
     # A doe history-overridden from PREGNANCY_* back to BREEDING still carries
     # her confirmed pregnancy; recording its loss must remain possible.
     (Bucket.BREEDING.value, Bucket.RESTING.value): frozenset({"manual", "abortion"}),
-    (Bucket.DELIVERY.value, Bucket.RESTING.value): frozenset({"abortion", "weaning"}),
+    (Bucket.DELIVERY.value, Bucket.RESTING.value): frozenset(
+        {"abortion", "weaning", "pregnancy_corrected"}
+    ),
     # The override guard lets an owner park a pregnant doe in BREEDING; her kidding must still be
     # recordable from there, or the only exits are a second override or a fabricated abortion. Like
     # the other "kidding" edges this is workflow-only — POST /animals/{id}/move never sends the

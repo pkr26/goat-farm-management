@@ -23,6 +23,10 @@ from .common import (
 BreedingMethodValue = Literal["NATURAL", "AI", "AI_SEXED"]
 
 
+# Whose word a recorded pregnancy is (models.enums.PregnancyConfirmedBy).
+PregnancyConfirmedByStr = Literal["SELLER_WORD", "VET", "SCAN"]
+
+
 class BreedingCreateIn(StrictInputModel):
     doe_id: BoundedId
     # Herd sire for NATURAL service. Required for NATURAL; NULL for AI /
@@ -38,6 +42,12 @@ class BreedingCreateIn(StrictInputModel):
     # first-cycle metric cannot be inflated by a client that omits or forges
     # it. The bound mirrors ck_breeding_records_heat_cycle.
     heat_cycle_number: Annotated[StrictInt, Field(ge=1, le=99)] = 1
+    # quarantine-v2 round B (the owner only): a mating nobody chose, with a
+    # goat no service would be recorded for (a fattening male through the
+    # fence, a goat with no brucellosis test yet). The record is a fact the
+    # drug, vaccine and kidding rules need; no bar changes, and each of the two
+    # with no negative brucellosis test is asked for one.
+    already_happened: StrictBool = False
 
     @model_validator(mode="after")
     def _sire_matches_method(self) -> "BreedingCreateIn":
@@ -74,6 +84,11 @@ class UnrecordedServicePregnancyIn(StrictInputModel):
     buck_id: BoundedId | None = None
     external_sire_note: PostgresText | None = Field(default=None, max_length=120)
     external_sire_breed: PostgresText | None = Field(default=None, max_length=80)
+    # quarantine-v2 round B: whose word it is. The seller's (or a neighbour's)
+    # never ends the vet's look at arrival; the vet's, or a scan, on or after
+    # the arrival check does. Left out: checked by the vet, as documented above
+    # (it ends the look only when ``confirmed_on`` is after the check).
+    confirmed_by: PregnancyConfirmedByStr | None = None
 
     @model_validator(mode="after")
     def _one_sire_and_ordered_dates(self) -> "UnrecordedServicePregnancyIn":
@@ -154,6 +169,29 @@ class RecheckIn(StrictInputModel):
     # Default 14 days after the scan, never after day 60 from the service.
     recheck_on: RecheckOnDate | None = None
     reason: PostgresText | None = Field(default=None, max_length=MAX_FREE_TEXT_LENGTH)
+
+
+class CorrectEstimateIn(StrictInputModel):
+    """The vet's correction of an ESTIMATED pregnancy (quarantine-v2 round B).
+
+    Either her gestation day as he judged it on ``seen_on``, or that she is not
+    pregnant: the estimate was wrong, and nothing was lost.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    gestation_day: Annotated[StrictInt, Field(ge=1, le=160)] | None = None
+    not_pregnant: StrictBool = False
+    # The day he saw or scanned her.
+    seen_on: PastOrTodayDate
+    vet_name: PostgresText = Field(min_length=1, max_length=120)
+    reason: PostgresText = Field(min_length=1, max_length=MAX_FREE_TEXT_LENGTH)
+
+    @model_validator(mode="after")
+    def _one_answer(self) -> "CorrectEstimateIn":
+        if self.not_pregnant == (self.gestation_day is not None):
+            raise ValueError("Give her gestation day, or say that she is not pregnant")
+        return self
 
 
 PregnancyLossCause = Literal[
@@ -239,6 +277,9 @@ class BreedingRecordOut(BaseModel):
     service_date_estimated: bool = False
     external_sire_note: str | None = None
     external_sire_breed: str | None = None
+    # quarantine-v2 round B: whose word the estimate is (None: an ordinary
+    # service, or a record that does not say).
+    confirmed_by: PregnancyConfirmedByStr | None = None
     # breeding-01: the doe's pen now. A doe bought in kid can deliver during
     # her purchase quarantine, where she and her kids stay until her batch's
     # release (services.kidding.record_kidding); the kidding dialog tells the
@@ -292,6 +333,10 @@ class BreedingCandidateOut(BaseModel):
     # birth date (the recorded one, else the estimated one).
     status: AnimalStatusStr | None = None
     effective_dob: date | None = None
+    # quarantine-v2 round B (IR39): the vet's 'visibly late pregnant' look at the
+    # arrival check still stands (kind=pregnancy_record only), so the pregnancy
+    # form asks whose word her stage is: the seller's never ends the look.
+    looks_late_pregnant: bool = False
 
 
 class BreedingCandidateListOut(BaseModel):

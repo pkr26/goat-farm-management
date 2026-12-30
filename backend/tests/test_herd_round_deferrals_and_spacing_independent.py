@@ -144,7 +144,7 @@ from .herd_round_deferrals_helpers import (
     withdrawal_record,
 )
 from .herd_round_deferrals_helpers import farm as farm_since
-from .quarantine_v2_legacy import seed_quarantine_drench
+from .quarantine_v2_legacy import seed_pooled_baseline, seed_quarantine_drench
 from .test_animals_01_release_by_sex import finish_prerequisites, new_batch
 from .test_breeding_unrecorded_service import buy_batch, recorded
 from .test_cadence import (
@@ -4641,6 +4641,10 @@ async def test_r6_a_male_marked_feverish_on_his_day_11_ppr_is_caught_up_on_day_1
             assert dose.status_code == 201, (task.title_key, dose.text)
             assert await status_of(task.id) == "DONE", task.title_key
 
+    # quarantine-v2 round B, repair 4 re-baseline: the crew took the day-1 pooled
+    # dung sample (no fluke eggs), so no safety fluke drench falls on day 18
+    # (R16 (2), IR20), which would move that day's vaccines.
+    await seed_pooled_baseline(batch_id)
     await work(
         protocol_day(4), {"quarantine_deworm": [hot, cool], "quarantine_et_dose1": [hot, cool]}
     )

@@ -20,6 +20,7 @@ import {
   AnimalCreateInBirthType,
   AnimalCreateInCoatColor,
   AnimalCreateInCurrentBucket,
+  AnimalCreateInPurpose,
   AnimalCreateInSex,
   AnimalCreateInSource,
   ListAnimalsApiAnimalsGetBucket,
@@ -37,6 +38,7 @@ import { PermissionGate } from "@/components/permission-gate";
 import { InlineLoading, PageSkeleton, TableSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -580,6 +582,10 @@ function CreateAnimalDialog({
   };
   const existingMode = isExistingMode(source);
   const purchaseMode = source !== AnimalCreateInSource.BORN;
+  // quarantine-v2 round B, repair 5 (R44): a buck bought to keep is tested for
+  // brucellosis and Johne's with his batch, from his first day.
+  const [forBreeding, setForBreeding] = useState(false);
+  const asksPurpose = source === AnimalCreateInSource.PURCHASED && sex === AnimalCreateInSex.M;
   const coatColorItems: Record<string, string> = {
     "": t("animals.notRecorded"),
     black: t("animals.coatColor.black"),
@@ -662,12 +668,17 @@ function CreateAnimalDialog({
             historical_import_reason: existing
               ? values.historical_import_reason.trim() || null
               : null,
+            ...(forBreeding && values.source === AnimalCreateInSource.PURCHASED &&
+            values.sex === AnimalCreateInSex.M
+              ? { purpose: AnimalCreateInPurpose.BREEDING_SIRE }
+              : {}),
           } satisfies AnimalCreateIn,
         });
         // The write landed on the farm it was aimed at; a switch since then
         // means this continuation belongs to the previous farm's UI.
         if (!farmScope()) return;
         toast.success(t("animals.toast.added"));
+        setForBreeding(false);
         if (addAnother) {
           // Bulk onboarding: the next goat keeps the mode, sex, bucket,
           // reason, seller and purchase date; everything about the goat
@@ -770,6 +781,25 @@ function CreateAnimalDialog({
                 )}
               />
             </div>
+            {asksPurpose ? (
+              <div className="space-y-1 sm:col-span-2">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="animal-for-breeding"
+                    data-testid="animal-for-breeding"
+                    checked={forBreeding}
+                    aria-describedby="animal-for-breeding-hint"
+                    onCheckedChange={(checked) => setForBreeding(checked === true)}
+                  />
+                  <Label htmlFor="animal-for-breeding" className="font-normal">
+                    {t("animals.create.forBreeding")}
+                  </Label>
+                </div>
+                <p id="animal-for-breeding-hint" className="pl-6 text-xs text-muted-foreground">
+                  {t("animals.create.forBreedingHint")}
+                </p>
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <Label htmlFor="animal-source">{t("animals.create.sourceLabel")}</Label>
               {/* The managed-purchase cascade makes PURCHASED a

@@ -292,8 +292,9 @@ class MedicinePairOut(BaseModel):
 
 
 class MedicineNoteOut(BaseModel):
-    """Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP): never stored,
-    never a refusal."""
+    """Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP; quarantine-v2:
+    LEFT_OUT, a goat somebody left out of the treatment this record gives, with
+    ``params`` tag, reason, on and again_on): never stored, never a refusal."""
 
     kind: str
     animal_id: int | None = None
@@ -324,6 +325,9 @@ class MedicineDoseOut(BaseModel):
     substance: str | None = None
     weight_kg: float | None = None
     weight_date: dt.date | None = None
+    # quarantine-v2 round B, repair 1 (IR11): where the weight came from:
+    # ARRIVAL_CHECK, WEIGHED, BATCH_ESTIMATE or ENTRY (null: no weight).
+    weight_source: str | None = None
     band_kg: float | None = None
     mg: float | None = None
     ml: float | None = None

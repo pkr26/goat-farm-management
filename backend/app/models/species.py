@@ -11,6 +11,7 @@ Osmanabadi goats (Navipet, Telangana).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 
 GOAT = "GOAT"
 
@@ -111,3 +112,50 @@ GOAT_PROFILE = SpeciesProfile(
     min_rest_flush_days=10,
     buck_rotation_age_months=36,
 )
+
+
+# ---------------------------------------------------------------------------
+# quarantine-v2 round B, repair 1 (IR11): weights
+# ---------------------------------------------------------------------------
+# A weight 3 times or a third of her reference asks for a re-weigh (MSD's
+# lowest safety index among the day-4 drench drugs: flukicides 3-6,
+# levamisole 4-6); for the owner's sign-off.
+WEIGHT_PLAUSIBILITY_FACTOR = 3
+# The Osmanabadi weight-for-age (ILRI breed profile, agtr.ilri.org): kg at
+# 0, 3, 6 and 12 months; adult doe 32 kg and buck 34 kg, reached at 24 months
+# (the planner's adult_weight_age_months). For the owner's sign-off.
+OSMANABADI_WEIGHT_FOR_AGE_KG: tuple[tuple[float, float], ...] = (
+    (0.0, 1.84),
+    (3.0, 7.69),
+    (6.0, 14.08),
+    (12.0, 18.62),
+)
+OSMANABADI_ADULT_WEIGHT_KG: dict[str, float] = {"F": 32.0, "M": 34.0}
+OSMANABADI_ADULT_AGE_MONTHS = 24.0
+
+
+def credible_weight_problem(weight_kg: float) -> str | None:
+    """The one weight cap every weight writer applies (IR11): a weight over
+    the species' credible adult scale (150 kg) is not data. Returns the
+    refusal's words, or None."""
+    cap = GOAT_PROFILE.max_adult_weight_kg
+    if weight_kg > cap:
+        return (
+            f"Weight {weight_kg:g} kg exceeds the credible adult scale for this farm's species "
+            f"({cap:g} kg cap)"
+        )
+    return None
+
+
+def breed_weight_for_age(age_months: float, sex: str) -> float:
+    """The Osmanabadi weight for an age in months (linear between the ILRI
+    points; the adult weight from 24 months)."""
+    adult = OSMANABADI_ADULT_WEIGHT_KG.get(sex, OSMANABADI_ADULT_WEIGHT_KG["F"])
+    if age_months <= 0:
+        return OSMANABADI_WEIGHT_FOR_AGE_KG[0][1]
+    points = [*OSMANABADI_WEIGHT_FOR_AGE_KG, (OSMANABADI_ADULT_AGE_MONTHS, adult)]
+    for (low_age, low_kg), (high_age, high_kg) in pairwise(points):
+        if age_months <= high_age:
+            share = (age_months - low_age) / (high_age - low_age)
+            return low_kg + (high_kg - low_kg) * share
+    return adult

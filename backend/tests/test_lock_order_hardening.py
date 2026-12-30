@@ -42,6 +42,7 @@ from app.models import (
 from app.utils import today, utcnow
 
 from .conftest import login_and_rotate, owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_breeding_extended import pregnant_doe
 from .test_finance_extended import correction_payload, get_finance, iso
 from .test_finance_extended import make_animal as make_finance_animal
@@ -1095,6 +1096,9 @@ async def test_generic_quarantine_release_prelocks_entire_active_batch(
     # A history-corrected batch animal outside QUARANTINE can otherwise race
     # back into the release cohort after its snapshot. It must be locked too,
     # even though this release will leave its current classification alone.
+    # quarantine-v2 round B, repair 5 (B3): BREEDING takes only a bought goat
+    # tested negative for brucellosis.
+    await negative_rbpt(int(owner["X-Farm-Id"]), animal_ids[0], today() - timedelta(days=21))
     moved = await client.post(
         f"/api/animals/{animal_ids[0]}/move",
         json={

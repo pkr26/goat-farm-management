@@ -4,7 +4,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Pill, Plus, SearchX, Syringe } from "lucide-react";
+import { CalendarClock, Hourglass, Pill, Plus, SearchX, Syringe } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -40,11 +40,13 @@ import {
   type AlreadyDosedOut,
   type BatchDutyNotListedOut,
   type DrenchGapCheckApiHealthEventsDrenchGapCheckGetParams,
+  type EarlyRepeatOut,
   type EtRepeatCheckApiHealthEventsEtRepeatCheckGetParams,
   type HealthBulkTargetIn,
   type HealthBulkTargetPreviewOut,
   type HealthEventIn,
   type HealthEventOut,
+  type HealthRepeatCheckIn,
   type ListTasksApiTasksGetParams,
   type MedicineCheckIn,
   type ScheduleTemplateOut,
@@ -722,6 +724,12 @@ function notListedText(row: BatchDutyNotListedOut, t: TFn, language: Language): 
         : t("health.review.notListedNoFirstDose", { tag: row.animal_tag, component });
     case "COURSE_COMPLETE":
       return t("health.review.notListedCourseComplete", { tag: row.animal_tag, component, date });
+    // Round B, repair 5: a re-drench within 14 days of her first four drugs, and
+    // the fluke drench given only to be safe, for a male kept for Bakrid.
+    case "FIRST_DRENCH_RECENT":
+      return t("health.review.notListedFirstDrenchRecent", { tag: row.animal_tag, date });
+    case "BAKRID_HOLD":
+      return t("health.review.notListedBakridHold", { tag: row.animal_tag });
     default:
       return t("health.review.notListedOther", { tag: row.animal_tag });
   }
@@ -766,6 +774,102 @@ const ET_CHECK_SETTLE_MS = 300;
  *  the vet's order (et_repeat_already_given: saved, and the vet gets a check
  *  duty). */
 type EtRepeatAnswer = "ordered" | "given";
+
+/** quarantine-v2 round B, repair 5 (S6): the server's refusal of a tick, mange
+ *  or tick-fever treatment too soon after the last (RECENT_DOSE): the record it
+ *  was about, who, when, and the next good day. */
+interface EarlyRefusal {
+  key: string;
+  rows: readonly { tags: string; last: string; next: string }[];
+}
+
+/** The refusal's aligned lists (RECENT_DOSE: tags, last, next) as rows; empty
+ *  when they do not line up. */
+function earlyRefusalRows(params: Record<string, unknown> | null | undefined): EarlyRefusal["rows"] {
+  const texts = (value: unknown): string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === "string") ? (value as string[]) : [];
+  const [tags, last, next] = [texts(params?.tags), texts(params?.last), texts(params?.next)];
+  if (tags.length !== last.length || tags.length !== next.length) return [];
+  return tags.map((tag, index) => ({ tags: tag, last: last[index], next: next[index] }));
+}
+
+/** Repair 6: the day a goat was left out of the treatment before this one. */
+function leftOutDay(on: string | null | undefined, language: Language): string {
+  return on ? formatDate(on, language) : "—";
+}
+
+/** Repair 5 (S6): who had the same kind of treatment within 14 days, when, and
+ *  the next good day; the vet may still order it (the tick). */
+function EarlyRepeatQuestion({
+  rows,
+  refused,
+  acknowledged,
+  onAcknowledge,
+}: {
+  rows: readonly EarlyRepeatOut[];
+  refused: EarlyRefusal | null;
+  /** null: the tick is on the question above. */
+  acknowledged: boolean | null;
+  onAcknowledge: (checked: boolean) => void;
+}) {
+  const t = useT();
+  const { language } = useLanguage();
+  const asked =
+    rows.length > 0
+      ? rows.map((row) => ({ tags: row.animal_tag, last: row.last_on, next: row.next_on }))
+      : (refused?.rows ?? []);
+  return (
+    <div
+      data-testid="health-early-repeat"
+      data-tone="destructive"
+      className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm"
+    >
+      <div role="alert" id="early-repeat-warning" className="space-y-1 font-medium text-destructive">
+        <p>{t("health.form.earlyRepeatTitle")}</p>
+        {asked.map((row) => (
+          <p key={`${row.tags}-${row.last}`}>
+            {t("health.form.earlyRepeatRow", {
+              tags: row.tags,
+              last: formatDate(row.last, language),
+              next: formatDate(row.next, language),
+            })}
+          </p>
+        ))}
+      </div>
+      {acknowledged === null ? null : (
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id="early_repeat_acknowledged"
+            data-testid="health-early-repeat-ack"
+            checked={acknowledged}
+            aria-describedby="early-repeat-warning"
+            onCheckedChange={(checked) => onAcknowledge(checked === true)}
+          />
+          <Label htmlFor="early_repeat_acknowledged" className="font-normal">
+            {t("health.form.recentDoseAck")}
+          </Label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The record a repeat was confirmed for: another goat, day or medicine asks
+ *  again. */
+function earlyRepeatKey(
+  values: Pick<EventValues, "scope" | "animal_id" | "bucket" | "purchase_batch_id" | "task_id" | "type" | "date" | "product_name">,
+  picks: readonly number[],
+): string {
+  return JSON.stringify([
+    values.scope,
+    values.scope === "animal" ? values.animal_id : values.scope === "bucket" ? values.bucket : values.purchase_batch_id,
+    values.task_id ?? "",
+    values.type,
+    values.date || farmToday(),
+    values.product_name?.trim() ?? "",
+    [...picks].sort((a, b) => a - b),
+  ]);
+}
 
 /** health-fu-03: the record an ET-repeat confirmation is about, once the
  *  server refused it (a second ET dose within 14 days, without the vet's
@@ -1097,6 +1201,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** health-fu-02: the review whose recent doses the operator confirmed the
    *  vet ordered again (health.form.recentDoseAck). A tick belongs to that one
    *  review: any new or cleared review needs it ticked again. */
+  /** quarantine-v2 round B, repair 5 (R58): the treatment duty the record was
+   *  opened from (?duty=), and its pen (the quarantine shed; repair 7: the pen of
+   *  a tick re-treat): its review lists that duty's own goats. */
+  const [treatsTaskId, setTreatsTaskId] = useState<number | null>(null);
+  const [treatsBucket, setTreatsBucket] = useState<string>("QUARANTINE");
+  /** Repair 5 (S6): the record the server refused as a repeat within 14 days of
+   *  the same kind of treatment, and the vet's tick for that very record. */
+  const [earlyRefused, setEarlyRefused] = useState<EarlyRefusal | null>(null);
+  const [earlyAckKey, setEarlyAckKey] = useState<string | null>(null);
   const [recentDoseAckFor, setRecentDoseAckFor] =
     useState<HealthBulkTargetPreviewOut | null>(null);
   /** health-fu-03: the review whose listed animals with an ET dose within 14
@@ -1120,6 +1233,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   /** herd-round-deferrals-and-spacing: the vaccine facts and dose day the
    *  review judged its deferrals on (a change re-reviews). */
   const [reviewedVaccineKey, setReviewedVaccineKey] = useState<string | null>(null);
+  /** quarantine-v2 round B, repair 7: the treatment a batch review was made for,
+   *  when somebody left one of its goats out of a treatment (null otherwise). */
+  const [reviewedTreatmentKey, setReviewedTreatmentKey] = useState<string | null>(null);
   const [reviewedDosedOn, setReviewedDosedOn] = useState<string | null>(null);
   /** hfu-16: the record (nextDueKey) the server refused because its next-due
    *  date is close to the dose. The confirmation box shows for it even when
@@ -1341,6 +1457,19 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     preview: HealthBulkTargetPreviewOut | null;
     ids: number[];
   }>({ preview: null, ids: [] });
+  /** quarantine-v2 round B, repair 6 (R58): the shed's repeat asks again about
+   *  a goat somebody left out of the treatment before it. She starts without
+   *  her tick, with the reason; these were ticked on this review. */
+  const [askedAgainFor, setAskedAgainFor] = useState<{
+    preview: HealthBulkTargetPreviewOut | null;
+    ids: number[];
+  }>({ preview: null, ids: [] });
+  const leftOutBefore = new Map(
+    (bulkPreview?.treats_left_out_before ?? []).map((row) => [row.animal_id, row]),
+  );
+  const notAskedAgain = [...leftOutBefore.keys()].filter(
+    (id) => !(askedAgainFor.preview === bulkPreview && askedAgainFor.ids.includes(id)),
+  );
   /** medicine-register (repair I23): what the medicine answers answer. The
    *  goat of a one-goat record, or a pen or batch's reviewed goats. */
   const medicineQuestion: MedicineQuestion = {
@@ -1365,7 +1494,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ? bulkPreview.target_animal_ids.filter(
               // quarantine-v2 (R10): a goat ticked 'drench later' is not
               // drenched today: nothing of hers to check.
-              (id) => !(drenchLaterFor.preview === bulkPreview && drenchLaterFor.ids.includes(id)),
+              (id) =>
+                !(drenchLaterFor.preview === bulkPreview && drenchLaterFor.ids.includes(id)) &&
+                !notAskedAgain.includes(id),
             )
           : [],
     // medicine-fu-01: the pen or batch a tick question is about, and the
@@ -1801,6 +1932,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setReviewedRepeat(null);
     // health-fu-02: and a repeat confirmed for a review of the old session.
     setRecentDoseAckFor(null);
+    setEarlyRefused(null);
+    setEarlyAckKey(null);
+    // quarantine-v2 round B, repair 5: and the duty it was opened from.
+    setTreatsTaskId(null);
     // health-fu-03: and an ET repeat confirmed or refused in it.
     setEtRepeatAckFor(null);
     setEtRepeatRefusedKey(null);
@@ -1814,6 +1949,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     setMedicineChoices(NO_MEDICINE_CHOICES);
     setRememberedCheck(NO_REMEMBERED_CHECK);
     reset(eventDefaults());
+  }
+
+  /** Repair 5: the duty whose goats this pen review lists: only a treatment of
+   *  its own pen, linked to no other duty. */
+  function dutyGoatsFor(values: Pick<EventValues, "scope" | "bucket" | "type" | "task_id">): number | null {
+    return values.scope === "bucket" && values.bucket === treatsBucket && values.type === "TREATMENT" &&
+      (!values.task_id || values.task_id === NONE)
+      ? treatsTaskId
+      : null;
   }
 
   /** hfu-10: the type, date or product an unlinked pen review checks for
@@ -1998,6 +2142,14 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     const taskId = positiveIdString(params.get("task_id"));
     const animalId = positiveIdString(params.get("animal_id"));
     const batchId = positiveIdString(params.get("purchase_batch_id"));
+    // quarantine-v2 round B: a ward skin-parasite treatment step's record
+    // link opens the quarantine pen's treatment record (bucket=QUARANTINE).
+    const bucketParam = params.get("bucket");
+    const presetBucket =
+      bucketParam !== null && (BUCKETS as readonly string[]).includes(bucketParam) ? bucketParam : null;
+    // Repair 5: the duty the pen's record is for: its goats, less those left
+    // out of it.
+    const dutyParam = presetBucket !== null ? positiveIdString(params.get("duty")) : null;
     const create = params.get("create") === "1";
     if (!create && !taskId && !animalId && !batchId) {
       deepLinkHydratedRef.current = null;
@@ -2013,7 +2165,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     const programmeParam = params.get("programme");
     const presetProgramme =
       presetType === "TREATMENT" && programmeParam === ANTI_COCCIDIAL_PROGRAMME ? programmeParam : null;
-    const signature = `${create ? "create" : ""}|${taskId ?? ""}|${animalId ?? ""}|${batchId ?? ""}|${presetType ?? ""}|${presetProgramme ?? ""}`;
+    const signature = `${create ? "create" : ""}|${taskId ?? ""}|${animalId ?? ""}|${batchId ?? ""}|${presetType ?? ""}|${presetProgramme ?? ""}|${presetBucket ?? ""}|${dutyParam ?? ""}`;
     // Latch on the URL identity, not on `prefillTaskId`: that flag is cleared
     // both when resolution is consumed and when the dialog is reset. A
     // permission-query rerender must not reopen the same dismissed link, but
@@ -2032,6 +2184,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     if (batchId) {
       changeScope("batch");
       setValue("purchase_batch_id", batchId);
+    }
+    if (presetBucket !== null && !animalId && !batchId) {
+      changeScope("bucket");
+      setValue("bucket", presetBucket as EventValues["bucket"], { shouldValidate: true });
+      setTreatsTaskId(dutyParam === null ? null : Number(dutyParam));
+      setTreatsBucket(presetBucket);
     }
     if (taskId) {
       setPrefillTaskId(taskId);
@@ -2246,6 +2404,29 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             }
           : null;
       const vaccineKey = vaccineReview === null ? null : JSON.stringify(vaccineReview);
+      // quarantine-v2 round B, repair 7 (R58): once the server says that somebody
+      // left a goat of this batch out of a quarantine treatment, the batch's own
+      // treatment review says what it gives, as a pen's does (repeat_check), so she
+      // starts without her tick when it is that treatment.
+      const batchTreatment =
+        values.scope === "batch" && values.type === "TREATMENT"
+          ? penRepeatReview(
+              { ...values, scope: "bucket" },
+              false,
+              productKindFor(values.type) !== null ? pickedProducts : [],
+            )
+          : null;
+      const treatmentCheck: HealthRepeatCheckIn | null =
+        batchTreatment === null
+          ? null
+          : {
+              type: batchTreatment.type,
+              date: batchTreatment.date,
+              ...(batchTreatment.productIds
+                ? { product_ids: [...batchTreatment.productIds] }
+                : { product_name: batchTreatment.product }),
+            };
+      const treatmentKey = treatmentCheck === null ? null : JSON.stringify(treatmentCheck);
       // herd-round-deferrals-and-spacing repair 1 (RI4): a VACCINE herd
       // round's linked review is judged on the writer's day: the record's
       // date when it is not today, or its dose day (dosed_on) when it has
@@ -2267,6 +2448,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
         samePenRepeatReview(reviewedRepeat, repeat) &&
         ((batchDutyDate === null && !herdRoundVaccineLink) || reviewedEventDate === reviewEventDate) &&
         reviewedVaccineKey === vaccineKey &&
+        (reviewedTreatmentKey === null
+          ? bulkPreview.leave_outs_stand !== true || treatmentKey === null
+          : reviewedTreatmentKey === treatmentKey) &&
         reviewedDosedOn === reviewDosedOnSent &&
         (values.scope === "bucket"
           ? bulkPreview.bucket === values.bucket
@@ -2278,6 +2462,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 scope: "bucket",
                 bucket: values.bucket as HealthBulkTargetIn["bucket"],
                 ...(selectedTaskId !== null ? { task_id: selectedTaskId } : {}),
+                ...(dutyGoatsFor(values) !== null ? { treats_task_id: dutyGoatsFor(values) } : {}),
                 // A herd round's pen can hold more animals still needing the
                 // dose than one reviewed set carries (250). The round then
                 // reviews and records the pen set by set (health-05); every
@@ -2333,7 +2518,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           savedChunk.bucket === (values.bucket ?? "") &&
           savedChunk.component === (values.disease_target ?? "");
         try {
-          const response = await previewMutation.mutateAsync({ data: target });
+          let response = await previewMutation.mutateAsync({ data: target });
+          const askForTreatment =
+            response.status === 200 && response.data.leave_outs_stand === true && treatmentCheck !== null;
+          if (askForTreatment) {
+            response = await previewMutation.mutateAsync({ data: { ...target, treatment_check: treatmentCheck } });
+          }
           if (response.status !== 200) {
             // Contract drift guard: the preview endpoint promises 200. A success
             // envelope with another status used to dead-end the first "Review targets"
@@ -2380,6 +2570,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
             setReviewedRepeat(repeat);
             setReviewedEventDate(reviewEventDate);
             setReviewedVaccineKey(vaccineKey);
+            setReviewedTreatmentKey(askForTreatment ? treatmentKey : null);
             setReviewedDosedOn(reviewDosedOnSent);
             setSavedChunk(null);
             setFinishedPen(null);
@@ -2443,7 +2634,7 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       if (reviewedAnimalIds.length === 0 && givenAnywayIds.length === 0 && !closesAlreadyDosed) return;
       // health-fu-02: listed animals given this product in the days around
       // wait for the vet's tick on this very review (the button waits too).
-      if ((bulkPreview.recent_doses ?? []).length > 0) {
+      if ((bulkPreview.recent_doses ?? []).length + (bulkPreview.early_repeats ?? []).length > 0) {
         if (recentDoseAckFor !== bulkPreview) return;
         recentDoseAcknowledged = true;
       }
@@ -2463,6 +2654,12 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     // health-fu-03: so does a one-animal record the check found a recent ET
     // dose for (etCheckDoses), before it was ever sent.
     const etKey = etRepeatKey(values, pickedVaccineIds);
+    // Repair 5: so does a record refused as a repeat within 14 days.
+    const earlyKey = earlyRepeatKey(values, medicineCurrent.productIds);
+    if (!recentDoseAcknowledged && earlyRefused?.key === earlyKey) {
+      if (earlyAckKey !== earlyKey) return;
+      recentDoseAcknowledged = true;
+    }
     // medicine-register: the answers the medicine check (and the dose day)
     // wait for hold the write, as the button does (a programmatic submit too).
     if (medicineSaveBlocked) return;
@@ -2526,7 +2723,10 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
           ? undefined
           : [
               ...reviewedAnimalIds.filter(
-                (id) => !medicineCurrent.leftOut.includes(id) && !drenchLaterIds.includes(id),
+                (id) =>
+                  !medicineCurrent.leftOut.includes(id) &&
+                  !drenchLaterIds.includes(id) &&
+                  !notAskedAgain.includes(id),
               ),
               ...givenAnywayIds,
             ],
@@ -2719,6 +2919,15 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
       if (err instanceof ApiError && isEtRepeatRefusal(err.detail, err.status, err)) {
         setEtRepeatRefusedKey(etKey);
       }
+      // Repair 5 (S6): the same kind of treatment within 14 days: show the
+      // last one, the next good day and the vet's box for this record.
+      if (err instanceof ApiError && err.reason === "RECENT_DOSE") {
+        const rows = earlyRefusalRows(err.params);
+        if (rows.length > 0) {
+          setEarlyRefused({ key: earlyKey, rows });
+          setEarlyAckKey(null);
+        }
+      }
       // herd-round-deferrals-and-spacing: the server found a goat the one
       // deferral rule leaves out (the review was cleared above): a one-animal
       // record reads the check again, so the reason and the tick show.
@@ -2842,7 +3051,9 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
   const previewCount =
     scope !== "animal" && bulkPreview !== null
       ? bulkPreview.target_count -
-        bulkPreview.target_animal_ids.filter((id) => medicineCurrent.leftOut.includes(id)).length
+        bulkPreview.target_animal_ids.filter(
+          (id) => medicineCurrent.leftOut.includes(id) || notAskedAgain.includes(id),
+        ).length
       : 0;
   /** hfu-17: a batch duty's review of the animals that already had its
    *  vaccine: left out of the record, or (ET + Tetanus) kept and marked. */
@@ -3088,8 +3299,53 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
     (latest, dose) => (latest === null || dose.date > latest ? dose.date : latest),
     null,
   );
+  /** Repair 5 (S6): the review's animals given the same kind of treatment
+   *  within 14 days, each with the next good day. */
+  const earlyRepeats = scope !== "animal" && bulkPreview !== null ? bulkPreview.early_repeats ?? [] : [];
   const recentDoseAcked = bulkPreview !== null && recentDoseAckFor === bulkPreview;
-  const recentDoseBlocking = recentDoses.length > 0 && !recentDoseAcked;
+  const currentEarlyKey = earlyRepeatKey(
+    {
+      scope,
+      animal_id: wAnimalId,
+      bucket: wBucket,
+      purchase_batch_id: wPurchaseBatchId,
+      task_id: wTaskId,
+      type: wType,
+      date: wDate,
+      product_name: wProductName,
+    },
+    medicineCurrent.productIds,
+  );
+  /** Repair 5 (R58): the review lists a shed treatment duty's own goats, each
+   *  with a tick; repair 7: so does any pen or batch review holding a goat
+   *  somebody left out of this treatment, who starts without hers. */
+  const dutyTicks =
+    scope !== "animal" && wType === "TREATMENT" && bulkPreview !== null &&
+    ((scope === "bucket" && treatsTaskId !== null && wBucket === treatsBucket) || leftOutBefore.size > 0);
+  /** Repair 6: a duty goat's 'Treated today': one left out last time is ticked
+   *  on purpose, for this review only. */
+  function tickTreated(animalId: number, on: boolean) {
+    if (leftOutBefore.has(animalId)) {
+      const asked = askedAgainFor.preview === bulkPreview ? askedAgainFor.ids : [];
+      setAskedAgainFor({
+        preview: bulkPreview,
+        ids: on ? [...asked, animalId] : asked.filter((id) => id !== animalId),
+      });
+    }
+    const out = medicineCurrent.leftOut.includes(animalId);
+    if (on ? out : !out && !leftOutBefore.has(animalId)) {
+      changeMedicine({
+        ...medicineCurrent,
+        leftOut: on
+          ? medicineCurrent.leftOut.filter((id) => id !== animalId)
+          : [...medicineCurrent.leftOut, animalId],
+      });
+    }
+  }
+  const earlyAsked = earlyRefused !== null && earlyRefused.key === currentEarlyKey ? earlyRefused : null;
+  const recentDoseBlocking =
+    (recentDoses.length + earlyRepeats.length > 0 && !recentDoseAcked) ||
+    (earlyAsked !== null && earlyAckKey !== currentEarlyKey && !recentDoseAcked);
   /** health-fu-02: the live review's animals with another product of this
    *  type recorded on its date (set 2 typed another way), per product. */
   const otherProductsSameDay = (() => {
@@ -3187,6 +3443,13 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
               data-testid="health-medicines-link"
             >
               <Pill aria-hidden="true" /> {t("health.medicine.headerLink")}
+            </Link>
+            <Link
+              href={withReturnTo("/health/samples", "/health")}
+              className={buttonVariants({ variant: "outline" })}
+              data-testid="health-waiting-link"
+            >
+              <Hourglass aria-hidden="true" /> {t("labTest.page.waitingTitle")}
             </Link>
             {canManage && (
               <Button
@@ -3842,11 +4105,45 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                 </div>
               </div>
             ) : null}
+            {earlyRepeats.length > 0 || earlyAsked !== null ? (
+              <EarlyRepeatQuestion
+                rows={earlyRepeats}
+                refused={earlyAsked}
+                // The seven-day question above already holds the vet's tick.
+                acknowledged={
+                  recentDoses.length > 0
+                    ? null
+                    : earlyAsked !== null && !recentDoseAcked
+                      ? earlyAckKey === currentEarlyKey
+                      : recentDoseAcked
+                }
+                onAcknowledge={(checked) => {
+                  setRecordError(null);
+                  if (earlyRepeats.length > 0) setRecentDoseAckFor(checked ? bulkPreview : null);
+                  setEarlyAckKey(checked ? currentEarlyKey : null);
+                }}
+              />
+            ) : null}
             {scope !== "animal" && bulkPreview && (
               <div
                 role="status"
                 className="rounded-lg border border-warning/40 bg-warning-tint/50 p-3 text-sm text-warning-tint-foreground"
               >
+                {dutyTicks && (bulkPreview.treats_left_out ?? []).length > 0 ? (
+                  <ul className="mb-2 space-y-0.5" data-testid="health-duty-left-out">
+                    {(bulkPreview.treats_left_out ?? []).map((row) => (
+                      <li key={row.animal_id}>
+                        {row.again_on != null
+                          ? t("quarantine.leaveOut.putOff", {
+                              tag: row.animal_tag,
+                              reason: row.reason,
+                              date: formatDate(row.again_on, language),
+                            })
+                          : t("quarantine.leaveOut.out", { tag: row.animal_tag, reason: row.reason })}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {/* health-fu-03: closing a duty every animal already had
                     reviews nobody: no "0 active animals" header. */}
                 {closingAlreadyDosed ? null : (
@@ -4217,6 +4514,38 @@ function HealthPageContent({ perms }: { perms: PermissionsState }) {
                                 : markedDoseText(dose, reviewBoosterStep, t, language)}
                             </span>
                           ))}
+                          {dutyTicks ? (
+                            // Repair 5 (R58, S5): the duty's goats, each ticked:
+                            // only a goat treated today is recorded.
+                            <label className="mt-0.5 flex items-center gap-2">
+                              <input type="checkbox" data-testid={`reviewed-treated-${animal.id}`}
+                                checked={
+                                  !medicineCurrent.leftOut.includes(animal.id) && !notAskedAgain.includes(animal.id)
+                                }
+                                onChange={(event) => tickTreated(animal.id, event.target.checked)} />
+                              {t("health.review.treatedToday")}
+                            </label>
+                          ) : null}
+                          {dutyTicks && leftOutBefore.has(animal.id) ? (
+                            // Repair 6: left out of the treatment before this one.
+                            <span
+                              role="note"
+                              data-testid={`reviewed-left-out-before-${animal.id}`}
+                              data-tone="warning"
+                              className="mt-0.5 block rounded border border-warning/50 bg-warning-tint px-1.5 py-0.5 font-medium text-warning-tint-foreground dark:border-warning/40"
+                            >
+                              {leftOutBefore.get(animal.id)?.again_on != null
+                                ? t("quarantine.leaveOut.putOff", {
+                                    tag: animal.tag_number,
+                                    date: leftOutDay(leftOutBefore.get(animal.id)?.again_on, language),
+                                    reason: leftOutBefore.get(animal.id)?.reason ?? "",
+                                  })
+                                : t("health.review.leftOutBefore", {
+                                    date: leftOutDay(leftOutBefore.get(animal.id)?.on, language),
+                                    reason: leftOutBefore.get(animal.id)?.reason ?? "",
+                                  })}
+                            </span>
+                          ) : null}
                           {reviewDrenchStep ? (
                             // quarantine-v2 (R10): a goat not drinking today is
                             // left out and listed on tomorrow's drench catch-up.

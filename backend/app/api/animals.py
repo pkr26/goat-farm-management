@@ -1,5 +1,6 @@
 """Animals module: list/filters, create, profile, bucket moves, weights, status."""
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal, TypedDict, cast
@@ -24,13 +25,16 @@ from ..models import (
     KiddingRecord,
     KidEntry,
     KidStatus,
+    PurchaseBatch,
+    PurchasePurpose,
     Transaction,
     TransactionCategory,
     TransactionType,
     WeightRecord,
     live_health_event,
+    quarantine_step_due,
 )
-from ..models.species import GOAT_PROFILE
+from ..models.species import GOAT_PROFILE, credible_weight_problem
 from ..schemas.animals import (
     AnimalCreateIn,
     AnimalListOut,
@@ -49,6 +53,7 @@ from ..schemas.animals import (
     WeightRecordOut,
 )
 from ..schemas.common import (
+    BREEDING_BARRED_REASON,
     COMMON_ERROR_RESPONSES,
     ILLEGAL_MOVE_REASON,
     IN_QUARANTINE_REASON,
@@ -56,9 +61,12 @@ from ..schemas.common import (
     MAX_PAGE_OFFSET,
     MOVEMENT_RESTRICTED_REASON,
     NOT_PREGNANT_REASON,
+    SLAUGHTER_ONLY_REASON,
+    WEIGHT_CONFIRM_REQUIRED_REASON,
     WITHDRAWAL_REASON,
     ErrorParams,
     PostgresText,
+    ReasonedHTTPException,
     lifecycle_conflict,
 )
 from ..schemas.health import HealthEventOut
@@ -103,7 +111,15 @@ from ..services.animals import (
     quarantine_kids_of_batch_clause,
     reopen_untouched_protocol,
 )
-from ..services.breeding import mark_unassessed
+from ..services.breeding import PREGNANCY_PENS, mark_unassessed, pen_after_no_pregnancy
+from ..services.exits import (
+    BRUCELLOSIS_PENDING,
+    INVESTIGATION_OPEN_CODE,
+    JOHNES_PENDING,
+    SLAUGHTERHOUSE_NOTE,
+    breeding_refused_text,
+    live_exit_problem,
+)
 from ..services.health_rounds import departure_may_close_recurring_round, leave_open_rounds
 from ..services.medicines import (
     FMD_SALE_ADVISORY,
@@ -111,6 +127,13 @@ from ..services.medicines import (
     fmd_caution_until,
     sale_withdrawal_until,
 )
+from ..services.quarantine_settle import (
+    concerns_the_quarantine,
+    settle_for,
+    settle_quarantine,
+)
+from ..services.quarantine_steps import lock_quarantine
+from ..services.test_evidence import is_johnes_suspect
 from ..utils import MONEY_QUANTUM, money, today
 from ._shared import (
     AnimalComputedFacts,
@@ -551,6 +574,7 @@ async def create_animal(
                             False,
                             created_by_id=user_id,
                             sex=payload.sex,
+                            purpose=payload.purpose,
                         )
                     animal = Animal(
                         farm_id=farm_id,
@@ -579,6 +603,8 @@ async def create_animal(
                         purchase_batch_id=(
                             purchase_batch.id if purchase_batch is not None else None
                         ),
+                        # Bought for breeding: kept as a sire from day 1.
+                        retain_as_sire=payload.purpose == PurchasePurpose.BREEDING_SIRE.value,
                         # quarantine-v2 (R28): a New purchase's birth or
                         # estimated birth date is her own entry, not a batch
                         # average: her quarantine rules read it.
@@ -620,6 +646,9 @@ async def create_animal(
                         )
                     )
                     if payload.weight_kg is not None and payload.weight_kg > 0:
+                        cap_problem = credible_weight_problem(payload.weight_kg)
+                        if cap_problem is not None:
+                            raise HTTPException(status_code=422, detail=cap_problem)
                         db.add(
                             WeightRecord(
                                 animal_id=animal.id,
@@ -652,6 +681,17 @@ async def create_animal(
                     # latest weight/move/provenance, otherwise an incorrect
                     # response would also be cached by durable idempotency.
                     await db.flush()
+                    if initial_bucket == Bucket.QUARANTINE.value:
+                        # quarantine-v2 round B, repair 5: a newcomer to the
+                        # shed joins the treatments it is due.
+                        await settle_quarantine(
+                            db,
+                            farm_id,
+                            day=farm_date,
+                            actor_id=user_id,
+                            animal_ids=[animal.id],
+                            plan="NOTHING",
+                        )
                     return await _animal_out(db, animal, farm_date, farm_timezone, perms)
             except IntegrityError as exc:
                 # Animal tags and tagged stillbirth records share one farm
@@ -716,7 +756,14 @@ async def update_animal(
     if "horned" in supplied:
         animal.horned = payload.horned
     if "retain_as_sire" in supplied:
+        kept_before = bool(animal.retain_as_sire)
         animal.retain_as_sire = payload.retain_as_sire
+        if bool(payload.retain_as_sire) != kept_before:
+            # quarantine-v2 round B (R39, R44; repair 5): a bought male kept
+            # for breeding is tested first, for brucellosis and with one dung
+            # PCR for Johne's, whatever his age or the day; un-ticked, he owes
+            # neither (services/quarantine_wants.cohort_wants).
+            await settle_for(db, farm, [animal.id], day=today(farm.timezone))
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
 
@@ -885,6 +932,7 @@ async def animal_profile(
         # breeding-fu-02: a plain read for the page's pregnancy link; the
         # record route re-checks it under the doe's row lock.
         awaits_batch_release=await awaits_batch_release(db, animal),
+        johnes_suspect="health.view" in perms and await is_johnes_suspect(db, animal),
     )
 
 
@@ -978,7 +1026,15 @@ async def move_bucket(
     transition_facts = (computed.latest_weight_kg, computed.is_currently_pregnant)
     if payload.history_override and user.id != farm.owner_id:
         raise HTTPException(status_code=403, detail="Only the farm owner may override history")
-    context: Literal["history_override", "manual", "orphan_weaning"] = (
+    if (
+        payload.to_bucket == Bucket.BREEDING.value
+        and animal.current_bucket != Bucket.BREEDING.value
+    ):
+        # quarantine-v2 round B (R44, R72): a goat with a breeding bar or an
+        # open brucellosis investigation never enters the breeding pen; the
+        # tests she still misses answer after the pen-move guards below.
+        await _refuse_barred_from_breeding(db, animal, bars_only=True)
+    context: Literal["history_override", "manual", "orphan_weaning", "pregnancy_corrected"] = (
         "history_override" if payload.history_override else "manual"
     )
     if (
@@ -1101,6 +1157,16 @@ async def move_bucket(
         ).scalar_one_or_none()
         if orphan_provenance is not None:
             context = "orphan_weaning"
+    if (
+        not payload.history_override
+        and animal.current_bucket in PREGNANCY_PENS
+        and payload.to_bucket in {Bucket.FOUNDATION.value, Bucket.RESTING.value}
+        and not await doe_has_open_breeding(db, farm.id, animal.id)
+        and payload.to_bucket == await pen_after_no_pregnancy(db, animal)
+    ):
+        # quarantine-v2 round B, repair 5: her pregnancy never was (a corrected
+        # scan or estimate): FOUNDATION, or RESTING after a kidding or loss.
+        context = "pregnancy_corrected"
     resting_since: date | None = None
     if (
         not payload.history_override
@@ -1213,6 +1279,11 @@ async def move_bucket(
                     "allowed": [pen],
                 },
             )
+    if (
+        payload.to_bucket == Bucket.BREEDING.value
+        and animal.current_bucket != Bucket.BREEDING.value
+    ):
+        await _refuse_barred_from_breeding(db, animal)
     move_reason = (payload.reason or "").strip()
     if payload.history_override:
         move_reason = f"{HISTORY_OVERRIDE_REASON_PREFIX}{move_reason}"[:255]
@@ -1260,8 +1331,26 @@ async def move_bucket(
         await schedule_remaining_pregnancy_moves(db, open_pregnancy, animal, reference_date)
     if leaving_quarantine:
         await _close_protocol_left_without_quarantine(db, farm.id, animal)
+    await settle_for(db, farm, [animal.id], day=today(farm.timezone), actor_id=user.id)
     await db.commit()
     return await _animal_out(db, animal, today(farm.timezone), farm.timezone, perms)
+
+
+async def _refuse_barred_from_breeding(
+    db: AsyncSession, animal: Animal, *, bars_only: bool = False
+) -> None:
+    """409 BREEDING_BARRED: why she may not be bred (services/exits), in words
+    that say what to do instead."""
+    from ..services.bars import breeding_refusal
+
+    bar = await breeding_refusal(db, animal, bars_only=bars_only)
+    if bar is None:
+        return
+    raise lifecycle_conflict(
+        detail=breeding_refused_text(animal.tag_number, bar),
+        reason=BREEDING_BARRED_REASON,
+        params={"tag": animal.tag_number, "bar": bar},
+    )
 
 
 async def _close_protocol_left_without_quarantine(
@@ -1314,21 +1403,37 @@ async def record_weight(
         # WeightIn's validators; the species-scaled adult cap lives here —
         # a 999 kg reading on a 30-kg doe is not data, and it would poison
         # every eligibility gate and dashboard that reads "latest weight".
-        adult_cap = GOAT_PROFILE.max_adult_weight_kg
-        if payload.weight_kg > adult_cap:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"Weight {payload.weight_kg:g} kg exceeds the credible adult "
-                    f"scale for this farm's species ({adult_cap:g} kg cap)"
-                ),
-            )
+        cap_problem = credible_weight_problem(payload.weight_kg)
+        if cap_problem is not None:
+            raise HTTPException(status_code=422, detail=cap_problem)
         record_date = payload.date or today(farm.timezone)
         try:
             require_farm_not_future(record_date, farm, "weight date")
             require_animal_event_chronology(animal, record_date, "Weight record")
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
+        # quarantine-v2 round B, repair 1 (IR11): a goat in quarantine has
+        # her day-4 drench dosed from this weight: one 3 times or a third of
+        # her reference is kept only when re-weighed and confirmed.
+        if not payload.weight_confirmed:
+            from ..services.weights import dosing_weight_problem
+
+            question = await dosing_weight_problem(db, animal, payload.weight_kg, record_date)
+            if question is not None:
+                raise ReasonedHTTPException(
+                    422,
+                    detail=(
+                        f"{question.tag}: {question.weight_kg:g} kg is far from her reference "
+                        f"of {question.reference_kg:g} kg: weigh her again and confirm"
+                    ),
+                    reason=WEIGHT_CONFIRM_REQUIRED_REASON,
+                    params={
+                        "tag": question.tag,
+                        "weight": question.weight_kg,
+                        "reference": question.reference_kg,
+                        "reference_kind": question.reference_kind,
+                    },
+                )
         record = WeightRecord(
             animal_id=animal.id,
             date=record_date,
@@ -1336,6 +1441,7 @@ async def record_weight(
             bcs=payload.bcs,
             notes=(payload.notes or "").strip() or None,
             created_by_id=user.id,
+            weight_confirmed=payload.weight_confirmed,
         )
         db.add(record)
         await db.flush()
@@ -1354,6 +1460,283 @@ async def record_weight(
         response_type=WeightRecordOut,
         mutate=mutate,
     )
+
+
+async def _slaughter_exit_rule(
+    db: AsyncSession, animal: Animal, payload: StatusChangeIn, on: date
+) -> str | None:
+    """quarantine-v2 round B (R40 (3), R45 (1), I15; repair 1, IR13): a
+    slaughter-only goat (brucellosis or Johne's positive, a Johne's reactor,
+    a CCPP carrier) is never sold live; she leaves as CULLED to a licensed
+    slaughterhouse with a removal reference, or DEAD (put down). A cull is
+    refused while slaughter is unlawful by her known facts (pregnant, a kid
+    under 3 months, her own age under 3 months: PCA (Slaughter House) Rules
+    2001 r. 3(2)), and needs the vet's certificate (the reference) where her
+    pregnancy or age is unknown; a put-down needs the vet's or VO's order
+    (the reference) while any such problem stands. Returns her bar's reason
+    (the movement-restriction fence then admits her referenced cull:
+    ``_fence_admits_cull``), or None for any other goat.
+
+    Repair 2 (R40 (1)-(3)): a goat whose brucellosis case is open (a reactor
+    or a suspect awaiting her confirmation, in quarantine or in the herd
+    pens) leaves by the same rule while it is open (INVESTIGATION_OPEN): a
+    zoonotic, notifiable suspect is never sold live before her tests clear
+    her. Repair 3: that reason never opens the movement-restriction fence."""
+    from ..services.bars import open_investigation, slaughter_lawful_refusal, slaughter_only
+
+    bar = await slaughter_only(db, animal)
+    if bar is None and await open_investigation(db, animal.farm_id, animal.id) is not None:
+        bar = INVESTIGATION_OPEN_CODE
+    if bar is None:
+        return None
+
+    def refuse(problem: str, detail: str) -> HTTPException:
+        return lifecycle_conflict(
+            detail=detail,
+            reason=SLAUGHTER_ONLY_REASON,
+            params={"tag": animal.tag_number, "bar": bar, "problem": problem},
+        )
+
+    if payload.new_status == AnimalStatus.SOLD.value:
+        if bar == INVESTIGATION_OPEN_CODE:
+            raise refuse(
+                INVESTIGATION_OPEN_CODE,
+                f"{animal.tag_number}'s brucellosis tests are not finished: she is never sold "
+                "live until they clear her. Cull her to a licensed slaughterhouse with the "
+                "reference, or record her put down",
+            )
+        raise refuse(
+            "LIVE_SALE",
+            f"{animal.tag_number} is never sold live ({bar}): cull her to a licensed "
+            "slaughterhouse with the reference, or record her put down",
+        )
+    if payload.new_status == AnimalStatus.CULLED.value:
+        if payload.cull_destination != "LICENSED_SLAUGHTERHOUSE" or not payload.removal_reference:
+            raise refuse(
+                "DESTINATION_REQUIRED",
+                f"{animal.tag_number} leaves only to a licensed slaughterhouse ({bar}): give the "
+                "destination and the DVO's or slaughterhouse's reference",
+            )
+        lawful = await slaughter_lawful_refusal(db, animal, on, certified=True)
+        if lawful is not None:
+            raise refuse(
+                lawful,
+                f"{animal.tag_number} cannot go for slaughter now ({lawful.lower()}): slaughter "
+                "is lawful only for a goat not pregnant, with no kid under 3 months, and 3 "
+                "months old or more",
+            )
+    if (
+        payload.new_status == AnimalStatus.DEAD.value
+        and payload.mortality_cause_code == "PUT_DOWN"
+        and not payload.removal_reference
+    ):
+        lawful = await slaughter_lawful_refusal(db, animal, on)
+        if lawful is not None:
+            raise refuse(
+                f"PUT_DOWN_{lawful}",
+                f"{animal.tag_number} is put down while {lawful.lower().replace('_', ' ')} only "
+                "on the vet's or veterinary officer's order: give its reference",
+            )
+    return bar
+
+
+def _slaughter_only_conflict(
+    animal: Animal, detail: str, *, bar: str, problem: str, mates: Sequence[str] = ()
+) -> HTTPException:
+    params: dict[str, str | int | float | list[str]] = {
+        "tag": animal.tag_number,
+        "bar": bar,
+        "problem": problem,
+    }
+    if mates:
+        params["mates"] = list(mates)
+    return lifecycle_conflict(detail=detail, reason=SLAUGHTER_ONLY_REASON, params=params)
+
+
+async def _refuse_unfinished_tests(
+    db: AsyncSession, animal: Animal, on: date, *, bar: str | None = None
+) -> None:
+    """409 SLAUGHTER_ONLY while a disease test of hers is not finished
+    (services/exits.live_exit_problem): a zoonotic, notifiable suspect is never
+    sent off the farm alive on a result still to come (R40 (2) and (4), OD-19
+    parts 2 and 5). BRUCELLOSIS_PENDING also names the shed mates she waits
+    for; JOHNES_PENDING a result at the laboratory or a retest."""
+    found = await live_exit_problem(db, animal, on)
+    if found is None:
+        return
+    code, mates = found
+    if code == JOHNES_PENDING:
+        detail = (
+            f"{animal.tag_number} is not sold until the Johne's tests are finished: a result is "
+            "still at the lab, or a retest is due"
+        )
+        raise _slaughter_only_conflict(
+            animal, detail, bar=bar or JOHNES_PENDING, problem=JOHNES_PENDING
+        )
+    raise _slaughter_only_conflict(
+        animal,
+        f"{animal.tag_number} is not sold until the brucellosis tests are finished: a result of "
+        "hers is still at the lab, a test is still due for her, or a goat that shared the "
+        "quarantine shed with her is still under investigation or confirmed positive there"
+        + (f" ({', '.join(mates[:10])})" if mates else ""),
+        bar=bar or BRUCELLOSIS_PENDING,
+        problem=BRUCELLOSIS_PENDING,
+        mates=mates,
+    )
+
+
+async def _meat_only_bar(db: AsyncSession, animal: Animal) -> str | None:
+    """Her live meat-only bar: she may be sold, for meat."""
+    from ..models.quarantine_results import MEAT_ONLY_BARS
+    from ..services.bars import live_bars
+
+    bars = (await live_bars(db, animal.farm_id, [animal.id])).get(animal.id, [])
+    return next((bar.reason for bar in bars if bar.reason in MEAT_ONLY_BARS), None)
+
+
+async def _refuse_unlawful_meat_sale(
+    db: AsyncSession, animal: Animal, payload: StatusChangeIn, on: date, bar: str
+) -> None:
+    """A meat-only goat is sold for slaughter, in any pen: only while slaughter
+    is lawful by her known facts, and with the vet's certificate where her
+    pregnancy or age is unknown (PCA (Slaughter House) Rules 2001 r. 3(2))."""
+    from ..services.bars import slaughter_lawful_refusal
+
+    problem = await slaughter_lawful_refusal(
+        db, animal, on, certified=bool(payload.removal_reference)
+    )
+    if problem is None:
+        return
+    raise _slaughter_only_conflict(
+        animal,
+        f"{animal.tag_number} is sold only for meat, and not now "
+        f"({problem.lower().replace('_', ' ')}): give the vet's certificate reference where her "
+        "pregnancy or age is not known",
+        bar=bar,
+        problem=problem,
+    )
+
+
+def _referenced_slaughter(payload: StatusChangeIn) -> bool:
+    """A cull to a licensed slaughterhouse with its (or the DVO's) reference."""
+    return payload.cull_destination == "LICENSED_SLAUGHTERHOUSE" and bool(payload.removal_reference)
+
+
+def _culled_alive(payload: StatusChangeIn) -> bool:
+    """A cull with a price or a buyer, not the referenced slaughter: she leaves
+    the farm alive to a buyer, whatever it is called."""
+    return (
+        payload.new_status == AnimalStatus.CULLED.value
+        and (bool(payload.sale_price) or bool((payload.buyer_name or "").strip()))
+        and not _referenced_slaughter(payload)
+    )
+
+
+async def _cull_rule(db: AsyncSession, animal: Animal, payload: StatusChangeIn, on: date) -> None:
+    """Repair 5 (design 7): a cull never passes what a sale refuses. One with a
+    price or a buyer is a live exit, refused like SOLD (the 45-day fence too).
+    A plain one is refused while a disease test of hers is at the laboratory or
+    due by that day, while a shed mate's case holds her, or while she is
+    meat-only and slaughter is unlawful: she goes to a licensed slaughterhouse
+    with its reference, and only while slaughter is lawful, or is recorded dead
+    or put down. A test due later is no reason, and the 45-day fence alone
+    refuses no plain cull. Her own bar or open case answered before
+    (``_slaughter_exit_rule``)."""
+    from ..services.bars import slaughter_lawful_refusal
+
+    alive = _culled_alive(payload)
+    referenced = _referenced_slaughter(payload)
+    in_the_shed = animal.current_bucket == Bucket.QUARANTINE.value
+    found = await live_exit_problem(db, animal, on, due_only=in_the_shed or not alive)
+    code, mates = found if found is not None else (None, [])
+    meat_only = await _meat_only_bar(db, animal)
+    if code is None and meat_only is not None:
+        code = await slaughter_lawful_refusal(
+            db, animal, on, certified=bool(payload.removal_reference)
+        )
+    if code is not None and referenced:
+        lawful = await slaughter_lawful_refusal(db, animal, on, certified=True)
+        if lawful is None:
+            return
+        raise _slaughter_only_conflict(
+            animal,
+            f"{animal.tag_number} cannot go for slaughter now ({lawful.lower()}): slaughter is "
+            "lawful only for a goat not pregnant, with no kid under 3 months, and 3 months old "
+            "or more",
+            bar=code,
+            problem=lawful,
+        )
+    if code is not None:
+        raise _slaughter_only_conflict(
+            animal,
+            f"{animal.tag_number} may not leave the farm alive now "
+            f"({code.lower().replace('_', ' ')}): send her to a licensed slaughterhouse with its "
+            "reference, or record her dead or put down",
+            bar=code,
+            problem="DESTINATION_REQUIRED",
+            mates=mates,
+        )
+    if alive and in_the_shed and not await _meat_only_quarantine_sale(db, animal, payload, on):
+        raise lifecycle_conflict(
+            detail=(
+                f"{animal.tag_number} is still in the 45-day quarantine protocol — "
+                "complete or skip the protocol before selling"
+            ),
+            **(await _quarantine_sale_reason(db, animal)),
+        )
+
+
+def _fence_admits_cull(exit_bar: str | None, new_status: str) -> bool:
+    """I15 ('the referenced CULLED or DEAD exit despite the restriction'): the
+    movement-restriction fence admits the referenced cull to a licensed
+    slaughterhouse of a slaughter-only goat only (a confirmed brucellosis or
+    Johne's positive, a Johne's reactor, a CCPP carrier). Her only way off
+    the farm alive is that cull, which the exit rule has already bound to
+    the destination and the DVO's or slaughterhouse's reference.
+
+    Repair 3: a goat whose brucellosis case is merely open
+    (INVESTIGATION_OPEN) is no such goat. Her case can still close negative,
+    and she can be put down on the vet's order (a death is no movement off
+    the farm), so a recorded movement restriction or scheduled-disease
+    suspicion (suspected PPR, FMD or goat pox) keeps her on the farm until
+    its authorised clearance: a suspected notifiable disease is never carried
+    alive to a slaughterhouse."""
+    return (
+        new_status == AnimalStatus.CULLED.value
+        and exit_bar is not None
+        and exit_bar != INVESTIGATION_OPEN_CODE
+    )
+
+
+async def _meat_only_quarantine_sale(
+    db: AsyncSession, animal: Animal, payload: StatusChangeIn, on: date
+) -> bool:
+    """R35 (repair 1, IR13): a goat with the EGGS_AFTER_REDRENCH bar may be
+    sold for meat out of QUARANTINE after her batch's day 45 (round C: the
+    cohort's): never while slaughter is unlawful by her known facts, and with
+    the vet's certificate (removal_reference) where her pregnancy or age is
+    unknown (409 SLAUGHTER_ONLY with the problem). False when she is no such
+    goat or it is not yet day 45 (the quarantine refusal follows).
+
+    She is a live exit out of the ward, so she also waits for the brucellosis
+    and Johne's tests (``_refuse_unfinished_tests``): her own, and those of a
+    goat that shared the shed with her. Her own open case never reaches here:
+    every live sale of hers is refused before (_slaughter_exit_rule)."""
+    from ..models.helpers import QUARANTINE_RELEASE_DAY
+    from ..models.quarantine_results import BAR_EGGS_AFTER_REDRENCH
+    from ..services.bars import live_bars
+
+    if animal.purchase_batch_id is None:
+        return False
+    bars = (await live_bars(db, animal.farm_id, [animal.id])).get(animal.id, [])
+    if not any(bar.reason == BAR_EGGS_AFTER_REDRENCH for bar in bars):
+        return False
+    batch = await db.get(PurchaseBatch, animal.purchase_batch_id)
+    if batch is None or on <= quarantine_step_due(batch, QUARANTINE_RELEASE_DAY):
+        return False
+    await _refuse_unfinished_tests(db, animal, on, bar=BAR_EGGS_AFTER_REDRENCH)
+    await _refuse_unlawful_meat_sale(db, animal, payload, on, BAR_EGGS_AFTER_REDRENCH)
+    return True
 
 
 async def _change_status_mutation(
@@ -1389,8 +1772,30 @@ async def _change_status_mutation(
         raise lifecycle_conflict(
             detail=f"{animal.tag_number} is already {animal.status.lower()}.",
         )
-    if payload.new_status in SALE_CAPABLE_STATUSES and (
-        animal.movement_restricted or animal.suspected_scheduled_disease
+    if await concerns_the_quarantine(db, farm.id, [animal.id]):
+        # quarantine-v2 round B, repair 5 (IR36): every goat's row before the
+        # ward's: her kids still on her milk move with her exit (below). A goat
+        # born on the farm that never was in the shed waits for no quarantine
+        # write, and holds none up.
+        if animal.sex == "F":
+            await db.execute(
+                select(Animal.id)
+                .where(
+                    Animal.farm_id == farm.id,
+                    Animal.dam_id == animal.id,
+                    Animal.status == AnimalStatus.ACTIVE.value,
+                    Animal.current_bucket == Bucket.RECOVERY.value,
+                )
+                .order_by(Animal.id)
+                .with_for_update()
+            )
+        await lock_quarantine(db, farm.id, animal.purchase_batch_id)
+    status_date_for_bars = payload.date or today(farm.timezone)
+    exit_bar = await _slaughter_exit_rule(db, animal, payload, status_date_for_bars)
+    if (
+        payload.new_status in SALE_CAPABLE_STATUSES
+        and (animal.movement_restricted or animal.suspected_scheduled_disease)
+        and not _fence_admits_cull(exit_bar, payload.new_status)
     ):
         raise lifecycle_conflict(
             detail=(
@@ -1434,12 +1839,19 @@ async def _change_status_mutation(
                 params={"until": withdrawal.isoformat()},
             )
     status_note_advisories: list[str] = []
+    if payload.new_status == AnimalStatus.CULLED.value and exit_bar is None:
+        await _cull_rule(db, animal, payload, status_date_for_bars)
     if payload.new_status == AnimalStatus.SOLD.value:
         # Biosecurity fence: an animal still inside the 45-day quarantine
         # protocol (possibly incubating) must not enter the food chain. A
         # cull remains possible — destroying a sick quarantined animal is a
-        # legitimate disease response.
-        if animal.current_bucket == Bucket.QUARANTINE.value:
+        # legitimate disease response. quarantine-v2 round B (R35): a goat
+        # still passing worm eggs after the re-drench is sold for meat out of
+        # quarantine once her batch's day 45 has passed (not pregnant, no kid
+        # under 3 months, no hold or withdrawal: the fences above).
+        if animal.current_bucket == Bucket.QUARANTINE.value and not (
+            await _meat_only_quarantine_sale(db, animal, payload, status_date_for_bars)
+        ):
             raise lifecycle_conflict(
                 detail=(
                     f"{animal.tag_number} is still in the 45-day quarantine protocol — "
@@ -1447,6 +1859,18 @@ async def _change_status_mutation(
                 ),
                 **(await _quarantine_sale_reason(db, animal)),
             )
+        if animal.current_bucket != Bucket.QUARANTINE.value:
+            # A released goat's disease tests hold her sale too (R45 (7): a
+            # pool or a stored sample read after her release; repair 5: her
+            # brucellosis blood, or a test asked because of a finding, a case
+            # or a shed mate), and a meat-only goat is sold only while
+            # slaughter is lawful, in any pen.
+            await _refuse_unfinished_tests(db, animal, status_date_for_bars)
+            meat_only = await _meat_only_bar(db, animal)
+            if meat_only is not None:
+                await _refuse_unlawful_meat_sale(
+                    db, animal, payload, status_date_for_bars, meat_only
+                )
         # Meat-sale window: a male kid below the SPEC's minimum sale age
         # cannot be liquidated as meat stock — regardless of bucket, so an
         # unweaned kid still riding in RECOVERY with its dam cannot slip the
@@ -1530,10 +1954,28 @@ async def _change_status_mutation(
     # Advisories join the operator's own narrative with the local "—" note
     # convention; the column is String(255), so the composition is truncated
     # like the other bounded note writers.
+    # quarantine-v2 round B: the exit's destination (a licensed
+    # slaughterhouse) and its reference (the DVO's or slaughterhouse's, or
+    # the vet's order to put her down) are kept with the exit, written first
+    # so the 255-character cut never drops them (the reference is at most
+    # 200 characters).
+    removal_note = "; ".join(
+        part
+        for part in (
+            SLAUGHTERHOUSE_NOTE if payload.cull_destination else "",
+            f"Reference: {payload.removal_reference}" if payload.removal_reference else "",
+        )
+        if part
+    )
     animal.status_notes = (
         " — ".join(
             part
-            for part in (fmd_advisory, (payload.notes or "").strip(), *status_note_advisories)
+            for part in (
+                removal_note,
+                fmd_advisory,
+                (payload.notes or "").strip(),
+                *status_note_advisories,
+            )
             if part
         )[:255]
         or None
@@ -1745,6 +2187,10 @@ async def _change_status_mutation(
         if dam_batch_id is not None:
             await db.flush()
             await close_quarantine_protocol_if_unoccupied(db, farm.id, dam_batch_id)
+    # quarantine-v2 round B, repair 5: what her departure asks of the others (a
+    # brucellosis reactor's shed mates tested again 30 days later, R40 (4)) and
+    # takes off the duties that named her.
+    await settle_for(db, farm, [animal.id], day=today(farm.timezone), actor_id=user.id)
 
     if payload.new_status in SALE_CAPABLE_STATUSES:
         # Sale weight is recorded at the ledger's gram-derived precision so

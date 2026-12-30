@@ -25,6 +25,22 @@ const GOAT_LISTS = [
   "quarantine_catch_up_hs",
   "quarantine_tt_follow_up",
   "quarantine_et_follow_up",
+  // quarantine-v2 round B: the goat-list steps the arrival check and results create.
+  "quarantine_skin_repeat_late",
+  "quarantine_skin_scraping",
+  "quarantine_mange_treatment",
+  "quarantine_mange_repeat",
+  "quarantine_blood_smear",
+  "quarantine_tick_fever_treatment",
+  "quarantine_redrench_counts",
+  "quarantine_count_catch_up",
+  "quarantine_resample",
+  "quarantine_rescan",
+  "quarantine_brucellosis_rbpt",
+  "quarantine_brucellosis_confirm",
+  "quarantine_brucellosis_reconfirm",
+  "quarantine_brucellosis_retest",
+  "quarantine_johnes_retest",
 ] as const;
 
 function goatList(key: string, args: Record<string, unknown>) {

@@ -488,8 +488,14 @@ async def _digest_text_for_recipient(
     # naming the pens its batch's goats go to and any doe placed elsewhere,
     # and that line is never cut short: the cut would fall inside the pens.
     releases = await pending_release_displays(db, farm.id, due[:5], reference)
+    # quarantine-v2 round B, repair 7: nor is the line of a treatment that leaves a
+    # goat out, whose cut would drop who.
     titles = [
-        release_duty_display(task, releases[task.id])[0] if task.id in releases else task.title[:60]
+        release_duty_display(task, releases[task.id])[0]
+        if task.id in releases
+        else task.title
+        if (task.title_args or {}).get("left_out")
+        else task.title[:60]
         for task in due
     ]
     overdue = list(

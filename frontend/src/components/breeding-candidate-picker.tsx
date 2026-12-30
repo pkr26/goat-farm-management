@@ -30,6 +30,7 @@ export type BreedingCandidateOption = RemotePickerOption & {
   currentBucket?: string | null;
   tagNumber?: string;
   effectiveDob?: string | null;
+  looksLatePregnant?: boolean;
 };
 
 /** The departure date a picked option carries, or null for an animal still in
@@ -62,6 +63,12 @@ export function pregnancyFactsOf(option: RemotePickerOption | null | undefined):
 export function effectiveDobOf(option: RemotePickerOption | null | undefined): string | null {
   if (!option || !("effectiveDob" in option)) return null;
   return typeof option.effectiveDob === "string" ? option.effectiveDob : null;
+}
+
+/** Whether the vet's arrival look 'late in pregnancy' still stands for her
+ *  (quarantine-v2 round B, repair 5). */
+export function looksLatePregnantOf(option: RemotePickerOption | null | undefined): boolean {
+  return Boolean(option && "looksLatePregnant" in option && option.looksLatePregnant === true);
 }
 
 /** The tag an option carries (its label also holds the name and age). */
@@ -137,6 +144,7 @@ function candidateOption(
       purchaseDate: candidate.purchase_date ?? null,
       currentBucket: candidate.current_bucket ?? null,
       effectiveDob: candidate.effective_dob ?? null,
+      looksLatePregnant: candidate.looks_late_pregnant === true,
     };
   }
   if (kind === "herd_sire_of_record") {

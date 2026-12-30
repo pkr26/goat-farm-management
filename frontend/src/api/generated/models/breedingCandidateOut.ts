@@ -22,4 +22,5 @@ export interface BreedingCandidateOut {
   current_bucket?: BreedingCandidateOutCurrentBucket;
   status?: BreedingCandidateOutStatus;
   effective_dob?: string | null;
+  looks_late_pregnant?: boolean;
 }

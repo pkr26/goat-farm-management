@@ -5247,6 +5247,7 @@
           "breeding"
         ],
         "summary": "Create Breeding",
+        "description": "Record a service.\n\nA goat with a breeding bar or an open brucellosis case, a bought goat with\nno negative brucellosis test, or one waiting for a test, is refused with 409\nBREEDING_BARRED and what to do instead: test first, then enter a mating that\nalready happened with its real date (quarantine-v2 round B, IR42).\n``already_happened`` records one nobody chose, with a goat that will not be\ntested first: the owner only (403 otherwise).",
         "operationId": "create_breeding_api_breeding_post",
         "security": [
           {
@@ -6439,6 +6440,208 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PregnancyLossIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreedingRecordOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/breeding/{record_id}/correct-estimate": {
+      "post": {
+        "tags": [
+          "breeding"
+        ],
+        "summary": "Correct Estimated Pregnancy",
+        "description": "The vet's correction of an estimated pregnancy (quarantine-v2 round B).\n\n``gestation_day`` on ``seen_on`` re-dates it: the expected kidding, the\npre-kidding duties still owed and her pen follow. ``not_pregnant``: the\nestimate was wrong; the record closes UNASSESSED and no loss is recorded.\nBoth write an audit row with the vet's name and the reason. 409 for a\nservice whose day was seen on the farm, or a pregnancy already closed; 422\nfor a day the recorder's own rules refuse.",
+        "operationId": "correct_estimated_pregnancy_api_breeding__record_id__correct_estimate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Record Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectEstimateIn"
               }
             }
           }
@@ -11522,7 +11725,7 @@
           "health"
         ],
         "summary": "Preview Void Event",
-        "description": "What POST /void would do for this scope, before anyone confirms (hfu-09).\n\nIt runs the void itself, with ``ask_again`` ticked and the withdrawal\nacknowledged, under the same checks, locks and refusals, reads what it\ndid, and rolls it all back: nothing is saved. ``unasked_without_ask_again``\nsays what the void would report with ``ask_again`` unticked instead of\nputting it on ``catch_ups``. ``withdrawal_until`` is set when the void\nlifts a medicine withdrawal (POST /void then needs\n``lift_withdrawal_acknowledged``).",
+        "description": "What POST /void would do for this scope, before anyone confirms (hfu-09).\n\nIt runs the void itself, with ``ask_again`` ticked and the withdrawal\nacknowledged, under the same checks, locks and refusals, reads what it\ndid, and rolls it all back: nothing is saved. ``unasked_without_ask_again``\nsays what the void would report with ``ask_again`` unticked instead of\nputting it on ``catch_ups``. ``withdrawal_until`` is set when the void\nlifts a medicine withdrawal (POST /void then needs\n``lift_withdrawal_acknowledged``). ``quarantine_duties`` names the\nquarantine duties the void puts back for its goats, with their days, and\n``quarantine_duties_without_ask_again`` those it puts back even with\n``ask_again`` unticked (a step of the batch's protocol).",
         "operationId": "preview_void_event_api_health_events__event_id__void_preview_post",
         "security": [
           {
@@ -12504,6 +12707,2213 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TickCheckOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/test-results": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Test Results Page",
+        "description": "What a sample duty asks for (its open asks) and its samples, for a\nsample taken on ``on`` (a goat that left since is offered, never waited\nfor); one goat's live samples; or, ``waiting``, every sample of the farm\nstill at the laboratory, whatever became of its duty, goat or batch.\nAnother farm's or an unknown id: 404.",
+        "operationId": "test_results_page_api_health_test_results_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "animal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Animal Id"
+            }
+          },
+          {
+            "name": "waiting",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Waiting"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabResultsPageOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/test-results/samples": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Record Samples Route",
+        "description": "The samples form of one sample duty (see the module docstring). Every\nrow is saved; one that conflicts with the goat's records is saved with\nits note (``notes``) and a duty. The duty closes once every goat it asks\nis sampled or marked 'no sample today'.",
+        "operationId": "record_samples_route_api_health_test_results_samples_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SamplesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamplesOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/test-results/samples/{sample_id}/results": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Record Results Route",
+        "description": "Results entered on a live sample.",
+        "operationId": "record_results_route_api_health_test_results_samples__sample_id__results_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sample_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Sample Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/test-results/results/{result_id}/void": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Void Result Route",
+        "description": "A result corrected: the owner, or whoever entered it on the same farm\nday (403 otherwise). What it alone set going is undone.",
+        "operationId": "void_result_route_api_health_test_results_results__result_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Result Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultVoidOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/test-results/samples/{sample_id}/void": {
+      "post": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Void Sample Route",
+        "description": "A sample with no live result voided (the owner, or its recorder the\nsame farm day; 403 otherwise). The ask it answered stands again: on its own\nduty while that is still open, else by a 'sample again' of the settle step\n(unless the goat was sampled since, or nothing asks for it any more).",
+        "operationId": "void_sample_route_api_health_test_results_samples__sample_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sample_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Sample Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSampleOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/batches/{batch_id}/arrival-inspection": {
+      "post": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Arrival Inspection",
+        "description": "The day-1 arrival check (services/quarantine_arrival). 409 when the\ngoats named are not exactly the batch's goats in quarantine, or a live\ncheck exists; 422 for a check that does not fit.",
+        "operationId": "arrival_inspection_api_quarantine_batches__batch_id__arrival_inspection_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrivalInspectionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrivalInspectionOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/arrival-inspections/{inspection_id}/void": {
+      "post": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Void Arrival",
+        "description": "R38 (1): the owner, or whoever recorded it on the same farm day (403\notherwise), voids a wrong arrival check; the steps and duties it alone\nasked for are skipped and a corrected check can be recorded.",
+        "operationId": "void_arrival_api_quarantine_arrival_inspections__inspection_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrivalVoidOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/inspections/{inspection_id}/void": {
+      "post": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Void Inspection",
+        "description": "Repair 1 (D8): the owner, or whoever recorded it on the same farm day\n(403 otherwise), voids an arrival check (as the arrival route does) or a\nday-30 visit's answer: it stops certifying open scans, the batch is planned\nagain (an untouched goat pox catch-up it booked closes), and the visit goes\nback to be answered again on its own day (repair 5). 409 once no goat of\nthe batch is in quarantine.",
+        "operationId": "void_inspection_api_quarantine_inspections__inspection_id__void_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "inspection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Inspection Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidReasonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrivalVoidOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/findings/{finding_id}/clear": {
+      "post": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Clear Finding Route",
+        "description": "R62: the vet clears one finding with a reference and the vet's name;\nthe goat's vet duty closes once none of her findings is open.",
+        "operationId": "clear_finding_route_api_quarantine_findings__finding_id__clear_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Finding Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingClearIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingClearOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/steps/{task_id}/leave-out": {
+      "post": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Leave Out Route",
+        "description": "R58: a PENDING treatment step leaves these goats out, with the reason\nrecorded (a kid under the drug label's minimum age, the vet's word). For\nthe manager or the vet; for the owner alone on a mange or tick-fever\ntreatment, and when nobody of the shed would have been treated. The shed's\nrepeat asks again about a goat left out of its first treatment, naming this\nreason (R58 (3): two treatments for every goat; services/quarantine_wants).\n``again_on``: they are only put off, and are asked again on that day on a\nduty of their own. For goats already left out of it, that day (today at the\nearliest) takes the leave-out back, also once the step is finished: it closes\nat once when its every goat was left out.",
+        "operationId": "leave_out_route_api_quarantine_steps__task_id__leave_out_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[\\x21-\\x7e]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveOutIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuarantineStepOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (invalid values against stable state)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer authentication challenge",
+                "schema": {
+                  "type": "string",
+                  "example": "Bearer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (or belongs to another farm)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (wrong lifecycle state, replay, race, or standing quota)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "Request target is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input validation failed or a business rule was rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorOut"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (request-rate throttle only; always carries Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quarantine/batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "quarantine"
+        ],
+        "summary": "Quarantine Batch",
+        "description": "The batch's goats (in QUARANTINE and released), its live checks,\nfindings, samples (the pooled ones apart), bars, open investigations, PENDING\nprotocol steps, and the goats somebody left out of a treatment.",
+        "operationId": "quarantine_batch_api_quarantine_batches__batch_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "x-farm-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "X-Farm-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuarantineBatchOut"
                 }
               }
             }
@@ -28727,6 +31137,15 @@
               }
             ],
             "title": "Historical Import Reason"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "FATTENING",
+              "BREEDING_SIRE"
+            ],
+            "title": "Purpose",
+            "default": "FATTENING"
           }
         },
         "additionalProperties": false,
@@ -29215,7 +31634,9 @@
                   "DYSTOCIA",
                   "OLD_AGE",
                   "OTHER",
-                  "UNKNOWN"
+                  "UNKNOWN",
+                  "PUT_DOWN",
+                  "CCPP_SUSPECTED"
                 ]
               },
               {
@@ -29610,6 +32031,11 @@
             "type": "boolean",
             "title": "Awaits Batch Release",
             "default": false
+          },
+          "johnes_suspect": {
+            "type": "boolean",
+            "title": "Johnes Suspect",
+            "default": false
           }
         },
         "type": "object",
@@ -29948,6 +32374,118 @@
         "title": "AnnualPLRow",
         "description": "Annual profit-and-loss aggregation (12-month blocks)."
       },
+      "ArrivalInspectionIn": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "inspected_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspected On"
+          },
+          "footbath_done": {
+            "type": "boolean",
+            "title": "Footbath Done"
+          },
+          "sexes_apart": {
+            "type": "boolean",
+            "title": "Sexes Apart"
+          },
+          "goats": {
+            "items": {
+              "$ref": "#/components/schemas/GoatArrivalIn"
+            },
+            "type": "array",
+            "maxItems": 600,
+            "minItems": 1,
+            "title": "Goats"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "footbath_done",
+          "sexes_apart",
+          "goats"
+        ],
+        "title": "ArrivalInspectionIn",
+        "description": "The day-1 arrival check of every goat of the batch in quarantine, with\nthe batch's footbath and sexes-apart answers (R2, R3). A goat that was\nthere on ``inspected_on`` and left since may be named too, never must be\n(409 QUARANTINE_LIST_CHANGED names who left and who is missing)."
+      },
+      "ArrivalInspectionOut": {
+        "properties": {
+          "inspection": {
+            "$ref": "#/components/schemas/InspectionOut"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "created_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Created Task Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inspection"
+        ],
+        "title": "ArrivalInspectionOut"
+      },
+      "ArrivalVoidOut": {
+        "properties": {
+          "inspection": {
+            "$ref": "#/components/schemas/InspectionOut"
+          },
+          "skipped_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped Task Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inspection"
+        ],
+        "title": "ArrivalVoidOut"
+      },
       "BackwardPlanIn": {
         "properties": {
           "assumptions": {
@@ -30053,6 +32591,30 @@
         ],
         "title": "BackwardPlanReport",
         "description": "Everything the Planner page renders: feasibility (``plan``, in engine\nmonths \u2014 pair its ``targets``/``probabilities`` with ``targets_echo`` by\nindex for calendar labels), the dated stage plan, the action list and the\nper-target requirement chains."
+      },
+      "BarOut": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "slaughter_only": {
+            "type": "boolean",
+            "title": "Slaughter Only"
+          },
+          "placed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Placed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "slaughter_only",
+          "placed_on"
+        ],
+        "title": "BarOut"
       },
       "BatchDutyNotListedOut": {
         "properties": {
@@ -30275,6 +32837,11 @@
               }
             ],
             "title": "Effective Dob"
+          },
+          "looks_late_pregnant": {
+            "type": "boolean",
+            "title": "Looks Late Pregnant",
+            "default": false
           }
         },
         "type": "object",
@@ -30342,6 +32909,11 @@
             "minimum": 1.0,
             "title": "Heat Cycle Number",
             "default": 1
+          },
+          "already_happened": {
+            "type": "boolean",
+            "title": "Already Happened",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -30650,6 +33222,22 @@
               }
             ],
             "title": "External Sire Breed"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SELLER_WORD",
+                  "VET",
+                  "SCAN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
           },
           "doe_current_bucket": {
             "anyOf": [
@@ -31388,6 +33976,88 @@
         ],
         "title": "CoccidiosisConfirmationIn",
         "description": "POST /api/kidding/{id}/coccidiosis (LITTER-CHECKS): coccidiosis was\nconfirmed in this litter on ``confirmed_on`` (scours with oocysts in a\nlab sample, or a post-mortem). Every kid of 3 weeks to 6 months in its pen\nis treated now by the scours rule. The window's other litters still to\nhave their day-28 check, and the same window next year, then get\ntoltrazuril 20 mg/kg once at that check for each kid up to 6 weeks and 20\nkg not yet given a coccidiosis drug. The litter's own check keeps the\nsample rule unless its kids were under 3 weeks old on ``confirmed_on``.\nNone withdraws a confirmation entered by mistake."
+      },
+      "ConfirmGestationOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "result_id": {
+            "type": "integer",
+            "title": "Result Id"
+          },
+          "gestation_day": {
+            "type": "integer",
+            "title": "Gestation Day"
+          },
+          "confirm_below_day": {
+            "type": "integer",
+            "title": "Confirm Below Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "result_id",
+          "gestation_day",
+          "confirm_below_day"
+        ],
+        "title": "ConfirmGestationOut",
+        "description": "A scan saved with a gestation day much earlier than her record, the\narrival check or another scan, not confirmed: it dates nothing until it is\n(void the result and enter it again, confirmed, or correct her record)."
+      },
+      "CorrectEstimateIn": {
+        "properties": {
+          "gestation_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 160.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gestation Day"
+          },
+          "not_pregnant": {
+            "type": "boolean",
+            "title": "Not Pregnant",
+            "default": false
+          },
+          "seen_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Seen On"
+          },
+          "vet_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Vet Name"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "seen_on",
+          "vet_name",
+          "reason"
+        ],
+        "title": "CorrectEstimateIn",
+        "description": "The vet's correction of an ESTIMATED pregnancy (quarantine-v2 round B).\n\nEither her gestation day as he judged it on ``seen_on``, or that she is not\npregnant: the estimate was wrong, and nothing was lost."
       },
       "CostsAssumptions": {
         "properties": {
@@ -32605,6 +35275,48 @@
         ],
         "title": "DrenchVaccineGapOut",
         "description": "health-08-worm-checks (register H08-GAP): a listed animal whose drench\nand PPR, Goat Pox, FMD, HS or CCPP dose would be less than 7 days apart,\nin either order: the nearest such record of the other kind, before or\nafter the reviewed record's date. A soft warning, never a block."
+      },
+      "EarlyRepeatOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ACARICIDE",
+              "IVERMECTIN_INJECTION",
+              "DIMINAZENE",
+              "IMIDOCARB"
+            ],
+            "title": "Kind"
+          },
+          "last_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Last On"
+          },
+          "next_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Next On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "kind",
+          "last_on",
+          "next_on"
+        ],
+        "title": "EarlyRepeatOut",
+        "description": "quarantine-v2 round B: a goat in the quarantine shed whose last dose of\nthe same kind is under 14 days from the review's date, and the next good\nday."
       },
       "EndedElsewhereOut": {
         "properties": {
@@ -34286,6 +36998,206 @@
         ],
         "title": "FinanceOut"
       },
+      "FindingClearIn": {
+        "properties": {
+          "cleared_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleared On"
+          },
+          "clearance_kind": {
+            "type": "string",
+            "enum": [
+              "VET_NOTE",
+              "LAB_RESULT",
+              "AHD_NOTE"
+            ],
+            "title": "Clearance Kind"
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "vet_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Vet Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "clearance_kind",
+          "reference",
+          "vet_name"
+        ],
+        "title": "FindingClearIn",
+        "description": "R62: the vet clears a finding with a reference (a vet's note, a lab\nresult or the AH Department's note) and the vet's name."
+      },
+      "FindingClearOut": {
+        "properties": {
+          "finding": {
+            "$ref": "#/components/schemas/FindingOut"
+          },
+          "closed_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Closed Task Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "finding"
+        ],
+        "title": "FindingClearOut"
+      },
+      "FindingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Tag"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
+          },
+          "inspection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspection Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "found_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Found On"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "needs_clearance": {
+            "type": "boolean",
+            "title": "Needs Clearance",
+            "default": false
+          },
+          "cleared_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleared On"
+          },
+          "clearance_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clearance Kind"
+          },
+          "clearance_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clearance Reference"
+          },
+          "vet_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vet Name"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "animal_id",
+          "kind",
+          "found_on"
+        ],
+        "title": "FindingOut"
+      },
       "FinishedFeedStockOut": {
         "properties": {
           "recipe_code": {
@@ -34613,6 +37525,375 @@
         "title": "FmdDoseNearOut",
         "description": "dated-repeats-and-young-stock-guards (register CAL-FMD (3), read either\nway round: owner research item R33): an animal's live FMD dose less than\n7 days from this ET, ET + TT, tetanus or Black Quarter record's dose day,\nbefore or after it (the nearest one). Only a warning, never a refusal:\nthe one deferral rule keeps FMD a week after a clostridial dose, and this\nmarks the other order."
       },
+      "GoatArrivalIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 45.0,
+                "minimum": 30.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,2}|(?=[\\d.]{1,4}0*$)\\d{0,2}\\.\\d{0,1}0*$)"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "recheck_temperature_c": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 45.0,
+                "minimum": 30.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,2}|(?=[\\d.]{1,4}0*$)\\d{0,2}\\.\\d{0,1}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Temperature C"
+          },
+          "weight_kg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,7}0*$)\\d{0,4}\\.\\d{0,2}0*$)"
+              }
+            ],
+            "title": "Weight Kg"
+          },
+          "famacha": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Famacha"
+          },
+          "bcs": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,1}|(?=[\\d.]{1,3}0*$)\\d{0,1}\\.\\d{0,1}0*$)"
+              }
+            ],
+            "title": "Bcs"
+          },
+          "age_months": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 240.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,3}|(?=[\\d.]{1,5}0*$)\\d{0,3}\\.\\d{0,1}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Months"
+          },
+          "nursing_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nursing Count"
+          },
+          "visibly_late_pregnant": {
+            "type": "boolean",
+            "title": "Visibly Late Pregnant",
+            "default": false
+          },
+          "weight_confirmed": {
+            "type": "boolean",
+            "title": "Weight Confirmed",
+            "default": false
+          },
+          "hold_signs": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "COUGH",
+                "FAST_BREATHING",
+                "NASAL_DISCHARGE",
+                "EYE_DISCHARGE",
+                "MOUTH_SORES",
+                "DIARRHOEA",
+                "POX_LESIONS",
+                "FOOT_BLISTERS"
+              ]
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Hold Signs"
+          },
+          "findings": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ORF",
+                "ABSCESS",
+                "LAMENESS",
+                "FOOT_ROT",
+                "ITCHY_CRUSTED",
+                "TICKS",
+                "LICE",
+                "PALE",
+                "ORCHITIS"
+              ]
+            },
+            "type": "array",
+            "maxItems": 9,
+            "title": "Findings"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id",
+          "temperature_c",
+          "weight_kg",
+          "famacha",
+          "bcs"
+        ],
+        "title": "GoatArrivalIn",
+        "description": "One goat's arrival row (R2): temperature after rest (re-taken once cool\nfor a hot goat breathing fast), weight, FAMACHA, body score, her own age\nby teeth and size (months), kids at foot, visible late pregnancy, the\nsigns that may be a scheduled disease, and what was found."
+      },
+      "GoatCheckOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "recheck_temperature_c": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheck Temperature C"
+          },
+          "famacha": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Famacha"
+          },
+          "bcs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bcs"
+          },
+          "weight_kg": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Kg"
+          },
+          "weight_confirmed": {
+            "type": "boolean",
+            "title": "Weight Confirmed",
+            "default": false
+          },
+          "age_months": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Months"
+          },
+          "estimated_dob_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Dob Before"
+          },
+          "estimated_dob_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Dob After"
+          },
+          "nursing_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nursing Count"
+          },
+          "visibly_late_pregnant": {
+            "type": "boolean",
+            "title": "Visibly Late Pregnant",
+            "default": false
+          },
+          "hold_signs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hold Signs"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id"
+        ],
+        "title": "GoatCheckOut"
+      },
+      "GoatScoreIn": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Animal Id"
+          },
+          "famacha": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Famacha"
+          },
+          "bcs": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,1}|(?=[\\d.]{1,3}0*$)\\d{0,1}\\.\\d{0,1}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bcs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "animal_id"
+        ],
+        "title": "GoatScoreIn",
+        "description": "The day-30 visit's eyelid (FAMACHA) and body score of one goat."
+      },
       "GrowthAssumptions": {
         "properties": {
           "growth_regime": {
@@ -34913,6 +38194,29 @@
                 "type": "null"
               }
             ]
+          },
+          "treats_task_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4.611686018427388e+18,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Treats Task Id"
+          },
+          "treatment_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthRepeatCheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -35103,6 +38407,35 @@
             "type": "array",
             "title": "Same Day Other Products",
             "default": []
+          },
+          "early_repeats": {
+            "items": {
+              "$ref": "#/components/schemas/EarlyRepeatOut"
+            },
+            "type": "array",
+            "title": "Early Repeats",
+            "default": []
+          },
+          "treats_left_out": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentLeftOutOut"
+            },
+            "type": "array",
+            "title": "Treats Left Out",
+            "default": []
+          },
+          "treats_left_out_before": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentLeftOutOut"
+            },
+            "type": "array",
+            "title": "Treats Left Out Before",
+            "default": []
+          },
+          "leave_outs_stand": {
+            "type": "boolean",
+            "title": "Leave Outs Stand",
+            "default": false
           },
           "pregnancy_notes": {
             "items": {
@@ -36764,6 +40097,13 @@
               }
             ],
             "title": "Tick Drug After"
+          },
+          "quarantine_duties": {
+            "items": {
+              "$ref": "#/components/schemas/HealthVoidQuarantineDutyOut"
+            },
+            "type": "array",
+            "title": "Quarantine Duties"
           }
         },
         "type": "object",
@@ -36922,6 +40262,20 @@
               }
             ],
             "title": "Tick Drug After"
+          },
+          "quarantine_duties": {
+            "items": {
+              "$ref": "#/components/schemas/HealthVoidQuarantineDutyOut"
+            },
+            "type": "array",
+            "title": "Quarantine Duties"
+          },
+          "quarantine_duties_without_ask_again": {
+            "items": {
+              "$ref": "#/components/schemas/HealthVoidQuarantineDutyOut"
+            },
+            "type": "array",
+            "title": "Quarantine Duties Without Ask Again"
           }
         },
         "type": "object",
@@ -36938,7 +40292,7 @@
           "ledger_adjusted"
         ],
         "title": "HealthEventVoidPreviewOut",
-        "description": "What POST /void would do for this scope, persisting nothing (hfu-09).\n\nentry_live_count: the entry's live records before the void (None for a\nrecord with no entry). withdrawal_until: the latest withdrawal through\ntoday or later the void would lift (the confirmation is then required).\nunasked assumes ask_again ticked; unasked_without_ask_again unticked."
+        "description": "What POST /void would do for this scope, persisting nothing (hfu-09).\n\nentry_live_count: the entry's live records before the void (None for a\nrecord with no entry). withdrawal_until: the latest withdrawal through\ntoday or later the void would lift (the confirmation is then required).\nunasked assumes ask_again ticked; unasked_without_ask_again unticked.\nquarantine_duties: the quarantine duties that would ask for its goats\nagain, ticked; quarantine_duties_without_ask_again those that would even\nunticked (a step of the batch's protocol)."
       },
       "HealthPurchaseBatchOptionListOut": {
         "properties": {
@@ -37508,6 +40862,77 @@
         "title": "HealthVoidClosedDutyOut",
         "description": "A pending vet check about two close ET doses the void closed: one of\nthe doses it names was voided."
       },
+      "HealthVoidQuarantineDutyOut": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title_args": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Args"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Animal Ids"
+          },
+          "animal_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Animal Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "title",
+          "due_date",
+          "animal_ids",
+          "animal_tags"
+        ],
+        "title": "HealthVoidQuarantineDutyOut",
+        "description": "A quarantine duty that asks for these goats because of the void\n(task_id None in a preview): what it asks, on which day and for whom."
+      },
       "HerdAssumptions": {
         "properties": {
           "does": {
@@ -37761,6 +41186,114 @@
         ],
         "title": "HerdSnapshotOut",
         "description": "The farm's ACTIVE animals grouped into simulation starting cohorts."
+      },
+      "InspectionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "purchase_batch_id": {
+            "type": "integer",
+            "title": "Purchase Batch Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "inspected_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Inspected On"
+          },
+          "footbath_done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Footbath Done"
+          },
+          "sexes_apart": {
+            "type": "boolean",
+            "title": "Sexes Apart"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/GoatCheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "can_void": {
+            "type": "boolean",
+            "title": "Can Void",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "purchase_batch_id",
+          "kind",
+          "inspected_on",
+          "sexes_apart",
+          "recorded_at"
+        ],
+        "title": "InspectionOut"
       },
       "InsuranceClaimIn": {
         "properties": {
@@ -38197,6 +41730,52 @@
         ],
         "title": "InsuranceRenewalIn",
         "description": "Move a policy forward: a new renewal horizon (never backwards) and an\noptional corrected premium. The policy keeps its identity and history \u2014\nthere is no edit/delete; renewal/lapse status is the register's version\nof the ledger's correction flow."
+      },
+      "InvestigationOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "started_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Started On"
+          },
+          "closed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed On"
+          },
+          "reactor": {
+            "type": "boolean",
+            "title": "Reactor",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "started_on"
+        ],
+        "title": "InvestigationOut"
       },
       "JourneyHop": {
         "properties": {
@@ -38787,6 +42366,948 @@
           "created_at"
         ],
         "title": "KiddingRecordOut"
+      },
+      "LabResultIn": {
+        "properties": {
+          "test": {
+            "type": "string",
+            "enum": [
+              "FEC",
+              "RBPT",
+              "IELISA",
+              "CFT",
+              "JOHNES_PCR",
+              "JOHNES_ELISA",
+              "BLOOD_SMEAR",
+              "SKIN_SCRAPING",
+              "PREGNANCY_SCAN"
+            ],
+            "title": "Test"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "POSITIVE",
+              "NEGATIVE",
+              "INCONCLUSIVE",
+              "SAMPLE_FAILED",
+              "PREGNANT",
+              "OPEN",
+              "NOT_SURE"
+            ],
+            "title": "Result"
+          },
+          "resulted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resulted On"
+          },
+          "fec_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "MCMASTER",
+                  "MINI_FLOTAC",
+                  "FLOTAC",
+                  "WISCONSIN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fec Method"
+          },
+          "multiplication_factor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplication Factor"
+          },
+          "eggs_counted": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eggs Counted"
+          },
+          "strongyle_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strongyle Epg"
+          },
+          "nematodirus_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nematodirus Epg"
+          },
+          "trichuris_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trichuris Epg"
+          },
+          "moniezia_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moniezia Epg"
+          },
+          "amphistome_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amphistome Epg"
+          },
+          "fasciola_epg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fasciola Epg"
+          },
+          "opg": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opg"
+          },
+          "sedimentation_done": {
+            "type": "boolean",
+            "title": "Sedimentation Done",
+            "default": false
+          },
+          "scan_route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TRANSRECTAL",
+                  "TRANSABDOMINAL"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Route"
+          },
+          "gestation_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 160.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gestation Day"
+          },
+          "kid_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kid Count"
+          },
+          "gestation_confirmed": {
+            "type": "boolean",
+            "title": "Gestation Confirmed",
+            "default": false
+          },
+          "smear_organism": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "THEILERIA",
+                  "BABESIA",
+                  "ANAPLASMA",
+                  "OTHER"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smear Organism"
+          },
+          "lab_reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lab Reference"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "test",
+          "result"
+        ],
+        "title": "LabResultIn",
+        "description": "One test's result. A worm count (FEC) is POSITIVE exactly when\nstrongyle-type eggs were found and needs its method, the eggs counted and\nthe method's multiplication factor (R17); Fasciola and amphistome eggs\nare counted by sedimentation. A scan says its route (unless NOT_SURE),\nand a PREGNANT scan her gestation day."
+      },
+      "LabResultOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "sample_id": {
+            "type": "integer",
+            "title": "Sample Id"
+          },
+          "test": {
+            "type": "string",
+            "title": "Test"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "resulted_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Resulted On"
+          },
+          "fec_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fec Method"
+          },
+          "multiplication_factor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplication Factor"
+          },
+          "eggs_counted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eggs Counted"
+          },
+          "strongyle_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strongyle Epg"
+          },
+          "nematodirus_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nematodirus Epg"
+          },
+          "trichuris_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trichuris Epg"
+          },
+          "moniezia_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moniezia Epg"
+          },
+          "amphistome_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amphistome Epg"
+          },
+          "fasciola_epg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fasciola Epg"
+          },
+          "opg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opg"
+          },
+          "sedimentation_done": {
+            "type": "boolean",
+            "title": "Sedimentation Done",
+            "default": false
+          },
+          "scan_route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Route"
+          },
+          "gestation_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gestation Day"
+          },
+          "kid_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kid Count"
+          },
+          "gestation_confirmed": {
+            "type": "boolean",
+            "title": "Gestation Confirmed",
+            "default": false
+          },
+          "smear_organism": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smear Organism"
+          },
+          "lab_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lab Reference"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "can_void": {
+            "type": "boolean",
+            "title": "Can Void",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "sample_id",
+          "test",
+          "result",
+          "resulted_on",
+          "recorded_at"
+        ],
+        "title": "LabResultOut"
+      },
+      "LabResultsPageOut": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
+          },
+          "asks": {
+            "items": {
+              "$ref": "#/components/schemas/SampleAskOut"
+            },
+            "type": "array",
+            "title": "Asks"
+          },
+          "open_asks": {
+            "items": {
+              "$ref": "#/components/schemas/SampleAskOut"
+            },
+            "type": "array",
+            "title": "Open Asks"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "not_due": {
+            "items": {
+              "$ref": "#/components/schemas/SampleAskOut"
+            },
+            "type": "array",
+            "title": "Not Due"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "visit_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit On"
+          },
+          "late_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Until"
+          },
+          "needs_sexes_apart": {
+            "type": "boolean",
+            "title": "Needs Sexes Apart",
+            "default": false
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/LabSampleOut"
+            },
+            "type": "array",
+            "title": "Samples"
+          },
+          "late_duties": {
+            "items": {
+              "$ref": "#/components/schemas/LateSampleDutyOut"
+            },
+            "type": "array",
+            "title": "Late Duties"
+          }
+        },
+        "type": "object",
+        "title": "LabResultsPageOut",
+        "description": "GET /api/health/test-results?task_id=: what a sample duty asks, and\nwhat was recorded through it (``on``: for a sample taken that day); or\n?animal_id=: every live sample of one goat (with results); or\n?waiting=true: every sample of the farm still waiting for a result, and\nthe duties closed lately because their goat left (``late_duties``)."
+      },
+      "LabSampleOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Tag"
+          },
+          "purchase_batch_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Batch Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "sampled_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Sampled On"
+          },
+          "pot_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pot Number"
+          },
+          "pool_animal_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Pool Animal Ids"
+          },
+          "tests_requested": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tests Requested"
+          },
+          "stored_frozen": {
+            "type": "boolean",
+            "title": "Stored Frozen",
+            "default": false
+          },
+          "before_drench": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Drench"
+          },
+          "no_sample_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Sample Reason"
+          },
+          "outcome_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Note"
+          },
+          "confirm_below_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Below Day"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/LabResultOut"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "can_void": {
+            "type": "boolean",
+            "title": "Can Void",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "sampled_on",
+          "recorded_at"
+        ],
+        "title": "LabSampleOut"
+      },
+      "LateSampleDutyOut": {
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "title_args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Title Args"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "title": "Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "title",
+          "due_date",
+          "until"
+        ],
+        "title": "LateSampleDutyOut",
+        "description": "A sample duty the app closed because its goat died or left: a sample\ntaken by ``until`` may still be entered on it (IR35)."
+      },
+      "LeaveOutIn": {
+        "properties": {
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 600,
+            "title": "Animal Ids"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "again_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Again On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "LeaveOutIn",
+        "description": "R58: the goats a treatment step leaves out, with one reason recorded (a\nkid under the drug label's minimum age, the vet's word): ``animal_id``, or\nseveral ``animal_ids``. ``again_on`` (repair 5: not fit today, too young\nyet): they alone are asked again on that later day; for goats already left out\nof it, from that day, today included, the leave-out is taken back (repair 7)."
       },
       "LifetimePnlOut": {
         "properties": {
@@ -39626,6 +44147,17 @@
             ],
             "title": "Weight Date"
           },
+          "weight_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Source"
+          },
           "band_kg": {
             "anyOf": [
               {
@@ -39880,7 +44412,7 @@
           "kind"
         ],
         "title": "MedicineNoteOut",
-        "description": "Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP): never stored,\nnever a refusal."
+        "description": "Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP; quarantine-v2:\nLEFT_OUT, a goat somebody left out of the treatment this record gives, with\n``params`` tag, reason, on and again_on): never stored, never a refusal."
       },
       "MedicinePairOut": {
         "properties": {
@@ -44152,6 +48684,220 @@
         "title": "PurchaseQuarantineAnimalOut",
         "description": "Animal state needed to track a purchase through quarantine.\n\nProcurement access alone does not grant the animal register, so this DTO\ndeliberately contains only the fields rendered by the batch detail table."
       },
+      "QuarantineBatchOut": {
+        "properties": {
+          "batch_id": {
+            "type": "integer",
+            "title": "Batch Id"
+          },
+          "purchase_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Purchase Date"
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sex"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "goats": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantineGoatOut"
+            },
+            "type": "array",
+            "title": "Goats"
+          },
+          "inspections": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionOut"
+            },
+            "type": "array",
+            "title": "Inspections"
+          },
+          "pooled_samples": {
+            "items": {
+              "$ref": "#/components/schemas/LabSampleOut"
+            },
+            "type": "array",
+            "title": "Pooled Samples"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantineStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/StandingLeaveOutOut"
+            },
+            "type": "array",
+            "title": "Left Out"
+          },
+          "voided_arrival": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voided_findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Voided Findings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "purchase_date",
+          "purpose"
+        ],
+        "title": "QuarantineBatchOut",
+        "description": "GET /api/quarantine/batches/{id} (round B: the goats, the live\ninspections, findings, samples, bars, investigations and the batch's\npending steps; round C adds each goat's release blocks, the hold and the\ncohort)."
+      },
+      "QuarantineGoatOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "sex": {
+            "type": "string",
+            "title": "Sex"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "current_bucket": {
+            "type": "string",
+            "title": "Current Bucket"
+          },
+          "age_known": {
+            "type": "boolean",
+            "title": "Age Known"
+          },
+          "estimated_dob": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Dob"
+          },
+          "in_brucellosis_cohort": {
+            "type": "boolean",
+            "title": "In Brucellosis Cohort",
+            "default": false
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/LabSampleOut"
+            },
+            "type": "array",
+            "title": "Samples"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/BarOut"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "investigation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvestigationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "left_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left On"
+          },
+          "johnes_suspect": {
+            "type": "boolean",
+            "title": "Johnes Suspect",
+            "default": false
+          },
+          "estimated_pregnancy_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Pregnancy Id"
+          },
+          "gestation_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gestation Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "tag",
+          "sex",
+          "status",
+          "current_bucket",
+          "age_known"
+        ],
+        "title": "QuarantineGoatOut",
+        "description": "One goat of the batch: where she is, whether her age is her own\n(R28), her checks, findings, samples, bars and brucellosis investigation."
+      },
       "QuarantineScheduleTaskOut": {
         "properties": {
           "id": {
@@ -44236,6 +48982,85 @@
         ],
         "title": "QuarantineScheduleTaskOut",
         "description": "Non-attributed quarantine schedule row for purchase workflows."
+      },
+      "QuarantineStepOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "title_args": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Title Args"
+          },
+          "animal_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Animal Ids"
+          },
+          "action_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Url"
+          },
+          "treatment_record_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Treatment Record Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "category",
+          "status",
+          "due_date"
+        ],
+        "title": "QuarantineStepOut"
       },
       "ReadinessStatusOut": {
         "properties": {
@@ -44714,6 +49539,70 @@
         ],
         "title": "RestrictedAnimalOut",
         "description": "One animal currently frozen by a movement restriction / disease hold.\n\nA hold silently blocks move, breeding, sale and cull until a referenced\nclearance \u2014 this list is the farm-wide surface that makes it impossible\nto forget. The clinical narrative (`reason`) is only populated for a\ncaller with health.view; the operational fact of the hold is visible to\nanyone who can already see the animal."
+      },
+      "ResultVoidOut": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/LabResultOut"
+          },
+          "skipped_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Skipped Task Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "ResultVoidOut"
+      },
+      "ResultsIn": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/LabResultIn"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Results"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "ResultsIn"
+      },
+      "ResultsOut": {
+        "properties": {
+          "sample": {
+            "$ref": "#/components/schemas/LabSampleOut"
+          },
+          "created_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Created Task Ids"
+          },
+          "confirm_gestation": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmGestationOut"
+            },
+            "type": "array",
+            "title": "Confirm Gestation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sample"
+        ],
+        "title": "ResultsOut"
       },
       "RiskAssumptions": {
         "properties": {
@@ -45401,6 +50290,353 @@
         ],
         "title": "SameDayOtherProductOut",
         "description": "health-fu-02: a pen-set review's animal with another product of the\nsame type recorded on the review's date (set 2 typed another way)."
+      },
+      "SampleAskOut": {
+        "properties": {
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "tests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tests"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Choices"
+          },
+          "optional": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Optional"
+          },
+          "pool_candidates": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Pool Candidates"
+          },
+          "pool_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pool Tags"
+          },
+          "pool_size": {
+            "type": "integer",
+            "title": "Pool Size",
+            "default": 0
+          },
+          "not_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Before"
+          },
+          "not_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not After"
+          },
+          "left": {
+            "type": "boolean",
+            "title": "Left",
+            "default": false
+          },
+          "pool_left": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Pool Left"
+          },
+          "drench_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drench On"
+          },
+          "confirm_below_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Below Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "SampleAskOut",
+        "description": "One sample the duty still asks for (``animal_id`` null: the pooled\ndung sample, from ``pool_size`` of ``pool_candidates``)."
+      },
+      "SampleRowIn": {
+        "properties": {
+          "animal_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Animal Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FEC_POOLED",
+              "FEC",
+              "SERUM",
+              "JOHNES_FAECES",
+              "BLOOD_SMEAR",
+              "SKIN_SCRAPING",
+              "PREGNANCY_SCAN"
+            ],
+            "title": "Kind"
+          },
+          "tests": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "FEC",
+                "RBPT",
+                "IELISA",
+                "CFT",
+                "JOHNES_PCR",
+                "JOHNES_ELISA",
+                "BLOOD_SMEAR",
+                "SKIN_SCRAPING",
+                "PREGNANCY_SCAN"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Tests"
+          },
+          "pot_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pot Number"
+          },
+          "pool_animal_ids": {
+            "items": {
+              "type": "integer",
+              "maximum": 2147483647.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Pool Animal Ids"
+          },
+          "stored_frozen": {
+            "type": "boolean",
+            "title": "Stored Frozen",
+            "default": false
+          },
+          "no_sample_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Sample Reason"
+          },
+          "taken_before_drench": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Before Drench"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/LabResultIn"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Results"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "SampleRowIn",
+        "description": "One row of the samples form: a goat's sample, the batch's pooled dung\nsample (``animal_id`` null, ``pool_animal_ids`` its goats), the owner's\npriced Johne's pool of 2 to 5 goats, or 'no sample today'\n(``no_sample_reason``). ``tests`` defaults to what the duty asks;\n``results`` records a result at once (an on-farm scan or RBPT)."
+      },
+      "SamplesIn": {
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Task Id"
+          },
+          "sampled_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampled On"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SampleRowIn"
+            },
+            "type": "array",
+            "maxItems": 600,
+            "title": "Rows"
+          },
+          "sexes_apart": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sexes Apart"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/GoatScoreIn"
+            },
+            "type": "array",
+            "maxItems": 600,
+            "title": "Scores"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task_id"
+        ],
+        "title": "SamplesIn",
+        "description": "The samples form of one duty (a SAMPLES_FORM quarantine step or the\nherd's herd_test_sample duty). The day-30 vet visit also says whether the\nmales were still penned apart (``sexes_apart``) and may score goats; its\nanswer alone (no rows) puts a voided one right, on the voided visit's own\nday unless ``sampled_on`` says another."
+      },
+      "SamplesOut": {
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "task_status": {
+            "type": "string",
+            "title": "Task Status"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/LabSampleOut"
+            },
+            "type": "array",
+            "title": "Samples"
+          },
+          "notes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Notes"
+          },
+          "created_task_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Created Task Ids"
+          },
+          "confirm_gestation": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmGestationOut"
+            },
+            "type": "array",
+            "title": "Confirm Gestation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "task_status",
+          "samples"
+        ],
+        "title": "SamplesOut"
       },
       "ScenarioCompareOut": {
         "properties": {
@@ -47852,6 +53088,58 @@
         "title": "SimulationResult",
         "description": "Full deterministic result; Monte Carlo / sensitivity blocks are optional."
       },
+      "StandingLeaveOutOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "title_key": {
+            "type": "string",
+            "title": "Title Key"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "asked_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "tag",
+          "task_id",
+          "title_key",
+          "reason",
+          "on"
+        ],
+        "title": "StandingLeaveOutOut",
+        "description": "A goat in the shed somebody left out of a treatment, and that word stands\n(repair 7). ``task_id``: the duty it was said on, open or closed by it, where\n``POST /api/quarantine/steps/{task_id}/leave-out`` with ``again_on`` takes it\nback; ``asked_on``: the day an open duty asks about her again anyway."
+      },
       "StatusChangeIn": {
         "properties": {
           "new_status": {
@@ -47971,7 +53259,9 @@
                   "DYSTOCIA",
                   "OLD_AGE",
                   "OTHER",
-                  "UNKNOWN"
+                  "UNKNOWN",
+                  "PUT_DOWN",
+                  "CCPP_SUSPECTED"
                 ]
               },
               {
@@ -48067,6 +53357,31 @@
               }
             ],
             "title": "Authority Notified At"
+          },
+          "removal_reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removal Reference"
+          },
+          "cull_destination": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "LICENSED_SLAUGHTERHOUSE"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cull Destination"
           }
         },
         "additionalProperties": false,
@@ -50631,6 +55946,54 @@
         ],
         "title": "TransitionCount"
       },
+      "TreatmentLeftOutOut": {
+        "properties": {
+          "animal_id": {
+            "type": "integer",
+            "title": "Animal Id"
+          },
+          "animal_tag": {
+            "type": "string",
+            "title": "Animal Tag"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "again_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Again On"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "animal_id",
+          "animal_tag",
+          "reason"
+        ],
+        "title": "TreatmentLeftOutOut",
+        "description": "A goat left out of the quarantine treatment duty under review, the\nreason, and the day she alone is asked again (None: not again by this\nduty). ``on``: the day somebody left her out."
+      },
       "UltrasoundIn": {
         "properties": {
           "result": {
@@ -50769,6 +56132,22 @@
               }
             ],
             "title": "External Sire Breed"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SELLER_WORD",
+                  "VET",
+                  "SCAN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
           }
         },
         "additionalProperties": false,
@@ -51364,6 +56743,38 @@
         "title": "ViabilityMetrics",
         "description": "NABARD-style project viability metrics."
       },
+      "VoidIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "VoidIn"
+      },
+      "VoidReasonIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "VoidReasonIn"
+      },
       "WeightIn": {
         "properties": {
           "date": {
@@ -51408,6 +56819,11 @@
               }
             ],
             "title": "Notes"
+          },
+          "weight_confirmed": {
+            "type": "boolean",
+            "title": "Weight Confirmed",
+            "default": false
           }
         },
         "additionalProperties": false,

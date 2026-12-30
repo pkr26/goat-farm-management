@@ -49,6 +49,8 @@ from ..services import (
     require_farm_not_future,
     set_litter_coccidiosis,
 )
+from ..services.quarantine_settle import concerns_the_quarantine, settle_quarantine
+from ..services.quarantine_steps import lock_quarantine
 from ..utils import today
 from ._shared import breeding_out, unique_constraint_name
 
@@ -312,6 +314,11 @@ async def create_kidding(
         )
         if locked_parent_ids != parent_ids:  # defensive against corrupted legacy rows
             raise HTTPException(status_code=404, detail=NOT_FOUND)
+        in_the_shed = await concerns_the_quarantine(db, farm.id, [row.doe_id])
+        if in_the_shed:
+            # quarantine-v2 round B, repair 5 (IR36): the ward before any of
+            # its duties; what the kidding leaves it to do is settled below.
+            await lock_quarantine(db, farm.id)
         result = await db.execute(
             select(BreedingRecord)
             .options(selectinload(BreedingRecord.doe), selectinload(BreedingRecord.kidding_record))
@@ -470,6 +477,24 @@ async def create_kidding(
                     status_code=400, detail="A kid tag already exists in this farm"
                 ) from None
             raise lifecycle_conflict(detail=ALREADY_KIDDED) from None
+
+        if in_the_shed:
+            born = (
+                await db.execute(
+                    select(KidEntry.animal_id).where(
+                        KidEntry.farm_id == farm.id,
+                        KidEntry.kidding_record_id == record_id,
+                        KidEntry.animal_id.is_not(None),
+                    )
+                )
+            ).scalars()
+            await settle_quarantine(
+                db,
+                farm.id,
+                day=today(farm.timezone),
+                actor_id=user.id,
+                animal_ids=[row.doe_id, *(int(kid) for kid in born if kid is not None)],
+            )
 
         # The service adds KidEntry rows without populating record.kids in memory —
         # re-fetch with eager loads for the response.

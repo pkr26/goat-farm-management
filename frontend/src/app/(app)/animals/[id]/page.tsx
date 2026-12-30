@@ -217,11 +217,23 @@ function AddWeightDialog({
     reset,
     formState: { errors, isSubmitting },
   } = useForm<WeightInput, unknown, WeightValues>({ resolver: zodResolver(schema) });
+  // quarantine-v2 round B, repair 1 (R4-MF1): a quarantine goat's weight 3
+  // times or a third of her reference comes back WEIGHT_CONFIRM_REQUIRED;
+  // the form names it and resends with weight_confirmed once she is weighed
+  // again and the tick says the weight is right.
+  const [question, setQuestion] = useState<{ weight: number; text: string } | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  function forgetQuestion() {
+    setQuestion(null);
+    setConfirmed(false);
+  }
 
   async function onSubmit(values: WeightValues) {
     if (profileSettling) return;
     await actionFlight.run(async () => {
       const farmScope = captureFarmScope();
+      const confirmsThis = question !== null && confirmed && question.weight === Number(values.weight_kg);
       try {
         await mut.mutateAsync({
           animalId,
@@ -230,20 +242,27 @@ function AddWeightDialog({
             weight_kg: values.weight_kg,
             bcs: values.bcs ?? null,
             notes: emptyToNull(values.notes),
+            ...(confirmsThis ? { weight_confirmed: true } : {}),
           },
         });
         if (!farmScope()) return;
         toast.success(t("animalDetail.toast.weightRecorded"));
         reset();
+        forgetQuestion();
         setOpen(false);
         onDone();
       } catch (err) {
         if (!farmScope()) return;
-        toast.error(
+        const message =
           err instanceof ApiError
             ? mapServerError(t, err.detail, err.status, err.code, err)
-            : t("common.somethingWentWrong"),
-        );
+            : t("common.somethingWentWrong");
+        if (err instanceof ApiError && err.reason === "WEIGHT_CONFIRM_REQUIRED") {
+          const asked = err.params?.weight;
+          setQuestion({ weight: typeof asked === "number" ? asked : Number(values.weight_kg), text: message });
+          setConfirmed(false);
+        }
+        toast.error(message);
       }
     });
   }
@@ -254,7 +273,10 @@ function AddWeightDialog({
       onOpenChange={(nextOpen) => {
         // Cancelling discards the abandoned draft instead of resurfacing it
         // on the next open (L10).
-        if (!nextOpen) reset();
+        if (!nextOpen) {
+          reset();
+          forgetQuestion();
+        }
         setOpen(nextOpen);
       }}
     >
@@ -301,6 +323,19 @@ function AddWeightDialog({
             {errors.weight_kg && (
               <p id="weight-kg-error" role="alert" className="text-sm text-destructive">{errors.weight_kg.message}</p>
             )}
+            {question !== null ? (
+              <div className="space-y-1 rounded bg-warning-tint px-2 py-1 text-sm text-warning-tint-foreground" data-testid="weight-confirm-question">
+                <p role="alert">{question.text}</p>
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={confirmed}
+                    onCheckedChange={(checked) => setConfirmed(checked === true)}
+                    data-testid="weight-confirm-tick"
+                  />
+                  {t("animalDetail.weight.confirmTick")}
+                </label>
+              </div>
+            ) : null}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="w_bcs">{t("animalDetail.weightDialog.bcsLabel")}</Label>
@@ -854,6 +889,16 @@ function buildStatusSchema(t: TFn) {
     // DOB-less male sale remedy: the backend stamps this estimate onto the
     // animal so the meat-sale age floor can be verified (it 422s otherwise).
     estimated_dob: z.string().optional(),
+    // quarantine-v2 round B: a goat that may leave only for slaughter (a
+    // brucellosis or Johne's positive) is culled to a licensed
+    // slaughterhouse with the DVO's or slaughterhouse's reference; putting
+    // down a pregnant or nursing goat names the vet's order. StatusChangeIn
+    // caps the reference at 200 characters.
+    cull_destination: z.boolean(),
+    removal_reference: z
+      .string()
+      .max(200, t("animalDetail.validation.removalReferenceTooLong"))
+      .optional(),
   })
   .superRefine((values, context) => {
     const statusDate = values.date || farmToday();
@@ -932,6 +977,36 @@ function statusCanRecordSale(status: StatusValues["new_status"]): boolean {
   return SALE_CAPABLE_STATUSES.includes(status);
 }
 
+const PUT_DOWN_CAUSE: string = StatusChangeInMortalityCauseCode.PUT_DOWN;
+
+/** quarantine-v2 round B: a cull's destination and reference, and a
+ *  put-down's order reference, only when given (StatusChangeIn refuses a
+ *  destination off a cull). Repair 1 (IR13): a meat sale's vet certificate
+ *  (her age, or that she is not pregnant), asked for by the server's
+ *  SLAUGHTER_ONLY answer, rides the same reference. */
+function removalFields(values: StatusValues): {
+  cull_destination?: "LICENSED_SLAUGHTERHOUSE";
+  removal_reference?: string;
+} {
+  const culled = values.new_status === StatusChangeInNewStatus.CULLED;
+  const putDown =
+    values.new_status === StatusChangeInNewStatus.DEAD && values.mortality_cause_code === PUT_DOWN_CAUSE;
+  const sold = values.new_status === StatusChangeInNewStatus.SOLD;
+  const reference = (values.removal_reference ?? "").trim();
+  return {
+    ...(culled && values.cull_destination ? { cull_destination: "LICENSED_SLAUGHTERHOUSE" as const } : {}),
+    ...((culled && values.cull_destination) || putDown || sold
+      ? reference
+        ? { removal_reference: reference }
+        : {}
+      : {}),
+  };
+}
+
+/** Repair 1 (IR13): the slaughter-only problems a vet's certificate lifts on
+ *  a meat sale (the server asks for it; the sale dialog then shows the box). */
+const CERTIFICATE_PROBLEMS: ReadonlySet<string> = new Set(["AGE_UNKNOWN", "POSSIBLY_PREGNANT"]);
+
 function StatusDialog({
   animalId,
   sex,
@@ -951,6 +1026,8 @@ function StatusDialog({
   /** The server's refusal of this status change, shown in the dialog
    *  (frontend-02): a sale held by a medicine withdrawal names its last day. */
   const [serverError, setServerError] = useState<string | null>(null);
+  /** Repair 1 (IR13): the server asked a meat sale for the vet's certificate. */
+  const [certificateAsked, setCertificateAsked] = useState(false);
   /** Whether the dialog is open when an answer lands (see MoveBucketDialog). */
   const openRef = useRef(false);
   useEffect(() => {
@@ -995,9 +1072,12 @@ function StatusDialog({
       new_status: StatusChangeInNewStatus.SOLD,
       suspected_scheduled_disease: false,
       necropsy_done: false,
+      cull_destination: false,
     },
   });
   const newStatus = useWatch({ control, name: "new_status" });
+  const causeCode = useWatch({ control, name: "mortality_cause_code" });
+  const cullDestination = useWatch({ control, name: "cull_destination" });
   const suspectedScheduledDisease = useWatch({
     control,
     name: "suspected_scheduled_disease",
@@ -1105,6 +1185,8 @@ function StatusDialog({
               values.suspected_scheduled_disease
                 ? emptyToNull(values.authority_notified_at)
                 : null,
+            // Sent only when given, so an ordinary exit's request is unchanged.
+            ...removalFields(values),
           },
         });
         if (!farmScope()) return;
@@ -1127,6 +1209,15 @@ function StatusDialog({
           err instanceof ApiError
             ? mapServerError(t, err.detail, err.status, err.code, err)
             : t("common.somethingWentWrong");
+        if (
+          err instanceof ApiError &&
+          err.reason === "SLAUGHTER_ONLY" &&
+          values.new_status === StatusChangeInNewStatus.SOLD &&
+          typeof err.params?.problem === "string" &&
+          CERTIFICATE_PROBLEMS.has(err.params.problem)
+        ) {
+          setCertificateAsked(true);
+        }
         if (err instanceof ApiError && openRef.current) setServerError(message);
         else toast.error(message);
       }
@@ -1140,6 +1231,7 @@ function StatusDialog({
         if (!nextOpen) {
           reset();
           setServerError(null);
+          setCertificateAsked(false);
         }
         setOpen(nextOpen);
       }}
@@ -1180,6 +1272,7 @@ function StatusDialog({
                   items={statusItems}
                   onValueChange={(value) => {
                     const nextStatus = value as StatusValues["new_status"];
+                    const previousStatus = field.value;
                     field.onChange(nextStatus);
                     if (!statusCanRecordSale(nextStatus)) {
                       unregister(["sale_price", "buyer_name"]);
@@ -1189,6 +1282,12 @@ function StatusDialog({
                     // realized ₹/kg.
                     if (nextStatus !== StatusChangeInNewStatus.SOLD) {
                       unregister(["sale_weight_kg", "sale_price_per_kg", "estimated_dob"]);
+                    }
+                    // The destination and the reference belong to one exit.
+                    if (nextStatus !== previousStatus) {
+                      setValue("cull_destination", false);
+                      unregister(["removal_reference"]);
+                      setCertificateAsked(false);
                     }
                     if (nextStatus !== StatusChangeInNewStatus.DEAD) {
                       setValue("suspected_scheduled_disease", false);
@@ -1379,7 +1478,72 @@ function StatusDialog({
                   )}
                 </div>
               )}
+              {newStatus === StatusChangeInNewStatus.SOLD && certificateAsked && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="s_vet_certificate">{t("animalDetail.statusDialog.vetCertificate")}</Label>
+                  <Input
+                    id="s_vet_certificate"
+                    maxLength={200}
+                    aria-invalid={Boolean(errors.removal_reference) || undefined}
+                    aria-describedby={errors.removal_reference ? "status-vet-certificate-error" : undefined}
+                    data-testid="status-vet-certificate"
+                    {...register("removal_reference")}
+                  />
+                  {errors.removal_reference && (
+                    <p id="status-vet-certificate-error" role="alert" className="text-sm text-destructive">
+                      {errors.removal_reference.message}
+                    </p>
+                  )}
+                </div>
+              )}
             </>
+          )}
+          {newStatus === StatusChangeInNewStatus.CULLED && (
+            <div className="space-y-3 rounded-lg border p-3" data-testid="cull-destination">
+              <div className="flex items-start gap-2">
+                <Controller
+                  control={control}
+                  name="cull_destination"
+                  render={({ field }) => (
+                    <Checkbox
+                      id="cull-licensed-slaughterhouse"
+                      checked={field.value}
+                      aria-describedby="cull-licensed-slaughterhouse-hint"
+                      onCheckedChange={(checked) => {
+                        const selected = checked === true;
+                        if (!selected) unregister(["removal_reference"]);
+                        field.onChange(selected);
+                      }}
+                    />
+                  )}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="cull-licensed-slaughterhouse" className="font-normal">
+                    {t("animalDetail.statusDialog.licensedSlaughterhouse")}
+                  </Label>
+                  <p id="cull-licensed-slaughterhouse-hint" className="text-xs text-muted-foreground">
+                    {t("animalDetail.statusDialog.licensedSlaughterhouseHint")}
+                  </p>
+                </div>
+              </div>
+              {cullDestination && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="removal-reference">{t("animalDetail.statusDialog.removalReference")}</Label>
+                  <Input
+                    id="removal-reference"
+                    maxLength={200}
+                    aria-invalid={Boolean(errors.removal_reference) || undefined}
+                    aria-describedby={errors.removal_reference ? "removal-reference-error" : undefined}
+                    {...register("removal_reference")}
+                  />
+                  {errors.removal_reference && (
+                    <p id="removal-reference-error" role="alert" className="text-sm text-destructive">
+                      {errors.removal_reference.message}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           {newStatus === StatusChangeInNewStatus.DEAD && (
             <fieldset className="space-y-3 rounded-lg border p-3">
@@ -1414,9 +1578,10 @@ function StatusDialog({
                   render={({ field }) => (
                     <Select
                       value={field.value ?? ""}
-                      onValueChange={(value) =>
-                        field.onChange(value === "" ? undefined : value)
-                      }
+                      onValueChange={(value) => {
+                        if (value !== PUT_DOWN_CAUSE) unregister(["removal_reference"]);
+                        field.onChange(value === "" ? undefined : value);
+                      }}
                       items={mortalityCauseCodeItems(language, t("animalDetail.statusDialog.notCoded"))}
                     >
                       <SelectTrigger
@@ -1441,6 +1606,28 @@ function StatusDialog({
                   {t("animalDetail.statusDialog.codedCauseHint")}
                 </p>
               </div>
+              {causeCode === PUT_DOWN_CAUSE && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="put-down-reference">{t("animalDetail.statusDialog.putDownReference")}</Label>
+                  <Input
+                    id="put-down-reference"
+                    maxLength={200}
+                    aria-invalid={Boolean(errors.removal_reference) || undefined}
+                    aria-describedby={
+                      errors.removal_reference ? "put-down-reference-error" : "put-down-reference-hint"
+                    }
+                    {...register("removal_reference")}
+                  />
+                  <p id="put-down-reference-hint" className="text-xs text-muted-foreground">
+                    {t("animalDetail.statusDialog.putDownReferenceHint")}
+                  </p>
+                  {errors.removal_reference && (
+                    <p id="put-down-reference-error" role="alert" className="text-sm text-destructive">
+                      {errors.removal_reference.message}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="disposal-method">{t("animalDetail.field.disposalMethod")}</Label>
                 <Controller
@@ -2033,6 +2220,18 @@ function ProfileBody({
           }
         />
       </div>
+
+      {profile.johnes_suspect ? (
+        // quarantine-v2 round B, repair 5: said on her page until both tests of
+        // six months later are back.
+        <p
+          data-testid="animal-johnes-suspect"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-tint p-3 text-sm text-warning-tint-foreground"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{t("animalDetail.johnesSuspect")}</span>
+        </p>
+      ) : null}
 
       {a.movement_restricted && (
         <Card className="border-destructive/30 bg-destructive/[0.04]">

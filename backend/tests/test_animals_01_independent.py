@@ -49,6 +49,7 @@ from app.services.health_rounds import add_released_animals_to_open_rounds
 from app.utils import today
 
 from .conftest import BACKEND_DIR, owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_e2e_lifecycle_audit import get_animal, try_move
 from .test_health_extended import worker_with_role
 from .test_hfu_02_release_rounds import ARRIVAL, RELEASE_DUE, release, work_protocol
@@ -745,6 +746,8 @@ async def test_a_bought_breeding_buck_goes_on_from_male_kids_to_breeding_by_hand
     (buck,) = await animals_of(batch_id)
     assert buck.current_bucket == "MALE_KIDS"
 
+    # quarantine-v2 round B, repair 5 (B3): only once tested negative.
+    await negative_rbpt(int(owner["X-Farm-Id"]), buck.id, today())
     to_breeding = await try_move(client, owner, buck.id, "BREEDING")
     assert to_breeding.status_code == 200, to_breeding.text
     assert (await get_animal(client, owner, buck.id))["current_bucket"] == "BREEDING"
@@ -918,6 +921,8 @@ async def test_r2_a_buck_the_old_release_left_in_foundation_still_serves_until_m
     release_id = await finish_prerequisites(batch_id)
     await set_task(release_id, status="DONE", completed_at=text("timezone('UTC', now())"))
     await set_animal(buck.id, current_bucket="FOUNDATION")
+    # quarantine-v2 round B, repair 5 (B3): a bought sire is tested first.
+    await negative_rbpt(int(owner["X-Farm-Id"]), buck.id, today() - timedelta(days=1))
     doe = await import_animal(
         client,
         owner,

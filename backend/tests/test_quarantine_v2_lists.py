@@ -26,6 +26,7 @@ from app.services.health_rounds import vaccine_dose_lines
 from app.utils import add_months
 
 from .herd_round_deferrals_helpers import service
+from .quarantine_v2_b_helpers import count, samples
 from .quarantine_v2_helpers import (
     EVENTS,
     buy,
@@ -45,6 +46,7 @@ from .quarantine_v2_helpers import (
     step,
     tasks_by_key,
 )
+from .type_helpers import Headers
 
 BOUGHT = date(2026, 10, 1)
 
@@ -55,6 +57,23 @@ def _left(body: dict[str, Any]) -> dict[int, str]:
 
 def _marked(body: dict[str, Any]) -> dict[int, dict[str, Any]]:
     return {int(item["animal_id"]): item for item in body["already_dosed"] if not item["left_out"]}
+
+
+async def _no_fluke_eggs(
+    client: httpx.AsyncClient, headers: Headers, batch_id: int, goats: list[int]
+) -> None:
+    """The day-1 pooled dung sample found no liver fluke, so the batch owes no
+    fluke drench (repair 6 of round B: one left undone past its day 18 holds
+    its goats' vaccines, R11)."""
+    clean = count(0, sedimentation_done=True, fasciola_epg=0, amphistome_epg=0)
+    pool: dict[str, object] = {
+        "animal_id": None,
+        "kind": "FEC_POOLED",
+        "pool_animal_ids": goats,
+        "results": [clean],
+    }
+    dung = await step(batch_id, "quarantine_dung_sample")
+    await samples(client, headers, dung.id, [pool], on=BOUGHT)
 
 
 async def _one_goat(
@@ -390,6 +409,7 @@ async def test_qv_l04_the_day_39_fmd_booster_list(
     pin(monkeypatch, BOUGHT)
     headers, farm_id = await farm(client)
     batch_id, goats = await buy(client, headers, BOUGHT, count=6, sex="M")
+    await _no_fluke_eggs(client, headers, batch_id, goats)
     day11, day18, none, herd25, herd15, twice = goats
     await progress(
         client,
@@ -427,6 +447,7 @@ async def test_qv_l05_the_reviewed_set_saves_the_full_set_names_the_left_out(
     pin(monkeypatch, BOUGHT)
     headers, farm_id = await farm(client)
     batch_id, goats = await buy(client, headers, BOUGHT, count=3, sex="M")
+    await _no_fluke_eggs(client, headers, batch_id, goats)
     kid, adult, dosed = goats
     await own_age(kid, day_of(BOUGHT, 11) - timedelta(days=50), BOUGHT)
     await progress(client, headers, batch_id, BOUGHT, monkeypatch, through=4)

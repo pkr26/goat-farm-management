@@ -30,7 +30,7 @@
  */
 
 import { enumLabel } from "@/lib/enum-labels";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import type { TFn } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/en";
 import { WORKER_PIN_MAX_LENGTH } from "@/lib/capabilities";
@@ -123,6 +123,131 @@ const TICK_CHECK_GOATS_KEYS: Readonly<Record<string, MessageKey>> = {
  *  the reason is unknown or its parameters cannot fill the sentence: the
  *  caller then falls back to the phrases and the family code, never to a
  *  half-filled sentence. */
+/** quarantine-v2 round B: why a goat is not bred (BREEDING_BARRED params.bar). */
+const BREEDING_BAR_KEYS: Readonly<Record<string, MessageKey>> = {
+  BRUCELLOSIS_POSITIVE: "quarantine.bar.BRUCELLOSIS_POSITIVE",
+  JOHNES_POSITIVE: "quarantine.bar.JOHNES_POSITIVE",
+  JOHNES_REACTOR: "quarantine.bar.JOHNES_REACTOR",
+  CCPP_CARRIER: "quarantine.bar.CCPP_CARRIER",
+  EGGS_AFTER_REDRENCH: "quarantine.bar.EGGS_AFTER_REDRENCH",
+  MEAT_ONLY_LITTER: "quarantine.bar.MEAT_ONLY_LITTER",
+  INVESTIGATION_OPEN: "quarantine.bar.INVESTIGATION_OPEN",
+  SIRE_RBPT_REQUIRED: "quarantine.bar.SIRE_RBPT_REQUIRED",
+  // Repair 5: the one exit rule's unfinished tests (services/exits).
+  BRUCELLOSIS_PENDING: "quarantine.bar.BRUCELLOSIS_PENDING",
+  GROUP_BRUCELLOSIS: "quarantine.bar.GROUP_BRUCELLOSIS",
+  JOHNES_PENDING: "quarantine.bar.JOHNES_PENDING",
+};
+
+/** Repair 5 (design 7): why a cull is refused like the sale it would replace
+ * (SLAUGHTER_ONLY with problem DESTINATION_REQUIRED; params.bar). */
+const CULL_REFUSED_KEYS: Readonly<Record<string, MessageKey>> = {
+  BRUCELLOSIS_PENDING: "serverErrors.cullRefused.BRUCELLOSIS_PENDING",
+  GROUP_BRUCELLOSIS: "serverErrors.cullRefused.GROUP_BRUCELLOSIS",
+  JOHNES_PENDING: "serverErrors.cullRefused.JOHNES_PENDING",
+  PREGNANT: "serverErrors.cullRefused.PREGNANT",
+  KID_UNDER_3_MONTHS: "serverErrors.cullRefused.KID_UNDER_3_MONTHS",
+  OWN_AGE_UNDER_3_MONTHS: "serverErrors.cullRefused.OWN_AGE_UNDER_3_MONTHS",
+  AGE_UNKNOWN: "serverErrors.cullRefused.AGE_UNKNOWN",
+  POSSIBLY_PREGNANT: "serverErrors.cullRefused.POSSIBLY_PREGNANT",
+};
+
+/** Repair 5 (design 8): what a duty nobody may skip needs (params.instead). */
+const SKIP_NEVER_KEYS: Readonly<Record<string, MessageKey>> = {
+  TEST: "serverErrors.skipNever.TEST",
+  CLEARANCE: "serverErrors.skipNever.CLEARANCE",
+  REPORT: "serverErrors.skipNever.REPORT",
+};
+
+/** quarantine-v2 round B: a slaughter-only goat's refused exit (params.problem). */
+const SLAUGHTER_PROBLEM_KEYS: Readonly<Record<string, MessageKey>> = {
+  LIVE_SALE: "serverErrors.slaughterOnly.LIVE_SALE",
+  DESTINATION_REQUIRED: "serverErrors.slaughterOnly.DESTINATION_REQUIRED",
+  PREGNANT: "serverErrors.slaughterOnly.PREGNANT",
+  KID_UNDER_3_MONTHS: "serverErrors.slaughterOnly.KID_UNDER_3_MONTHS",
+  PUT_DOWN_PREGNANT: "serverErrors.slaughterOnly.PUT_DOWN_PREGNANT",
+  PUT_DOWN_KID_UNDER_3_MONTHS: "serverErrors.slaughterOnly.PUT_DOWN_KID_UNDER_3_MONTHS",
+  // Repair 1 (IR13): the lawful-slaughter reading (PCA Slaughter House Rules
+  // 2001 r. 3(2)): her own age under 3 months, and the unknowns a vet's
+  // certificate (removal_reference) lifts.
+  OWN_AGE_UNDER_3_MONTHS: "serverErrors.slaughterOnly.OWN_AGE_UNDER_3_MONTHS",
+  AGE_UNKNOWN: "serverErrors.slaughterOnly.AGE_UNKNOWN",
+  POSSIBLY_PREGNANT: "serverErrors.slaughterOnly.POSSIBLY_PREGNANT",
+  PUT_DOWN_OWN_AGE_UNDER_3_MONTHS: "serverErrors.slaughterOnly.PUT_DOWN_OWN_AGE_UNDER_3_MONTHS",
+  PUT_DOWN_AGE_UNKNOWN: "serverErrors.slaughterOnly.PUT_DOWN_AGE_UNKNOWN",
+  PUT_DOWN_POSSIBLY_PREGNANT: "serverErrors.slaughterOnly.PUT_DOWN_POSSIBLY_PREGNANT",
+  // Repair 2 (R40, R35): a goat whose brucellosis case is open is never sold
+  // live; a meat sale out of quarantine waits for hers and her group's tests.
+  INVESTIGATION_OPEN: "serverErrors.slaughterOnly.INVESTIGATION_OPEN",
+  BRUCELLOSIS_PENDING: "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+  // Repair 4 (OD-19 parts 2 and 5): no goat is sold while a Johne's result of
+  // hers is at the lab or a Johne's retest asks her.
+  JOHNES_PENDING: "serverErrors.slaughterOnly.JOHNES_PENDING",
+};
+
+/** quarantine-v2 round B, repair 1 (IR9): what each goat a treatment step
+ *  still lists needs (params.needs, aligned with params.tags). */
+const TREATMENT_NEED_KEYS: Readonly<Record<string, MessageKey>> = {
+  CLASS: "serverErrors.treatmentRecordRequiredClass",
+  INJECTION: "serverErrors.treatmentRecordRequiredInjection",
+  ROUTE_UNKNOWN: "serverErrors.treatmentRecordRequiredRouteUnknown",
+  REPEAT_GAP: "serverErrors.treatmentRecordRequiredRepeat",
+  ORGANISM: "serverErrors.treatmentRecordRequiredOrganism",
+  // Repair 6: somebody left her out of the treatment before this one.
+  LEFT_OUT_BEFORE: "serverErrors.treatmentRecordRequiredLeftOutBefore",
+};
+
+/** The goats a treatment step still lists, each with her need when any goat
+ *  needs more than a record of the right medicine; null when the parameters
+ *  cannot fill the sentence. */
+function treatmentRecordSentence(t: TFn, params: ServerErrorParams | null | undefined): string | null {
+  const tags = listParam(params, "tags");
+  if (tags === null) return null;
+  const more = typeof params?.more === "number" && params.more > 0 ? ` +${params.more}` : "";
+  const needs = listParam(params, "needs");
+  const needFrom = listParam(params, "need_from");
+  // CLASS everywhere (or a server that sends no needs) keeps today's text.
+  if (needs === null || needs.every((need) => need === "CLASS")) {
+    return t("serverErrors.treatmentRecordRequired", {
+      tags: (tags.filter((tag) => tag.length > 0).join(", ") || "—") + more,
+    });
+  }
+  if (needs.length !== tags.length) return null;
+  const items: string[] = [];
+  for (const [index, tag] of tags.entries()) {
+    const need = needs[index];
+    const key = Object.hasOwn(TREATMENT_NEED_KEYS, need) ? TREATMENT_NEED_KEYS[need] : undefined;
+    if (key === undefined) return null;
+    let phrase: string;
+    if (need === "REPEAT_GAP") {
+      const raw = needFrom?.[index];
+      const date = typeof raw === "string" && ISO_DATE.test(raw) ? formatDate(raw) : "—";
+      if (date === "—") return null;
+      phrase = t(key, { date });
+    } else {
+      phrase = t(key);
+    }
+    items.push(t("serverErrors.treatmentRecordRequiredItem", { tag: tag.length > 0 ? tag : "—", need: phrase }));
+  }
+  return t("serverErrors.treatmentRecordRequired", { tags: items.join("; ") + more });
+}
+
+/** Repair 1 (R4-MF1): the reference a far-off weight was checked against,
+ *  in the form's own words; null for a kind the catalog does not name. */
+const WEIGHT_REFERENCE_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
+  EARLIER_WEIGHT: "quarantine.arrival.referenceKind.EARLIER_WEIGHT",
+  BATCH_AVERAGE: "quarantine.arrival.referenceKind.BATCH_AVERAGE",
+  BREED_AGE: "quarantine.arrival.referenceKind.BREED_AGE",
+};
+
+/** The kind of reference a WEIGHT_CONFIRM_REQUIRED refusal names, as a
+ *  catalog phrase, or null. */
+export function weightReferenceKind(t: TFn, kind: unknown): string | null {
+  return typeof kind === "string" && Object.hasOwn(WEIGHT_REFERENCE_KIND_KEYS, kind)
+    ? t(WEIGHT_REFERENCE_KIND_KEYS[kind])
+    : null;
+}
+
 function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
   const { reason, params } = context;
   switch (reason) {
@@ -192,6 +317,101 @@ function reasonSentence(t: TFn, context: ServerErrorContext): string | null {
     // within a week of her quarantine drench, or while it is owed.
     case "QUARANTINE_ADDITION_NEAR_DRENCH":
       return t("serverErrors.quarantineAdditionNearDrench");
+    // quarantine-v2 round B (R58, R59, R61): a treatment step's Done before a
+    // live treatment of its drug class covers every goat it lists.
+    // Repair 1 (IR9): with each goat's need (params.needs, need_from).
+    case "TREATMENT_RECORD_REQUIRED":
+      return treatmentRecordSentence(t, params);
+    // quarantine-v2 round B, repair 1 (IR5): a sample before its floor (a
+    // worm count 14 days after her drench, a confirmation after its anchor),
+    // or a pooled sample after the first drench.
+    case "SAMPLE_NOT_DUE": {
+      const tag = textParam(params, "tag");
+      if (tag === null) return null;
+      if (params?.from === undefined) return t("serverErrors.sampleNotDueNoDate", { tag });
+      const date = dateParam(params, "from");
+      return date === null ? null : t("serverErrors.sampleNotDue", { tag, date });
+    }
+    case "SAMPLE_TOO_LATE": {
+      const date = dateParam(params, "until");
+      return date === null ? null : t("serverErrors.sampleTooLate", { date });
+    }
+    // Repair 1 (R4-MF1, IR14): a weight 3 times or a third of her reference,
+    // until she is weighed again and it is confirmed; and a weight over the
+    // credible cap, never stored.
+    case "WEIGHT_CONFIRM_REQUIRED": {
+      const tag = textParam(params, "tag");
+      const weight = kgParam(params, "weight");
+      const reference = kgParam(params, "reference");
+      if (tag === null || weight === null || reference === null) return null;
+      return t("serverErrors.weightConfirmRequired", {
+        tag,
+        weight: formatPersistedKg(weight),
+        reference: formatPersistedKg(reference),
+      });
+    }
+    case "WEIGHT_NOT_CREDIBLE": {
+      const tag = textParam(params, "tag");
+      const cap = kgParam(params, "cap");
+      if (tag === null || cap === null) return null;
+      return t("serverErrors.weightNotCredible", { tag, cap: formatNumber(cap, { maximumFractionDigits: 1 }) });
+    }
+    // quarantine-v2 round B (R44, R72): a barred goat, one under brucellosis
+    // investigation, or a kept sire with no negative test, named for breeding.
+    case "BREEDING_BARRED": {
+      const tag = typeof params?.tag === "string" ? params.tag : null;
+      const bar = typeof params?.bar === "string" ? params.bar : null;
+      if (tag === null || bar === null) return null;
+      const why = Object.hasOwn(BREEDING_BAR_KEYS, bar) ? BREEDING_BAR_KEYS[bar] : undefined;
+      return why === undefined ? null : t("serverErrors.breedingBarred", { tag, why: t(why) });
+    }
+    // quarantine-v2 round B (R40 (3), R45 (1)): a slaughter-only goat's exit.
+    case "SLAUGHTER_ONLY": {
+      const tag = typeof params?.tag === "string" ? params.tag : null;
+      const problem =
+        typeof params?.problem === "string" && Object.hasOwn(SLAUGHTER_PROBLEM_KEYS, params.problem)
+          ? SLAUGHTER_PROBLEM_KEYS[params.problem]
+          : undefined;
+      if (tag === null || problem === undefined) return null;
+      const bar = typeof params?.bar === "string" ? params.bar : "";
+      if (params?.problem === "DESTINATION_REQUIRED" && Object.hasOwn(CULL_REFUSED_KEYS, bar)) {
+        const mates = (listParam(params, "mates") ?? []).filter((mate) => mate.length > 0);
+        return t("serverErrors.cullRefused", {
+          tag,
+          why: t(CULL_REFUSED_KEYS[bar], { mates: mates.join(", ") || "—" }),
+        });
+      }
+      return t(problem, { tag });
+    }
+    // Repair 5: a tick, mange or tick-fever treatment within 14 days of the
+    // last of the same kind (params: aligned tags, last, next).
+    case "RECENT_DOSE": {
+      const tags = listParam(params, "tags");
+      const next = listParam(params, "next");
+      if (tags === null || next === null || tags.length === 0 || tags.length !== next.length) return null;
+      const latest = [...next].sort().at(-1) ?? "";
+      if (!ISO_DATE.test(latest)) return null;
+      return t("serverErrors.recentTreatment", { tags: tags.join(", "), next: formatDate(latest) });
+    }
+    case "SAMPLE_LIST_CHANGED": {
+      const tags = listParam(params, "tags");
+      return tags === null ? null : t("serverErrors.sampleListChanged", { tags: tags.join(", ") || "—" });
+    }
+    case "POOL_BEFORE_DRENCH_REQUIRED":
+      return t("serverErrors.poolBeforeDrenchRequired");
+    case "QUARANTINE_LIST_CHANGED":
+      return t("serverErrors.quarantineListChanged");
+    case "SKIP_NEVER": {
+      const instead = textParam(params, "instead");
+      const key = instead !== null && Object.hasOwn(SKIP_NEVER_KEYS, instead) ? SKIP_NEVER_KEYS[instead] : undefined;
+      return key === undefined ? null : t(key);
+    }
+    case "SKIP_OWNER_ONLY":
+      return t("serverErrors.skipOwnerOnly");
+    case "CULL_NOT_PRICED": {
+      const tag = textParam(params, "tag");
+      return tag === null ? null : t("serverErrors.cullNotPriced", { tag });
+    }
     // security-04: a two-factor account's password change, deletion or farm
     // transfer sent without its authenticator (or recovery) code.
     case "SECOND_FACTOR_REQUIRED":

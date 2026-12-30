@@ -48,6 +48,8 @@ from app.services.breeding import pregnancy_bucket_for
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
+from .quarantine_v2_legacy import seed_pooled_baseline
 from .test_breeding_extended import post_kidding, worker_headers
 from .test_breeding_unrecorded_service import buy_batch, kids_of, recorded, work_protocol
 from .test_lock_order_hardening import second_client
@@ -403,6 +405,9 @@ async def test_a_reopened_protocol_is_worked_and_released_like_a_fresh_one(
     owner = await owner_with_farm(client)
     farm_id = int(owner["X-Farm-Id"])
     batch_id, (goat,) = await buy_batch(client, owner, today() - timedelta(days=50), count=1)
+    # quarantine-v2 round B, repair 5 (B3): BREEDING takes only a bought goat
+    # tested negative for brucellosis.
+    await negative_rbpt(farm_id, goat, today() - timedelta(days=21))
     for _round in range(2):
         out = await _override(client, owner, goat, "BREEDING", "Recorded in the wrong pen")
         assert out.status_code == 200, out.text
@@ -439,7 +444,9 @@ async def test_a_bought_buck_corrected_out_closes_and_reopens_his_male_release(
     (release,) = [duty for duty in before if duty.category == "BUCKET_MOVE"]
     assert "MALE_KIDS" in release.title
 
-    out = await _override(client, owner, buck, "BREEDING", "Bought as a working buck")
+    # quarantine-v2 round B, repair 5 (B3): out to the males' pen, as an
+    # untested bought buck may not be moved to BREEDING.
+    out = await _override(client, owner, buck, "MALE_KIDS", "Bought as a working buck")
     assert out.status_code == 200, out.text
     closed = await _duties(batch_id)
     assert all(_system_closed(duty, LEFT) for duty in closed), _states(closed)
@@ -548,6 +555,10 @@ async def test_a_corrected_goat_dying_leaves_her_quarantined_sisters_protocol_ru
     assert died.status_code == 200, died.text
     assert await _batch_facts(batch_id) == pristine
 
+    # quarantine-v2 round B, repair 4 re-baseline: the crew took the day-1
+    # pooled dung sample, so the batch drenched weeks ago owes no safety fluke
+    # drench (R16 (2), IR20) beside the protocol's own rows.
+    await seed_pooled_baseline(batch_id)
     deworm = next(duty for duty in await _duties(batch_id) if duty.category == "DEWORMING")
     preview = await client.post(
         "/api/health/events/preview",
@@ -610,6 +621,9 @@ async def test_moves_between_other_pens_never_touch_a_closed_protocol(
     reopens, from whichever pen she is in."""
     owner = await owner_with_farm(client)
     goat, batch_id = await _managed_purchase(client, owner, "IND-PENS", days_ago=25)
+    # quarantine-v2 round B, repair 5 (B3): BREEDING takes only a bought goat
+    # tested negative for brucellosis.
+    await negative_rbpt(int(owner["X-Farm-Id"]), goat, today() - timedelta(days=1))
     before = await _batch_facts(batch_id)
     out = await _override(client, owner, goat, "FOUNDATION", "Bought earlier")
     assert out.status_code == 200, out.text
@@ -1042,6 +1056,10 @@ async def test_a_kid_release_after_work_started_still_moves_the_kid_and_keeps_th
     )
     assert kidded.status_code == 201, kidded.text
     (kid,) = await kids_of(second)
+    # quarantine-v2 round B, repair 4 re-baseline: the crew took the day-1
+    # pooled dung sample, so the batch drenched weeks ago owes no safety fluke
+    # drench (R16 (2), IR20) beside the protocol's own rows.
+    await seed_pooled_baseline(batch_id)
     deworm = next(duty for duty in await _duties(batch_id) if duty.category == "DEWORMING")
     preview = await client.post(
         "/api/health/events/preview",

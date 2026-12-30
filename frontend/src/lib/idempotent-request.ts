@@ -252,6 +252,10 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // so a retry replays the 201 instead of "already has an unresolved
     // breeding/pregnancy".
     path === "/api/breeding/unrecorded-service" ||
+    // quarantine-v2 round B, repair 5: the vet's correction of an estimated
+    // pregnancy re-dates or closes it and its duties, with one audit row: the
+    // server REQUIRES the key.
+    /^\/api\/breeding\/\d+\/correct-estimate$/.test(path) ||
     path === "/api/kidding" ||
     // Stock/money mutations. The server REQUIRES the key on dispense and
     // finance/new (no DB natural key backs them — the key is the only replay
@@ -278,7 +282,20 @@ export function isIdempotencyProtectedMutation(url: string, method?: string): bo
     // failure (the farm's tick drug, a re-treat and a buy duty); its void
     // reopens that. Both routes accept the key, so an ambiguous retry replays
     // the first answer instead of a conflict.
-    /^\/api\/health\/tick-checks\/\d+\/recheck(\/void)?$/.test(path)
+    /^\/api\/health\/tick-checks\/\d+\/recheck(\/void)?$/.test(path) ||
+    // quarantine-v2 round B: the samples form, a sample's results and the
+    // voids that correct them; the arrival check, its void, a finding's
+    // clearance and a treatment step's leave-out. Each writes clinical
+    // records and books steps, so an ambiguous retry replays its answer.
+    path === "/api/health/test-results/samples" ||
+    /^\/api\/health\/test-results\/samples\/\d+\/(results|void)$/.test(path) ||
+    /^\/api\/health\/test-results\/results\/\d+\/void$/.test(path) ||
+    /^\/api\/quarantine\/batches\/\d+\/arrival-inspection$/.test(path) ||
+    /^\/api\/quarantine\/arrival-inspections\/\d+\/void$/.test(path) ||
+    // Repair 1 (R1-m6): the arrival check's or the day-30 visit's void.
+    /^\/api\/quarantine\/inspections\/\d+\/void$/.test(path) ||
+    /^\/api\/quarantine\/findings\/\d+\/clear$/.test(path) ||
+    /^\/api\/quarantine\/steps\/\d+\/leave-out$/.test(path)
   );
 }
 

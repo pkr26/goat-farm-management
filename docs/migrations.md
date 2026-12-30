@@ -381,6 +381,56 @@ trigger is set aside for that one DELETE), drops them from every record's given-
 doses stay), restores the narrower CHECKs, logs the seller doses and recorded ages that lose their
 flag, and drops the trigger, the CHECKs and the five columns.
 
+## Quarantine protocol v2, round B: test results, inspections, findings, bars and investigations (`f9b1d3e5a7c2`)
+
+quarantine-v2, round B (the owner's research register of 18 December 2026: H08-QUARANTINE, Q14,
+Q18; OD-9 per-goat worm counts; OD-19 the Johne's screen). `animals.source_flock` (the flock a
+bought goat came from) is added and `ck_animals_mortality_cause_code` widens to PUT_DOWN and
+CCPP_SUSPECTED (swapped NOT VALID and validated in the run's transaction). Seven append-only
+tables are created with their tenant keys, CHECK vocabularies and indexes: `animal_test_samples`
+(a sample, a pooled dung sample or 'no sample today', and the tests asked of it),
+`animal_test_results` (one live result per sample and test), `quarantine_inspections` (the day-1
+arrival check, one live per batch, and the day-30 vet visit) with their per-goat
+`quarantine_goat_checks`, `quarantine_findings` (cleared once by the vet with a reference),
+`animal_breeding_bars` (one live bar per goat and reason) and `brucellosis_investigations` (one
+open per goat). One trigger function, `quarantine_v2_append_only()`, refuses every DELETE and every
+UPDATE but a single void, clearance or close, and the terminal-duty purge nulling a sample's or an
+inspection's duty link; every actor is a farm member (`enforce_farm_actor_attribution`). The
+runtime grants come from `app.db_privileges` in the same transaction. Rolling back logs each
+table's row count and drops the triggers, the function and the tables, records PUT_DOWN and
+CCPP_SUSPECTED deaths as OTHER (their words kept in `mortality_cause` where it was empty), restores
+the narrower CHECK, logs and drops the source flocks.
+
+Amended in place by round B's repair (the revision had not shipped; quarantine-v2 round B,
+repair 1). `animal_test_results.smear_organism` (varchar(12), the organism a positive blood smear
+names: THEILERIA, BABESIA, ANAPLASMA or OTHER) carries `ck_animal_test_results_smear_organism`
+(only a positive BLOOD_SMEAR result names one). `quarantine_goat_checks.weight_confirmed` (boolean,
+not null, default false) records that a far-off arrival weight was weighed again and confirmed.
+`weight_records` gains `quarantine_goat_check_id` (the arrival check a weight came from, so the
+check's void removes it; `fk_weight_records_quarantine_goat_check` on (farm_id,
+quarantine_goat_check_id), indexed by `ix_weight_records_farm_quarantine_goat_check`) and
+`weight_confirmed`. A BEFORE INSERT trigger on `animal_test_samples`,
+`trg_animal_test_samples_pool_members` (function `quarantine_v2_sample_pool_members()`), refuses
+a pooled sample naming an animal of another farm or batch (SQLSTATE 23503). Rolling back logs the
+linked weights' count and drops these columns, the trigger and the function first.
+
+Amended in place again by round B's fifth repair (the revision still had not shipped).
+`animal_test_samples.before_drench` (boolean, null: not asked) says whether a pooled dung sample taken
+on the drench day was taken before the drench. `animal_test_results` gains `gestation_confirmed`
+(boolean, not null, default false: 'is 35 days right?' answered yes) and `breeding_record_id`, the
+pregnancy a PREGNANT scan recorded or re-dated (`fk_animal_test_results_breeding_record` on (farm_id,
+breeding_record_id)); the append-only trigger admits its one fill, after the result.
+`breeding_records.confirmed_by` (SELLER_WORD, VET or SCAN; null on older rows) says whose word an
+estimated pregnancy rests on, and `ck_breeding_records_estimated_outcome` also admits UNASSESSED: an
+estimate a corrected scan or the vet disproved closes as never assessed, with no loss.
+`health_events.withheld_classes` (JSONB list of the four quarantine drug groups) keeps what the
+medicine check told the crew to leave out when the drench was saved, and
+`health_events.void_asks_again` the void dialog's answer.
+`quarantine_goat_checks.own_age_recorded_before` lets a voided check give a goat back the age stamp
+she had, and the finding kinds admit LATE_PREGNANT (the arrival look). Rolling back logs the count of
+the estimated pregnancies closed UNASSESSED, clears their duties' link and deletes them with their
+audit rows (the older CHECK refuses them), restores the older CHECK and drops these columns.
+
 ## Historical finance preflight
 
 The first shipped form of revision `c8f1d3a5e709` (same id, since corrected in-repo)

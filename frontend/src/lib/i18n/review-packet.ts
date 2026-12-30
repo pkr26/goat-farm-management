@@ -33,6 +33,288 @@ const CATALOG_KEYS = Object.keys(en) as MessageKey[];
 /** The packet's path from the repository root. */
 export const REVIEW_PACKET_PATH = "docs/i18n/telugu-review-packet.md";
 
+// ---- quarantine-v2 round B, repair 7: the key lists ----
+/** quarantine-v2 round B, repair 7: its new strings outside the duty titles
+ *  (the extra keys list them before te-fu-03's block). */
+export const QV2B_R7_EXTRA_KEYS: readonly MessageKey[] = [
+  "quarantine.leftOutList.title",
+  "quarantine.leftOutList.row",
+  "quarantine.leftOutList.askedOn",
+  "quarantine.leftOutList.skin",
+  "quarantine.leftOutList.mange",
+  "quarantine.leftOutList.tickFever",
+  "quarantine.takeBack.open",
+  "quarantine.takeBack.title",
+  "quarantine.takeBack.why",
+  "quarantine.takeBack.day",
+  "quarantine.takeBack.hint",
+  "quarantine.takeBack.reason",
+  "quarantine.takeBack.save",
+  "quarantine.takeBack.saved",
+  "quarantine.leaveOut.formNote",
+];
+
+/** quarantine-v2 round B, repair 7: every new string, flagged together. */
+export const QV2B_R7_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R7_EXTRA_KEYS,
+  "taskGen.quarantine_skin_retreat",
+  "taskGen.quarantine_some_skin_retreat",
+  "taskGen.quarantine_one_skin_retreat",
+  "taskGen.quarantine_tick_drug",
+  "taskGen.quarantine_recorded",
+];
+
+export const NEW_QV2B_R7 =
+  "New in quarantine-v2 round B's seventh repair (the shed's skin treatment asked again when a tick " +
+  "recheck finds the ticks alive, a treatment duty whose goats are all recorded, and the goats left " +
+  "out of a treatment on the batch page); no native speaker has read it.";
+const QV2B_R7_WORDS =
+  "Check 'గోమార్లు చావలేదు' (the ticks did not die) with 'ఈసారి' (this time, the other drug) stops a " +
+  "worker from using the first drug again, that 'ముందు 5 నుంచి 10 మేకలను ముంచండి' reads as today and 'మర్నాడు' " +
+  "as tomorrow, and that 'మళ్లీ చేర్చండి' means to put the goat back into the treatment.";
+// ---- end of repair 7 ----
+
+// ---- quarantine-v2 round B, repair 6: the key lists ----
+/** quarantine-v2 round B, repair 6: its new strings outside the duty titles
+ *  and the refusals (the extra keys list them before te-fu-03's block). */
+export const QV2B_R6_EXTRA_KEYS: readonly MessageKey[] = [
+  "quarantine.leaveOut.repeatHint",
+  "quarantine.leaveOut.before",
+  "health.review.leftOutBefore",
+  "health.deferral.quarantineDrenchOverdue",
+  "labTest.page.chooseConfirmation",
+];
+
+/** quarantine-v2 round B, repair 6: its new refusal, saying what to do. */
+export const QV2B_R6_REFUSAL_KEYS: readonly MessageKey[] = [
+  "serverErrors.treatmentRecordRequiredLeftOutBefore",
+];
+
+/** quarantine-v2 round B, repair 6: every new string, flagged together. */
+export const QV2B_R6_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R6_EXTRA_KEYS,
+  ...QV2B_R6_REFUSAL_KEYS,
+  "taskGen.quarantine_leave_out",
+  "taskGen.quarantine_ask_first",
+];
+
+/** quarantine-v2 round B, repair 6: the strings it changed, each flagged with
+ *  a watch on its new words. */
+export const QV2B_R6_CHANGED_KEYS: readonly MessageKey[] = [
+  "quarantine.leaveOut.againOn",
+  "quarantine.leaveOut.neverHint",
+];
+
+export const NEW_QV2B_R6 =
+  "New in quarantine-v2 round B's sixth repair (a goat left out of the shed's first skin treatment " +
+  "is asked about again at its repeat, a drench whose day has passed still holds her vaccines, and " +
+  "the second blood test of a swollen testicle); no native speaker has read it.";
+export const CHANGED_QV2B_R6 =
+  "Changed in quarantine-v2 round B's sixth repair; no native speaker has read it.";
+const QV2B_R6_WORDS =
+  "Check 'వదిలేయండి' and 'వదిలేశారు' (leave a goat out, was left out) read as this one treatment, never " +
+  "as letting the goat go, and that 'వేయొచ్చు అంటేనే' (only if she may have it now) stops a worker who " +
+  "would treat every goat.";
+// ---- end of repair 6 ----
+
+// ---- quarantine-v2 round B, repair 5: the key lists ----
+/** quarantine-v2 round B, repair 5: its new strings outside the duty titles
+ *  and the refusals (the extra keys list them before te-fu-03's block). */
+export const QV2B_R5_EXTRA_KEYS: readonly MessageKey[] = [
+  "quarantine.askReason.NOT_SURE",
+  "quarantine.askReason.MISSED",
+  "quarantine.askReason.UNREADABLE",
+  "quarantine.askReason.VOIDED",
+  "quarantine.askReason.ELISA_POSITIVE",
+  "quarantine.askReason.ELISA_POSITIVE_PCR_NEGATIVE",
+  "quarantine.askReason.POOL_POSITIVE",
+  "quarantine.askReason.POOL_UNREADABLE",
+  "quarantine.askReason.POOL_VOIDED",
+  "quarantine.askReason.SUSPECT_SIX_MONTHS",
+  "quarantine.askReason.COHORT_RETEST",
+  "quarantine.askReason.KEPT_FOR_BREEDING",
+  "quarantine.askReason.BEFORE_BREEDING",
+  "quarantine.askReason.AFTER_KIDDING",
+  "quarantine.askReason.AFTER_A_MATING",
+  "tasks.results",
+  "tasks.skip.skinTreatmentHint",
+  "tasks.recordTreatmentHintSkinRepeat",
+  "tasks.recordOpensOn",
+  "tasks.openGoat",
+  "tasks.openGoatHint",
+  "tasks.recordPregnancy",
+  "tasks.recordPregnancyHint",
+  "common.needsConnection",
+  "quarantine.list.left",
+  "quarantine.list.joined",
+  "quarantine.list.typedKept",
+  "labTest.page.waitingTitle",
+  "labTest.page.waitingDescription",
+  "labTest.page.waitingNone",
+  "labTest.page.waitingNoneHint",
+  "labTest.page.waitingCount",
+  "labTest.page.quarantineBatches",
+  "labTest.page.savedWaiting",
+  "labTest.page.leftSince",
+  "labTest.page.lateTitle",
+  "labTest.page.lateHint",
+  "labTest.page.lateBy",
+  "labTest.page.lateOpen",
+  "labTest.page.lateUntil",
+  "labTest.page.firstDay",
+  "labTest.page.visitOn",
+  "labTest.page.beforeDrench",
+  "labTest.page.beforeDrenchHint",
+  "labTest.page.gestationQuestion",
+  "labTest.page.gestationRight",
+  "labTest.page.gestationUnconfirmed",
+  "labTest.page.eyelid",
+  "labTest.page.eyelidInvalid",
+  "labTest.page.bodyScore",
+  "labTest.page.bodyScoreInvalid",
+  "labTest.page.johnesPool",
+  "labTest.page.johnesPoolHint",
+  "labTest.page.johnesPoolTwo",
+  "labTest.page.inJohnesPool",
+  "quarantine.finding.LATE_PREGNANT",
+  "quarantine.batch.lookStands",
+  "quarantine.batch.clearLook",
+  "quarantine.batch.clearLookHint",
+  "quarantine.batch.leftOn",
+  "quarantine.batch.johnesSuspect",
+  "quarantine.batch.pregnantDay",
+  "quarantine.batch.pregnant",
+  "quarantine.batch.howFarOn",
+  "quarantine.batch.estimateWrong",
+  "quarantine.batch.visitScores",
+  "quarantine.batch.enterResult",
+  "quarantine.batch.pooledSamples",
+  "quarantine.batch.recordCorrected",
+  "quarantine.batch.voidArrivalHint",
+  "quarantine.inspection.voidVisitHint",
+  "quarantine.leaveOut.open",
+  "quarantine.leaveOut.title",
+  "quarantine.leaveOut.goats",
+  "quarantine.leaveOut.reason",
+  "quarantine.leaveOut.againOn",
+  "quarantine.leaveOut.againHint",
+  "quarantine.leaveOut.neverHint",
+  "quarantine.leaveOut.save",
+  "quarantine.leaveOut.saved",
+  "quarantine.leaveOut.out",
+  "quarantine.leaveOut.putOff",
+  "quarantine.estimate.stageTitle",
+  "quarantine.estimate.stageHint",
+  "quarantine.estimate.wrongTitle",
+  "quarantine.estimate.wrongHint",
+  "quarantine.estimate.days",
+  "quarantine.estimate.recordSays",
+  "quarantine.estimate.seenOn",
+  "quarantine.estimate.reason",
+  "quarantine.estimate.save",
+  "quarantine.estimate.saved",
+  "quarantine.arrival.fromVoided",
+  "quarantine.arrival.leftSince",
+  "quarantine.arrival.leftSinceHint",
+  "quarantine.arrival.footbathDuty",
+  "quarantine.arrival.sexesApartDuty",
+  "health.review.notListedFirstDrenchRecent",
+  "health.review.notListedBakridHold",
+  "health.review.treatedToday",
+  "health.form.earlyRepeatTitle",
+  "health.form.earlyRepeatRow",
+  "quarantine.void.askAgain",
+  "quarantine.void.askAgainHint",
+  "quarantine.void.asks",
+  "quarantine.void.ask",
+  "quarantine.void.askNamed",
+  "breeding.pregnancy.confirmedByLabel",
+  "breeding.pregnancy.confirmedBy.SELLER_WORD",
+  "breeding.pregnancy.confirmedBy.VET",
+  "breeding.pregnancy.confirmedBy.SCAN",
+  "breeding.pregnancy.confirmedByHint",
+  "breeding.pregnancy.validation.confirmedBy",
+  "breeding.form.alreadyHappened",
+  "breeding.form.alreadyHappenedHint",
+  "quarantine.bar.BRUCELLOSIS_PENDING",
+  "quarantine.bar.GROUP_BRUCELLOSIS",
+  "quarantine.bar.JOHNES_PENDING",
+  "quarantine.arrival.batchNote",
+  "quarantine.batch.arrivalNote",
+  "quarantine.batch.clearedOnDay",
+  "animals.create.forBreeding",
+  "animals.create.forBreedingHint",
+  "purchases.detail.quarantinePage",
+  "animalDetail.johnesSuspect",
+];
+
+/** quarantine-v2 round B, repair 5: its new refusals, each saying what to do
+ *  instead. */
+export const QV2B_R5_REFUSAL_KEYS: readonly MessageKey[] = [
+  "serverErrors.cullRefused",
+  "serverErrors.cullRefused.BRUCELLOSIS_PENDING",
+  "serverErrors.cullRefused.GROUP_BRUCELLOSIS",
+  "serverErrors.cullRefused.JOHNES_PENDING",
+  "serverErrors.cullRefused.PREGNANT",
+  "serverErrors.cullRefused.KID_UNDER_3_MONTHS",
+  "serverErrors.cullRefused.OWN_AGE_UNDER_3_MONTHS",
+  "serverErrors.cullRefused.AGE_UNKNOWN",
+  "serverErrors.cullRefused.POSSIBLY_PREGNANT",
+  "serverErrors.recentTreatment",
+  "serverErrors.sampleListChanged",
+  "serverErrors.poolBeforeDrenchRequired",
+  "serverErrors.quarantineListChanged",
+  "serverErrors.skipNever.TEST",
+  "serverErrors.skipNever.CLEARANCE",
+  "serverErrors.skipNever.REPORT",
+  "serverErrors.skipOwnerOnly",
+  "serverErrors.cullNotPriced",
+];
+
+/** quarantine-v2 round B, repair 5: every new string, flagged together. */
+export const QV2B_R5_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R5_EXTRA_KEYS,
+  ...QV2B_R5_REFUSAL_KEYS,
+  "taskGen.quarantine_footbath",
+  "taskGen.quarantine_some_skin_treatment",
+  "taskGen.quarantine_some_skin_repeat",
+  "taskGen.quarantine_one_skin_treatment",
+  "taskGen.quarantine_one_skin_repeat",
+  "taskGen.quarantine_tick_fever_treatment_anaplasma",
+  "taskGen.quarantine_dung_counts_moved",
+  "taskGen.quarantine_rescan_missed",
+  "taskGen.quarantine_resample_first_dung",
+  "taskGen.quarantine_kid_scours_vet",
+  "taskGen.quarantine_kid_scours_vet_pen",
+  "taskGen.quarantine_kid_scours_vet_age_unknown",
+  "taskGen.quarantine_scan_review_much_earlier",
+  "taskGen.herd_test_sample_why",
+  "taskGen.leave_pregnancy_pen",
+];
+
+/** quarantine-v2 round B, repair 5: the strings it changed, each flagged with
+ *  a watch on its new words. */
+export const QV2B_R5_CHANGED_KEYS: readonly MessageKey[] = [
+  "quarantine.bar.SIRE_RBPT_REQUIRED",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+  "health.medicine.cautionProcedure.step2",
+  "health.medicine.choice.ownFirst",
+  "taskGen.quarantine_scan_review_looks_pregnant",
+];
+
+export const NEW_QV2B_R5 =
+  "New in quarantine-v2 round B's fifth repair (results that come days after the samples, a " +
+  "corrected arrival check, goats left out or put off, how far on a doe is, who may leave or be " +
+  "bred, and which duties are never skipped); no native speaker has read it.";
+export const CHANGED_QV2B_R5 =
+  "Changed in quarantine-v2 round B's fifth repair; no native speaker has read it.";
+const QV2B_R5_WORDS =
+  "Check 'పాద స్నానం' (the footbath), 'నిండు చూడి' (late in pregnancy), 'వదిలేయండి' (leave a goat " +
+  "out of a treatment, or skip a duty), 'వాయిదా' (put off to a day), 'కలిపిన పేడ నమూనా' (a pooled dung " +
+  "sample), 'జోన్స్ అనుమానం' (a Johne's suspect) and 'రెఫరెన్స్' (the vet's or the slaughterhouse's " +
+  "reference) are words the crew, the vet and the lab use.";
+// ---- end of repair 5 ----
+
 /** The serverErrors sentences of the health and duty refusals: what a worker
  * reads when the server refuses a health record, a herd-round change or a
  * duty action (lib/server-error-phrases.ts maps the backend's wording here),
@@ -65,6 +347,51 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   // quarantine-v2 (H06-PARTIAL), repair 3: a one-vaccine ET + TT record with a
   // product that gives the other vaccine too (the combined vial).
   "serverErrors.oneVaccineProduct",
+  // quarantine-v2 round B: a treatment step's Done before the treatment of
+  // every goat it lists; a barred goat named for breeding; a slaughter-only
+  // goat's refused exit.
+  "serverErrors.treatmentRecordRequired",
+  "serverErrors.breedingBarred",
+  "serverErrors.slaughterOnly.LIVE_SALE",
+  "serverErrors.slaughterOnly.DESTINATION_REQUIRED",
+  "serverErrors.slaughterOnly.PREGNANT",
+  "serverErrors.slaughterOnly.KID_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.PUT_DOWN_PREGNANT",
+  "serverErrors.slaughterOnly.PUT_DOWN_KID_UNDER_3_MONTHS",
+  // quarantine-v2 round B, repair 1: a sample before its floor or after the
+  // pooled window, a weight to confirm or past belief, each goat's need on a
+  // treatment step, and the lawful-slaughter unknowns.
+  "serverErrors.sampleNotDue",
+  "serverErrors.sampleNotDueNoDate",
+  "serverErrors.sampleTooLate",
+  "serverErrors.weightConfirmRequired",
+  "serverErrors.weightNotCredible",
+  "serverErrors.treatmentRecordRequiredItem",
+  "serverErrors.treatmentRecordRequiredClass",
+  "serverErrors.treatmentRecordRequiredInjection",
+  "serverErrors.treatmentRecordRequiredRouteUnknown",
+  "serverErrors.treatmentRecordRequiredRepeat",
+  "serverErrors.treatmentRecordRequiredOrganism",
+  "serverErrors.slaughterOnly.OWN_AGE_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.AGE_UNKNOWN",
+  "serverErrors.slaughterOnly.POSSIBLY_PREGNANT",
+  "serverErrors.slaughterOnly.PUT_DOWN_OWN_AGE_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.PUT_DOWN_AGE_UNKNOWN",
+  "serverErrors.slaughterOnly.PUT_DOWN_POSSIBLY_PREGNANT",
+  // quarantine-v2 round B, repair 2: a goat whose brucellosis tests are not
+  // finished is never sold live; a meat sale out of quarantine waits for hers
+  // and her group's.
+  "serverErrors.slaughterOnly.INVESTIGATION_OPEN",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+  // quarantine-v2 round B, repair 4: no sale while a Johne's result is at the
+  // lab or a Johne's retest is due.
+  "serverErrors.slaughterOnly.JOHNES_PENDING",
+  // quarantine-v2 round B, repair 6: a goat left out of the first treatment,
+  // asked about again at its repeat.
+  ...QV2B_R6_REFUSAL_KEYS,
+  // quarantine-v2 round B, repair 5: what may leave or be bred, a list that
+  // changed under a form, a treatment too soon, and the duties never skipped.
+  ...QV2B_R5_REFUSAL_KEYS,
   // Duties.
   "serverErrors.notAssigned",
   "serverErrors.taskNotPending",
@@ -149,6 +476,168 @@ export const NATIVE_REVIEW_REFUSAL_KEYS: readonly MessageKey[] = [
   "serverErrors.fitnessMarkVoidForbidden",
   "serverErrors.fitnessMarkAlreadyVoided",
 ];
+
+/** quarantine-v2 round B, repair 1: its new strings outside the duty titles
+ *  and the refusals (the extra keys list them before te-fu-03's block). */
+export const QV2B_R1_EXTRA_KEYS: readonly MessageKey[] = [
+  "labTest.page.countInvalid",
+  "labTest.page.notBefore",
+  "labTest.page.notAfter",
+  "labTest.page.voidSample",
+  "labTest.page.voidSampleReason",
+  "labTest.page.voidSampleConfirm",
+  "labTest.page.sampleVoidedToast",
+  "labTest.page.smearOrganism",
+  "labTest.organism.THEILERIA",
+  "labTest.organism.BABESIA",
+  "labTest.organism.ANAPLASMA",
+  "labTest.organism.OTHER",
+  "labTest.organism.NONE",
+  "quarantine.arrival.answerYesNo",
+  "quarantine.arrival.fieldInvalid",
+  "quarantine.arrival.weightConfirm",
+  "quarantine.arrival.weightReference",
+  "quarantine.arrival.referenceKind.EARLIER_WEIGHT",
+  "quarantine.arrival.referenceKind.BATCH_AVERAGE",
+  "quarantine.arrival.referenceKind.BREED_AGE",
+  "quarantine.investigation.reactor",
+  "quarantine.batch.awaitingClearance",
+  "quarantine.inspection.visitRecorded",
+  "quarantine.inspection.voidVisit",
+  "quarantine.inspection.voidVisitConfirm",
+  "quarantine.inspection.voidedToast",
+  "health.doseWeight.withSource",
+  "health.doseWeight.source.ARRIVAL_CHECK",
+  "health.doseWeight.source.WEIGHED",
+  "health.doseWeight.source.BATCH_ESTIMATE",
+  "health.doseWeight.source.ENTRY",
+  "animalDetail.weight.confirmTick",
+  "animalDetail.statusDialog.vetCertificate",
+];
+
+/** quarantine-v2 round B, repair 1: every new string (the extra keys above,
+ *  the new duty-title variants and the new refusals), flagged together. */
+export const QV2B_R1_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R1_EXTRA_KEYS,
+  "taskGen.quarantine_redrench_oxyclozanide",
+  "taskGen.quarantine_drench_catch_up_redrench",
+  "taskGen.quarantine_drench_catch_up_fluke",
+  "taskGen.quarantine_fluke_drench_baseline_missed",
+  "taskGen.quarantine_brucellosis_rbpt_confirm",
+  "taskGen.quarantine_scan_review_arrival",
+  "serverErrors.sampleNotDue",
+  "serverErrors.sampleNotDueNoDate",
+  "serverErrors.sampleTooLate",
+  "serverErrors.weightConfirmRequired",
+  "serverErrors.weightNotCredible",
+  "serverErrors.treatmentRecordRequiredItem",
+  "serverErrors.treatmentRecordRequiredClass",
+  "serverErrors.treatmentRecordRequiredInjection",
+  "serverErrors.treatmentRecordRequiredRouteUnknown",
+  "serverErrors.treatmentRecordRequiredRepeat",
+  "serverErrors.treatmentRecordRequiredOrganism",
+  "serverErrors.slaughterOnly.OWN_AGE_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.AGE_UNKNOWN",
+  "serverErrors.slaughterOnly.POSSIBLY_PREGNANT",
+  "serverErrors.slaughterOnly.PUT_DOWN_OWN_AGE_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.PUT_DOWN_AGE_UNKNOWN",
+  "serverErrors.slaughterOnly.PUT_DOWN_POSSIBLY_PREGNANT",
+];
+
+/** quarantine-v2 round B, repair 2: its new string outside the refusals
+ *  (the extra keys list it before te-fu-03's block). */
+export const QV2B_R2_EXTRA_KEYS: readonly MessageKey[] = ["quarantine.arrival.recheckHint"];
+
+/** quarantine-v2 round B, repair 2: every new string, flagged together. */
+export const QV2B_R2_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R2_EXTRA_KEYS,
+  "serverErrors.slaughterOnly.INVESTIGATION_OPEN",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+];
+
+/** quarantine-v2 round B, repair 3: its new strings outside the refusals
+ *  (the extra keys list them before te-fu-03's block). */
+export const QV2B_R3_EXTRA_KEYS: readonly MessageKey[] = [
+  "quarantine.arrival.famachaHint",
+  "labTest.page.poolNoFlukeCount",
+  "labTest.page.fasciolaRequired",
+];
+
+/** quarantine-v2 round B, repair 3: every new string, flagged together. */
+export const QV2B_R3_NEW_KEYS: readonly MessageKey[] = [...QV2B_R3_EXTRA_KEYS];
+
+/** quarantine-v2 round B, repair 3: the strings it changed, each flagged
+ *  with a watch on its new words. */
+export const QV2B_R3_CHANGED_KEYS: readonly MessageKey[] = [
+  "taskGen.quarantine_fluke_drench_baseline_missed",
+  "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+];
+
+/** quarantine-v2 round B, repair 4: its new strings outside the duty titles
+ *  and the refusals (the extra keys list them before te-fu-03's block). */
+export const QV2B_R4_EXTRA_KEYS: readonly MessageKey[] = [
+  "health.deferral.pprLateLook",
+  "health.medicine.caution.tickFeverLateLook",
+];
+
+/** quarantine-v2 round B, repair 4: every new string, flagged together. */
+export const QV2B_R4_NEW_KEYS: readonly MessageKey[] = [
+  ...QV2B_R4_EXTRA_KEYS,
+  "taskGen.quarantine_scan_review_looks_pregnant",
+  "serverErrors.slaughterOnly.JOHNES_PENDING",
+];
+
+/** quarantine-v2 round B, repair 4: the strings it changed, each flagged
+ *  with a watch on its new words. */
+export const QV2B_R4_CHANGED_KEYS: readonly MessageKey[] = [
+  "taskGen.quarantine_drench_catch_up_redrench",
+  "taskGen.quarantine_skin_repeat",
+  "taskGen.quarantine_skin_repeat_late",
+];
+
+export const NEW_QV2B_R4 =
+  "New in quarantine-v2 round B's fourth repair (a doe that looked late in pregnancy at the " +
+  "arrival check with no pregnancy recorded; no sale while a Johne's test is open); no native " +
+  "speaker has read it.";
+export const CHANGED_QV2B_R4 =
+  "Changed in quarantine-v2 round B's fourth repair; no native speaker has read it.";
+const QV2B_R4_WORDS =
+  "Check 'నిండు చూడిగా కనిపించింది' (she looked late in pregnancy), 'చూడితో కొన్న మేక' (a doe bought " +
+  "in kid, the words on the breeding page) and 'మళ్లీ పరీక్ష చేయాల్సి ఉంది' (a retest is due) read plainly.";
+
+export const NEW_QV2B_R3 =
+  "New in quarantine-v2 round B's third repair (an arrival scored FAMACHA 4 or 5 gets the " +
+  "blood smear; the day-1 pooled dung sample counts for liver fluke only with its " +
+  "sedimentation's Fasciola count); no native speaker has read it.";
+export const CHANGED_QV2B_R3 =
+  "Changed in quarantine-v2 round B's third repair; no native speaker has read it.";
+const QV2B_R3_WORDS =
+  "Check 'కనురెప్పలు పాలిపోయి లేదా తెల్లగా' (pale or white eyelids: FAMACHA 4 and 5), " +
+  "'అడుగుకు చేర్చే పరీక్ష' (the sedimentation test) and 'ఫాసియోలా గుడ్ల లెక్క' (the Fasciola " +
+  "egg count) are words the crew and the lab use.";
+
+export const NEW_QV2B_R2 =
+  "New in quarantine-v2 round B's second repair (the arrival re-take only for a hot goat " +
+  "breathing fast with no other sign; a goat whose brucellosis tests are not finished never " +
+  "sold live; a meat sale out of quarantine waiting for her and her group's brucellosis tests); " +
+  "no native speaker has read it.";
+export const CHANGED_QV2B_R2 =
+  "Changed in quarantine-v2 round B's second repair; no native speaker has read it.";
+const QV2B_R2_WORDS =
+  "Check 'వ్యాధి లేదని తేలేదాకా' (until it is settled she has no disease), 'బతికి ఉండగా అమ్మకూడదు' " +
+  "(never sold live) and 'ఆమెతో కొన్న మేక' (a goat bought with her, the same day) read plainly.";
+
+export const NEW_QV2B_R1 =
+  "New in quarantine-v2 round B's repair (the count fields and sample floors, a sample's " +
+  "void, the smear's organism, the arrival check's Yes/No answers and weight question, the " +
+  "re-drench and fluke catch-ups, each goat's treatment need and the lawful-slaughter " +
+  "unknowns); no native speaker has read it.";
+export const CHANGED_QV2B_R1 =
+  "Changed in quarantine-v2 round B's repair; no native speaker has read it.";
+const QV2B_R1_WORDS =
+  "Check 'మళ్లీ తూకం వేశాం' (weighed again), 'కలిపిన పేడ నమూనా' (the pooled dung sample), " +
+  "'ఫ్లూక్ (కాలేయపు జలగ)' (liver fluke), 'ఆంఫిస్టోమ్' (amphistome, the rumen fluke) and " +
+  "'ఆక్సిక్లోజనైడ్' (oxyclozanide) are words the crew and the vet use.";
 
 /** Keys outside the sections below that still need the native review. A
  * cluster that adds or changes a Telugu string elsewhere appends it here. */
@@ -1540,6 +2029,204 @@ export const NATIVE_REVIEW_EXTRA_KEYS: readonly MessageKey[] = [
   "health.deferral.releasedToday",
   "health.vaxGuide.reason.quarantineDrench",
   "health.vaxGuide.reason.releasedToday",
+  // quarantine-v2 round B: the arrival check, the samples and results page,
+  // the batch page, the words for findings, signs, tests, results and bars,
+  // and the duty's record links. Before te-fu-03's block, whose place its own
+  // test pins.
+  "quarantine.finding.ORF",
+  "quarantine.finding.ABSCESS",
+  "quarantine.finding.LAMENESS",
+  "quarantine.finding.FOOT_ROT",
+  "quarantine.finding.ITCHY_CRUSTED",
+  "quarantine.finding.TICKS",
+  "quarantine.finding.LICE",
+  "quarantine.finding.PALE",
+  "quarantine.finding.ORCHITIS",
+  "quarantine.sign.COUGH",
+  "quarantine.sign.FAST_BREATHING",
+  "quarantine.sign.NASAL_DISCHARGE",
+  "quarantine.sign.EYE_DISCHARGE",
+  "quarantine.sign.MOUTH_SORES",
+  "quarantine.sign.DIARRHOEA",
+  "quarantine.sign.POX_LESIONS",
+  "quarantine.sign.FOOT_BLISTERS",
+  "quarantine.bar.BRUCELLOSIS_POSITIVE",
+  "quarantine.bar.JOHNES_POSITIVE",
+  "quarantine.bar.JOHNES_REACTOR",
+  "quarantine.bar.CCPP_CARRIER",
+  "quarantine.bar.EGGS_AFTER_REDRENCH",
+  "quarantine.bar.MEAT_ONLY_LITTER",
+  "quarantine.bar.INVESTIGATION_OPEN",
+  "quarantine.bar.SIRE_RBPT_REQUIRED",
+  "quarantine.clearance.VET_NOTE",
+  "quarantine.clearance.LAB_RESULT",
+  "quarantine.clearance.AHD_NOTE",
+  "labTest.test.FEC",
+  "labTest.test.RBPT",
+  "labTest.test.IELISA",
+  "labTest.test.CFT",
+  "labTest.test.JOHNES_PCR",
+  "labTest.test.JOHNES_ELISA",
+  "labTest.test.BLOOD_SMEAR",
+  "labTest.test.SKIN_SCRAPING",
+  "labTest.test.PREGNANCY_SCAN",
+  "labTest.kind.FEC_POOLED",
+  "labTest.kind.FEC",
+  "labTest.kind.SERUM",
+  "labTest.kind.JOHNES_FAECES",
+  "labTest.kind.BLOOD_SMEAR",
+  "labTest.kind.SKIN_SCRAPING",
+  "labTest.kind.PREGNANCY_SCAN",
+  "labTest.result.POSITIVE",
+  "labTest.result.NEGATIVE",
+  "labTest.result.INCONCLUSIVE",
+  "labTest.result.SAMPLE_FAILED",
+  "labTest.result.PREGNANT",
+  "labTest.result.OPEN",
+  "labTest.result.NOT_SURE",
+  "labTest.route.TRANSRECTAL",
+  "labTest.route.TRANSABDOMINAL",
+  "labTest.method.MCMASTER",
+  "labTest.method.MINI_FLOTAC",
+  "labTest.method.FLOTAC",
+  "labTest.method.WISCONSIN",
+  "labTest.page.title",
+  "labTest.page.description",
+  "labTest.page.notFound",
+  "labTest.page.asks",
+  "labTest.page.noAsks",
+  "labTest.page.goat",
+  "labTest.page.pooled",
+  "labTest.page.poolPick",
+  "labTest.page.kind",
+  "labTest.page.tests",
+  "labTest.page.pot",
+  "labTest.page.noSample",
+  "labTest.page.noSampleReason",
+  "labTest.page.frozen",
+  "labTest.page.sampledOn",
+  "labTest.page.sexesApart",
+  "labTest.page.sexesApartRequired",
+  "labTest.page.save",
+  "labTest.page.saved",
+  "labTest.page.recorded",
+  "labTest.page.noneRecorded",
+  "labTest.page.enterResult",
+  "labTest.page.result",
+  "labTest.page.resultedOn",
+  "labTest.page.method",
+  "labTest.page.factor",
+  "labTest.page.eggsCounted",
+  "labTest.page.strongyle",
+  "labTest.page.nematodirus",
+  "labTest.page.trichuris",
+  "labTest.page.moniezia",
+  "labTest.page.sedimentation",
+  "labTest.page.fasciola",
+  "labTest.page.amphistome",
+  "labTest.page.opg",
+  "labTest.page.opgRule",
+  "labTest.page.route",
+  "labTest.page.gestationDay",
+  "labTest.page.kidCount",
+  "labTest.page.labReference",
+  "labTest.page.note",
+  "labTest.page.saveResult",
+  "labTest.page.resultSaved",
+  "labTest.page.void",
+  "labTest.page.voidReason",
+  "labTest.page.voidConfirm",
+  "labTest.page.voidedToast",
+  "labTest.page.voided",
+  "labTest.page.waiting",
+  "labTest.page.outcomeNote",
+  "labTest.page.closed",
+  "quarantine.arrival.title",
+  "quarantine.arrival.description",
+  "quarantine.arrival.oneBatch",
+  "quarantine.arrival.notFound",
+  "quarantine.arrival.noGoats",
+  "quarantine.arrival.recorded",
+  "quarantine.arrival.temperature",
+  "quarantine.arrival.recheck",
+  "quarantine.arrival.weight",
+  "quarantine.arrival.famacha",
+  "quarantine.arrival.bcs",
+  "quarantine.arrival.age",
+  "quarantine.arrival.nursing",
+  "quarantine.arrival.latePregnant",
+  "quarantine.arrival.signs",
+  "quarantine.arrival.findings",
+  "quarantine.arrival.footbath",
+  "quarantine.arrival.sexesApart",
+  "quarantine.arrival.inspectedOn",
+  "quarantine.arrival.save",
+  "quarantine.arrival.saved",
+  "quarantine.arrival.required",
+  "quarantine.batch.title",
+  "quarantine.batch.description",
+  "quarantine.batch.goats",
+  "quarantine.batch.ageUnknown",
+  "quarantine.batch.cohort",
+  "quarantine.batch.findings",
+  "quarantine.batch.clear",
+  "quarantine.batch.cleared",
+  "quarantine.batch.clearTitle",
+  "quarantine.batch.clearKind",
+  "quarantine.batch.clearReference",
+  "quarantine.batch.vetName",
+  "quarantine.batch.clearSave",
+  "quarantine.batch.clearedToast",
+  "quarantine.batch.bars",
+  "quarantine.batch.investigation",
+  "quarantine.batch.samples",
+  "quarantine.batch.steps",
+  "quarantine.batch.noSteps",
+  "quarantine.batch.open",
+  "quarantine.batch.arrival",
+  "quarantine.batch.recordArrival",
+  "quarantine.batch.voidArrival",
+  "quarantine.batch.voidReason",
+  "quarantine.batch.voidedToast",
+  "tasks.recordSamples",
+  "tasks.recordArrivalCheck",
+  "tasks.recordSamplesHint",
+  "tasks.recordArrivalHint",
+  "tasks.recordTreatmentHintQuarantine",
+  "worker.recordSamples",
+  "worker.recordArrivalCheck",
+  // quarantine-v2 round B: the status dialog's exit of a slaughter-only goat
+  // (the licensed slaughterhouse, the reference, the put-down order).
+  "animalDetail.statusDialog.licensedSlaughterhouse",
+  "animalDetail.statusDialog.licensedSlaughterhouseHint",
+  "animalDetail.statusDialog.removalReference",
+  "animalDetail.statusDialog.putDownReference",
+  "animalDetail.statusDialog.putDownReferenceHint",
+  "animalDetail.validation.removalReferenceTooLong",
+  // quarantine-v2 round B, repair 1: the count fields, a sample's floor and
+  // void, the smear's organism, the arrival check's Yes/No answers and
+  // weight question, the reactor label, a finding awaiting clearance, the
+  // day-30 visit's void, the dose line's weight source and the animal page's
+  // re-weighed tick. Before te-fu-03's block, whose place its own test pins.
+  ...QV2B_R1_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 2: the rule under the arrival re-take.
+  ...QV2B_R2_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 3: the hint under the arrival FAMACHA score,
+  // and the pooled dung sample's Fasciola count on the results form.
+  ...QV2B_R3_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 4: a doe that looked late in pregnancy at
+  // the arrival check, on the PPR list and on a tick-fever medicine.
+  ...QV2B_R4_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 7: the goats left out of a treatment, on the
+  // batch page, and taking a wrong one back.
+  ...QV2B_R7_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 6: the leave-out's own words at the first
+  // treatment and at its repeat, an overdue drench, and the confirmation test.
+  ...QV2B_R6_EXTRA_KEYS,
+  // quarantine-v2 round B, repair 5: "Waiting for the lab", the samples and
+  // arrival forms, the batch page's looks, leave-outs and estimates, the void's
+  // quarantine duties, the service and pregnancy forms, a bought buck's purpose.
+  ...QV2B_R5_EXTRA_KEYS,
   // te-fu-03: the SMS alert class for the kidding watch (a fourth name for
   // it), the range line under every paged list, the purchase review's finance
   // line, and the duty board's verify tab and button, whose word the cleaning
@@ -1606,6 +2293,229 @@ export const NEW_QV2 =
   "New in quarantine-v2 round A (the quarantine protocol v2: its day-1 to day-45 steps, the " +
   "goat lists and catch-ups, the drench spacing and the release day); no native speaker has read it.";
 export const CHANGED_QV2 = "Changed in quarantine-v2 round A (the quarantine protocol v2); no native speaker has read it.";
+/** quarantine-v2 round B: the results, the arrival check's findings, the
+ *  brucellosis and Johne's chains and the breeding bars. */
+export const NEW_QV2B =
+  "New in quarantine-v2 round B (the arrival check and its findings, samples and results, the " +
+  "skin, mange and tick-fever steps, the brucellosis and Johne's chains and the breeding bars); " +
+  "no native speaker has read it.";
+/** Round B's rows the packet flags (the duty titles, the refusals and the other keys). */
+export const QV2B_KEYS: readonly MessageKey[] = [
+  "taskGen.quarantine_skin_treatment",
+  "taskGen.quarantine_skin_repeat",
+  "taskGen.quarantine_skin_repeat_late",
+  "taskGen.quarantine_skin_scraping",
+  "taskGen.quarantine_mange_treatment",
+  "taskGen.quarantine_mange_repeat",
+  "taskGen.quarantine_blood_smear",
+  "taskGen.quarantine_tick_fever_treatment",
+  "taskGen.quarantine_redrench_counts",
+  "taskGen.quarantine_count_catch_up",
+  "taskGen.quarantine_resample",
+  "taskGen.quarantine_rescan",
+  "taskGen.quarantine_brucellosis_rbpt",
+  "taskGen.quarantine_brucellosis_confirm",
+  "taskGen.quarantine_brucellosis_reconfirm",
+  "taskGen.quarantine_brucellosis_retest",
+  "taskGen.quarantine_johnes_retest",
+  "taskGen.quarantine_fever_vet",
+  "taskGen.quarantine_fever_vet_signs",
+  "taskGen.quarantine_finding_vet",
+  "taskGen.brucellosis_isolate",
+  "taskGen.brucellosis_dvo_report",
+  "taskGen.brucellosis_home_herd_test",
+  "taskGen.johnes_report",
+  "taskGen.johnes_segregate",
+  "taskGen.johnes_segregate_reactor",
+  "taskGen.johnes_source_goats",
+  "taskGen.herd_test_sample",
+  "taskGen.quarantine_scan_review",
+  "taskGen.quarantine_scan_review_open",
+  "taskGen.quarantine_scan_review_conflict",
+  "taskGen.quarantine_record_pregnancy_owner",
+  "taskGen.quarantine_mange_vet_review",
+  "taskGen.quarantine_separate_male",
+  "serverErrors.treatmentRecordRequired",
+  "serverErrors.breedingBarred",
+  "serverErrors.slaughterOnly.LIVE_SALE",
+  "serverErrors.slaughterOnly.DESTINATION_REQUIRED",
+  "serverErrors.slaughterOnly.PREGNANT",
+  "serverErrors.slaughterOnly.KID_UNDER_3_MONTHS",
+  "serverErrors.slaughterOnly.PUT_DOWN_PREGNANT",
+  "serverErrors.slaughterOnly.PUT_DOWN_KID_UNDER_3_MONTHS",
+  "quarantine.finding.ORF",
+  "quarantine.finding.ABSCESS",
+  "quarantine.finding.LAMENESS",
+  "quarantine.finding.FOOT_ROT",
+  "quarantine.finding.ITCHY_CRUSTED",
+  "quarantine.finding.TICKS",
+  "quarantine.finding.LICE",
+  "quarantine.finding.PALE",
+  "quarantine.finding.ORCHITIS",
+  "quarantine.sign.COUGH",
+  "quarantine.sign.FAST_BREATHING",
+  "quarantine.sign.NASAL_DISCHARGE",
+  "quarantine.sign.EYE_DISCHARGE",
+  "quarantine.sign.MOUTH_SORES",
+  "quarantine.sign.DIARRHOEA",
+  "quarantine.sign.POX_LESIONS",
+  "quarantine.sign.FOOT_BLISTERS",
+  "quarantine.bar.BRUCELLOSIS_POSITIVE",
+  "quarantine.bar.JOHNES_POSITIVE",
+  "quarantine.bar.JOHNES_REACTOR",
+  "quarantine.bar.CCPP_CARRIER",
+  "quarantine.bar.EGGS_AFTER_REDRENCH",
+  "quarantine.bar.MEAT_ONLY_LITTER",
+  "quarantine.bar.INVESTIGATION_OPEN",
+  "quarantine.bar.SIRE_RBPT_REQUIRED",
+  "quarantine.clearance.VET_NOTE",
+  "quarantine.clearance.LAB_RESULT",
+  "quarantine.clearance.AHD_NOTE",
+  "labTest.test.FEC",
+  "labTest.test.RBPT",
+  "labTest.test.IELISA",
+  "labTest.test.CFT",
+  "labTest.test.JOHNES_PCR",
+  "labTest.test.JOHNES_ELISA",
+  "labTest.test.BLOOD_SMEAR",
+  "labTest.test.SKIN_SCRAPING",
+  "labTest.test.PREGNANCY_SCAN",
+  "labTest.kind.FEC_POOLED",
+  "labTest.kind.FEC",
+  "labTest.kind.SERUM",
+  "labTest.kind.JOHNES_FAECES",
+  "labTest.kind.BLOOD_SMEAR",
+  "labTest.kind.SKIN_SCRAPING",
+  "labTest.kind.PREGNANCY_SCAN",
+  "labTest.result.POSITIVE",
+  "labTest.result.NEGATIVE",
+  "labTest.result.INCONCLUSIVE",
+  "labTest.result.SAMPLE_FAILED",
+  "labTest.result.PREGNANT",
+  "labTest.result.OPEN",
+  "labTest.result.NOT_SURE",
+  "labTest.route.TRANSRECTAL",
+  "labTest.route.TRANSABDOMINAL",
+  "labTest.method.MCMASTER",
+  "labTest.method.MINI_FLOTAC",
+  "labTest.method.FLOTAC",
+  "labTest.method.WISCONSIN",
+  "labTest.page.title",
+  "labTest.page.description",
+  "labTest.page.notFound",
+  "labTest.page.asks",
+  "labTest.page.noAsks",
+  "labTest.page.goat",
+  "labTest.page.pooled",
+  "labTest.page.poolPick",
+  "labTest.page.kind",
+  "labTest.page.tests",
+  "labTest.page.pot",
+  "labTest.page.noSample",
+  "labTest.page.noSampleReason",
+  "labTest.page.frozen",
+  "labTest.page.sampledOn",
+  "labTest.page.sexesApart",
+  "labTest.page.sexesApartRequired",
+  "labTest.page.save",
+  "labTest.page.saved",
+  "labTest.page.recorded",
+  "labTest.page.noneRecorded",
+  "labTest.page.enterResult",
+  "labTest.page.result",
+  "labTest.page.resultedOn",
+  "labTest.page.method",
+  "labTest.page.factor",
+  "labTest.page.eggsCounted",
+  "labTest.page.strongyle",
+  "labTest.page.nematodirus",
+  "labTest.page.trichuris",
+  "labTest.page.moniezia",
+  "labTest.page.sedimentation",
+  "labTest.page.fasciola",
+  "labTest.page.amphistome",
+  "labTest.page.opg",
+  "labTest.page.opgRule",
+  "labTest.page.route",
+  "labTest.page.gestationDay",
+  "labTest.page.kidCount",
+  "labTest.page.labReference",
+  "labTest.page.note",
+  "labTest.page.saveResult",
+  "labTest.page.resultSaved",
+  "labTest.page.void",
+  "labTest.page.voidReason",
+  "labTest.page.voidConfirm",
+  "labTest.page.voidedToast",
+  "labTest.page.voided",
+  "labTest.page.waiting",
+  "labTest.page.outcomeNote",
+  "labTest.page.closed",
+  "quarantine.arrival.title",
+  "quarantine.arrival.description",
+  "quarantine.arrival.oneBatch",
+  "quarantine.arrival.notFound",
+  "quarantine.arrival.noGoats",
+  "quarantine.arrival.recorded",
+  "quarantine.arrival.temperature",
+  "quarantine.arrival.recheck",
+  "quarantine.arrival.weight",
+  "quarantine.arrival.famacha",
+  "quarantine.arrival.bcs",
+  "quarantine.arrival.age",
+  "quarantine.arrival.nursing",
+  "quarantine.arrival.latePregnant",
+  "quarantine.arrival.signs",
+  "quarantine.arrival.findings",
+  "quarantine.arrival.footbath",
+  "quarantine.arrival.sexesApart",
+  "quarantine.arrival.inspectedOn",
+  "quarantine.arrival.save",
+  "quarantine.arrival.saved",
+  "quarantine.arrival.required",
+  "quarantine.batch.title",
+  "quarantine.batch.description",
+  "quarantine.batch.goats",
+  "quarantine.batch.ageUnknown",
+  "quarantine.batch.cohort",
+  "quarantine.batch.findings",
+  "quarantine.batch.clear",
+  "quarantine.batch.cleared",
+  "quarantine.batch.clearTitle",
+  "quarantine.batch.clearKind",
+  "quarantine.batch.clearReference",
+  "quarantine.batch.vetName",
+  "quarantine.batch.clearSave",
+  "quarantine.batch.clearedToast",
+  "quarantine.batch.bars",
+  "quarantine.batch.investigation",
+  "quarantine.batch.samples",
+  "quarantine.batch.steps",
+  "quarantine.batch.noSteps",
+  "quarantine.batch.open",
+  "quarantine.batch.arrival",
+  "quarantine.batch.recordArrival",
+  "quarantine.batch.voidArrival",
+  "quarantine.batch.voidReason",
+  "quarantine.batch.voidedToast",
+  "tasks.recordSamples",
+  "tasks.recordArrivalCheck",
+  "tasks.recordSamplesHint",
+  "tasks.recordArrivalHint",
+  "tasks.recordTreatmentHintQuarantine",
+  "worker.recordSamples",
+  "worker.recordArrivalCheck",
+  "animalDetail.statusDialog.licensedSlaughterhouse",
+  "animalDetail.statusDialog.licensedSlaughterhouseHint",
+  "animalDetail.statusDialog.removalReference",
+  "animalDetail.statusDialog.putDownReference",
+  "animalDetail.statusDialog.putDownReferenceHint",
+  "animalDetail.validation.removalReferenceTooLong",
+];
+const QV2B_WORDS =
+  "Check 'బ్రూసెల్లోసిస్', 'జోన్స్ వ్యాధి', 'గోమారి జ్వరం' (tick fever), 'రక్తపు పూత' (a blood " +
+  "smear), 'చర్మం గీరి పరీక్ష' (a skin scraping), 'క్వారంటైన్ షెడ్డు' (the quarantine shed) and " +
+  "'కబేళా' (the slaughterhouse) are the words the vet and the crew use.";
 /** quarantine-v2 round A, repair 1: the empty-close toasts and the levamisole
  *  rider of the four-drug drench titles. */
 export const NEW_QV2_REPAIR =
@@ -2386,6 +3296,157 @@ const BARE_ACRONYMS =
 
 /** The suspects, in the order the packet lists them. */
 export const NATIVE_REVIEW_FLAGS: readonly ReviewFlag[] = [
+  // ---- quarantine-v2 round B, repair 7: every new row. ----
+  ...QV2B_R7_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R7} ${QV2B_R7_WORDS}` })),
+  // ---- quarantine-v2 round B, repair 6: every new row, and the two it changed. ----
+  ...QV2B_R6_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R6} ${QV2B_R6_WORDS}` })),
+  {
+    key: "quarantine.leaveOut.againOn",
+    watch: "ఖాళీగా ఉంచవచ్చు",
+    note:
+      `${CHANGED_QV2B_R6} The date field no longer says that an empty one means 'never asked again': ` +
+      "the hint under it says what an empty date does at that step.",
+  },
+  {
+    key: "quarantine.leaveOut.neverHint",
+    watch: "తేదీ ఇవ్వకపోతే",
+    note:
+      `${CHANGED_QV2B_R6} The hint now opens with 'no day given:'. Check it reads as the meaning of the ` +
+      "empty date above it.",
+  },
+  // ---- end of repair 6 flags ----
+  // ---- quarantine-v2 round B, repair 5: every new row, and the five it changed. ----
+  ...QV2B_R5_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R5} ${QV2B_R5_WORDS}` })),
+  {
+    key: "quarantine.bar.SIRE_RBPT_REQUIRED",
+    watch: "ముందు రక్త నమూనా తీయండి",
+    note:
+      `${CHANGED_QV2B_R5} The refusal now names every bought goat, male or female, and says what to do: take ` +
+      "the blood first (a male is asked it once he is kept for breeding), and enter a mating " +
+      "that already happened afterwards with its real date. Check the steps read as " +
+      "instructions.",
+  },
+  {
+    key: "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+    watch: "ఒకే క్వారంటైన్ షెడ్డులో ఉన్న",
+    note:
+      `${CHANGED_QV2B_R5} The refusal now speaks of the goats that shared the quarantine shed with her, ` +
+      "whichever load they came with, and of any sale, not only for meat. Check it reads as " +
+      "a wait, not a ban.",
+  },
+  {
+    key: "health.medicine.cautionProcedure.step2",
+    watch: "మందు వేసినట్టే లెక్క",
+    note:
+      `${CHANGED_QV2B_R5} The step now says that on a quarantine batch duty the goat is never left out: only ` +
+      "the marked drug is, and she counts as drenched. Check that exception stands out.",
+  },
+  {
+    key: "health.medicine.choice.ownFirst",
+    watch: "మందు వేసినట్టే లెక్క",
+    note:
+      `${CHANGED_QV2B_R5} The hint beside a marked goat on a batch's duty: leave only the marked drug out, she ` +
+      "counts as drenched. Check it cannot be read as 'give nothing'.",
+  },
+  {
+    key: "taskGen.quarantine_scan_review_looks_pregnant",
+    watch: "నిండు చూడిగా కనిపించింది",
+    note:
+      `${CHANGED_QV2B_R5} The vet's duty no longer says that no pregnancy is recorded (the seller's date may ` +
+      "be): it asks how far on she is, or that she is not pregnant. Check the two answers " +
+      "read as alternatives.",
+  },
+  // ---- end of repair 5 flags ----
+  // quarantine-v2 round B, repair 4: every new row, and the three it changed.
+  ...QV2B_R4_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R4} ${QV2B_R4_WORDS}` })),
+  {
+    key: "taskGen.quarantine_drench_catch_up_redrench",
+    watch: "పొదుగు నిండుతున్న మేకకు లెవామిసోల్ వద్దు",
+    note:
+      `${CHANGED_QV2B_R4} The re-drench catch-up now carries the same rule as the other drench ` +
+      "duties: no levamisole for a doe whose udder is filling. Check it reads as a rule for that " +
+      "doe only, not as a reason to leave the whole drench out.",
+  },
+  {
+    key: "taskGen.quarantine_skin_repeat",
+    watch: "నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే",
+    note:
+      `${CHANGED_QV2B_R4} The second skin treatment now carries the first one's rule: a doe late ` +
+      "in pregnancy is treated only on the spots where the parasites are. Check 'అవి' (they) reads " +
+      "as the ticks, lice or mites, not the goats.",
+  },
+  {
+    key: "taskGen.quarantine_skin_repeat_late",
+    watch: "నిండు చూడి మేకలకు అవి ఉన్న చోట మాత్రమే",
+    note:
+      `${CHANGED_QV2B_R4} The late goats' second skin treatment now carries the first one's rule: ` +
+      "a doe late in pregnancy is treated only on the spots where the parasites are. Check 'అవి' " +
+      "(they) reads as the ticks, lice or mites, not the goats.",
+  },
+  // quarantine-v2 round B, repair 3: every new row, and the two it changed.
+  ...QV2B_R3_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R3} ${QV2B_R3_WORDS}` })),
+  {
+    key: "taskGen.quarantine_fluke_drench_baseline_missed",
+    watch: "కాలేయపు జలగ గుడ్ల లెక్క లేదు",
+    note:
+      `${CHANGED_QV2B_R3} The clause now says there is no liver fluke egg count from before the ` +
+      "first drench (no dung sample, a spoiled one, or one without the sedimentation's Fasciola " +
+      "count), not only that no sample was taken. Check it reads as the reason the fluke drench " +
+      "is given anyway.",
+  },
+  {
+    key: "serverErrors.slaughterOnly.BRUCELLOSIS_PENDING",
+    watch: "వ్యాధి ఉందని తేలి",
+    note:
+      `${CHANGED_QV2B_R3} The refusal now also names a goat bought with her that was found to ` +
+      "have brucellosis and is still in the quarantine pen. Check 'వ్యాధి ఉందని తేలి' (found to " +
+      "have the disease) reads as a confirmed case, beside 'ఇంకా పరీక్షలు జరుగుతున్నాయి' (still " +
+      "being tested).",
+  },
+  // quarantine-v2 round B, repair 2: every new row, and the hint it changed.
+  ...QV2B_R2_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R2} ${QV2B_R2_WORDS}` })),
+  {
+    key: "animalDetail.statusDialog.licensedSlaughterhouseHint",
+    watch: "బ్రూసెల్లోసిస్ పరీక్షలు ఇంకా పూర్తి కాని మేక",
+    note:
+      `${CHANGED_QV2B_R2} The hint now also names a goat whose brucellosis tests are not ` +
+      "finished: she leaves the same way, to a licensed slaughterhouse with the DVO's or the " +
+      "slaughterhouse's reference. Check the added clause reads as one more kind of goat, not a condition.",
+  },
+  // quarantine-v2 round B, repair 1: every new row, and the four it changed.
+  ...QV2B_R1_NEW_KEYS.map((key) => ({ key, note: `${NEW_QV2B_R1} ${QV2B_R1_WORDS}` })),
+  {
+    key: "labTest.page.opgRule",
+    watch: "టోల్ట్రాజురిల్",
+    note:
+      `${CHANGED_QV2B_R1} The coccidiosis rule now names the drugs the register gives ` +
+      "(toltrazuril 20 mg/kg once, else amprolium 50 mg/kg daily for 5 days), the fluids, the " +
+      "same-day dung sample, the whole-pen rule and the 42-day marked heap, in place of 'what the " +
+      "vet names'. Check the drug names as the crew buys them, and 'గుర్తు పెట్టిన గుట్ట' (the marked heap).",
+  },
+  {
+    key: "quarantine.arrival.temperature",
+    watch: "ఉష్ణోగ్రత",
+    note: `${CHANGED_QV2B_R1} Now 'ఉష్ణోగ్రత (°C)' (temperature), the plain word for the thermometer reading.`,
+  },
+  {
+    key: "quarantine.arrival.sexesApart",
+    watch: "ఆడ మేకల నుండి వేరుగా",
+    note:
+      `${CHANGED_QV2B_R1} Now says the males are kept apart 'from' the females (నుండి వేరుగా). ` +
+      "Check it reads as one fact: males of 4 months and more penned away from females of 3 months and more.",
+  },
+  {
+    key: "taskGen.brucellosis_isolate",
+    watch: "గర్భిణీ స్త్రీలు",
+    note:
+      `${CHANGED_QV2B_R1} Now says 'గర్భిణీ స్త్రీలు' (pregnant women) keep away from her (brucellosis ` +
+      "passes to people), so the line is never read as being about pregnant goats.",
+  },
+  // quarantine-v2 round B: every new row, and the two new causes of death.
+  ...QV2B_KEYS.map((key) => ({ key, note: `${NEW_QV2B} ${QV2B_WORDS}` })),
+  { key: "mortalityCause.PUT_DOWN", note: NEW_QV2B },
+  { key: "mortalityCause.CCPP_SUSPECTED", note: NEW_QV2B },
   {
     key: "health.review.pregnantNoBenzimidazole",
     watch: "ఒక్కటే ఎప్పుడూ ఇవ్వవద్దు",

@@ -72,6 +72,7 @@ from app.services.health import (
 from app.services.young_stock import MONTH_NAMES, cohort_window
 from app.utils import add_months
 
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_cadence import (
     age_animal_introduction,
     freeze_business_date,
@@ -277,6 +278,9 @@ async def test_q4_a_released_purchase_whose_only_et_is_her_quarantine_day_20_dos
     assert (day_4, day_25) == (date(2026, 7, 23), date(2026, 8, 13))
     assert await et_doses(doe) == [(day_4, ET), (day_25, ET)]
 
+    # quarantine-v2 round B, repair 5 (B3): she is bred only once her day-30
+    # brucellosis test is negative.
+    await negative_rbpt(farm_id, doe, bought + timedelta(days=29))
     record = await breed(client, headers, doe, buck, bought)
     detail = await confirm_pregnancy(client, headers, json_int(record["id"]))
     kidding = date.fromisoformat(str(detail["expected_kidding_date"]))

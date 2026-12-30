@@ -187,7 +187,7 @@ from .bakrid_guard import (
     qurbani_cohort,
     vaccine_hold_bakrid,
 )
-from .breeding import open_pregnancy_days
+from .breeding import arrival_late_pregnant_looks, open_pregnancy_days
 from .dashboard import fmd_sale_stock_clause
 from .health import DATED_REPEAT_MIN_DAYS as DATED_REPEAT_MIN_DAYS
 from .health import DEWORM_GAP_PROGRAMMES as DEWORM_GAP_PROGRAMMES
@@ -249,6 +249,7 @@ from .vaccine_deferrals import (
     Deferral,
     DeferralFacts,
     HoldAction,
+    LatePregnantLook,
     ListedAsk,
     ListKind,
     LiveCourseDose,
@@ -5169,6 +5170,8 @@ async def load_deferral_facts(
     services: dict[int, list[Service]] = {}
     losses: dict[int, list[date]] = {}
     failed: dict[int, list[date]] = {}
+    certified: dict[int, list[date]] = {}
+    looks: dict[int, LatePregnantLook] = {}
     if females:
         for doe_id, kidded_on, record_id in (
             await db.execute(
@@ -5231,6 +5234,20 @@ async def load_deferral_facts(
                 losses.setdefault(doe, []).append(lost_on)
             if failed_on is not None:
                 failed.setdefault(doe, []).append(failed_on)
+        # quarantine-v2 round B (R20, design 4 (e)): a bought female's
+        # quarantine OPEN scan that certifies her open (transrectal, or
+        # transabdominal 45+ days after her purchase, with the sexes kept
+        # apart and no conception after the purchase in her batch) lifts the
+        # purchase clause like a failed service's scan.
+        from .test_results import certifying_open_scans
+
+        for doe, days in (await certifying_open_scans(db, farm_id, list(females))).items():
+            failed.setdefault(doe, []).extend(days)
+            certified.setdefault(doe, []).extend(days)
+        if needs_ppr:
+            # Round B, repair 4: the vet's 'visibly late pregnant' tick at
+            # arrival (no PPR while it stands, PPR_LATE_PREGNANCY).
+            looks = await arrival_late_pregnant_looks(db, farm_id, females)
     # The Qurbani lots (read before the doses: FMD-first needs them).
     lots: dict[int, set[date]] = {}
     festivals = {
@@ -5537,6 +5554,8 @@ async def load_deferral_facts(
             kiddings=tuple(on for on, _record in kiddings.get(animal_id, ())),
             losses=tuple(losses.get(animal_id, ())),
             failed_scans=tuple(failed.get(animal_id, ())),
+            certified_open_scans=tuple(sorted(certified.get(animal_id, ()))),
+            late_pregnant_look=looks.get(animal_id),
             adult_ppr_dose_days=tuple(adult_ppr.get(animal_id, ())),
             clostridial_dose_days=tuple(clostridial.get(animal_id, ())),
             clostridial_asks=tuple(asks.get(animal_id, ())),
@@ -5569,9 +5588,11 @@ async def load_deferral_facts(
 @dataclass(frozen=True)
 class QuarantineDrenchFacts:
     """quarantine-v2 (R11): what the quarantine drench spacing reads of a goat
-    in batch quarantine: her drench days near the days judged, the due dates
-    of the PENDING drench steps listing her (the farm's today only), and the
-    span her quarantine drench is owed (from her batch's day 4, or the day
+    in batch quarantine: her drench days near the days judged, the days she is
+    still to be drenched by the PENDING drench steps (the farm's today only;
+    quarantine_steps.coming_drenches: an overdue one with its own day, and her
+    own re-drench after the shed's), and the span her quarantine drench is owed
+    (from her batch's day 4, or the day
     she reaches the drench's age when that is by day 25, to the day of her
     protocol drench; None while still owed)."""
 
@@ -5596,9 +5617,10 @@ async def quarantine_drench_facts(
     goat), never as her protocol drench."""
     from .quarantine_steps import (
         batch_duty_list,
+        coming_drenches,
         drench_age_from,
         farm_drench_doses,
-        full_combination,
+        protocol_drench,
         quarantine_dob,
         quarantine_goats,
     )
@@ -5654,7 +5676,7 @@ async def quarantine_drench_facts(
                     Task.animal_id.is_(None),
                     Task.status == TaskStatus.PENDING.value,
                     Task.category == TaskCategory.DEWORMING.value,
-                    Task.due_date >= today,
+                    # An overdue one is still owed (coming_drenches).
                     Task.due_date <= today + timedelta(days=QUARANTINE_DRENCH_SPACING_DAYS - 1),
                 )
                 .order_by(Task.id)
@@ -5665,10 +5687,10 @@ async def quarantine_drench_facts(
             batch_id = int(step.purchase_batch_id or 0)
             if batch_id not in goats_of:
                 goats_of[batch_id] = await quarantine_goats(db, farm_id, batch_id)
-            duty = await batch_duty_list(db, step, goats_of[batch_id], step.due_date)
-            for animal_id in duty.listed_ids:
+            duty = await batch_duty_list(db, step, goats_of[batch_id], max(today, step.due_date))
+            for animal_id, due in coming_drenches(step, duty, today).items():
                 if animal_id in in_quarantine:
-                    listed.setdefault(animal_id, []).append(step.due_date)
+                    listed.setdefault(animal_id, []).append(due)
     found: dict[int, QuarantineDrenchFacts] = {}
     for animal_id, (batch_id, bought, day4) in in_quarantine.items():
         animal = animals.get(animal_id)
@@ -5676,16 +5698,17 @@ async def quarantine_drench_facts(
         owed_from: date | None = day4
         reached = drench_age_from(quarantine_dob(animal)) if animal is not None else None
         if reached is not None and reached > day4:
-            # R7: a bought goat under 2 months gets the drench on the first
-            # handling day after she turns 2 months, by day 25; later, the
-            # kid programme's weaning check after release.
+            # R7: a bought goat under 2 months that turns 2 months by day 25
+            # gets the drench on the first handling day after, and is owed it
+            # until then (repair 5); one that turns 2 months later has the kid
+            # programme's weaning check after release.
             last_drench_day = day4 + timedelta(days=QUARANTINE_LATE_DRENCH_LAST_DAY - 4)
             owed_from = reached if reached <= last_drench_day else None
         owed_until: date | None = None
         for dose in farm_doses.get(animal_id, []):
             if dose.day <= bought:
                 continue
-            if dose.purchase_batch_id == batch_id or full_combination("quarantine_deworm", dose):
+            if protocol_drench(dose, batch_id):
                 owed_until = dose.day
                 break
         if batch is None:

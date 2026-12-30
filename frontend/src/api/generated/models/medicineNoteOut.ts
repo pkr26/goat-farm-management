@@ -7,8 +7,9 @@
 import type { MedicineNoteOutParams } from './medicineNoteOutParams';
 
 /**
- * Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP): never stored,
- * never a refusal.
+ * Information only (SALE_STOCK_PAIR, SINGLE_DRENCH_GROUP; quarantine-v2:
+ * LEFT_OUT, a goat somebody left out of the treatment this record gives, with
+ * ``params`` tag, reason, on and again_on): never stored, never a refusal.
  */
 export interface MedicineNoteOut {
   kind: string;

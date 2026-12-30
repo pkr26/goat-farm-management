@@ -168,6 +168,9 @@ describe("bucket args in generated duty titles", () => {
       session: "2026-12-15",
       part: 2,
       programmes: ["PPR", "Goat Pox"],
+      // quarantine-v2 round B: the vet's look at a goat feverish on arrival
+      // names her temperature.
+      temperature: "40.5",
     };
     const problems: string[] = [];
     for (const key of keys) {

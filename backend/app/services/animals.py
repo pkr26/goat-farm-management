@@ -695,6 +695,10 @@ async def lock_batch_protocol(
     ``started``, or a legacy overflow) is enough to prove it is no longer
     the generated schedule.
     """
+    from .quarantine_steps import lock_quarantine
+
+    # quarantine-v2 round B, repair 5 (IR36): the farm's ward before the batch.
+    await lock_quarantine(db, farm_id, purchase_batch_id)
     batch = (
         await db.execute(
             select(PurchaseBatch)
@@ -703,7 +707,6 @@ async def lock_batch_protocol(
                 PurchaseBatch.farm_id == farm_id,
             )
             .execution_options(populate_existing=True)
-            .with_for_update()
         )
     ).scalar_one_or_none()
     if batch is None:
@@ -745,6 +748,39 @@ def reopen_untouched_protocol(tasks: Sequence[Task]) -> int:
     return reopened
 
 
+async def _steps_of_waiting_kids(
+    db: AsyncSession, farm_id: int, purchase_batch_id: int
+) -> list[int]:
+    """The batch's PENDING steps still about the kids born in quarantine that
+    wait there: the shed-wide ones, and a goat-list step naming one of them."""
+    from .quarantine_steps import WARD_STEP_KEYS, listed_animal_ids
+
+    kids = set(
+        (
+            await db.execute(
+                select(Animal.id).where(
+                    Animal.farm_id == farm_id, quarantine_kids_of_batch_clause(purchase_batch_id)
+                )
+            )
+        ).scalars()
+    )
+    return [
+        task.id
+        for task in (
+            await db.execute(
+                select(Task)
+                .where(
+                    Task.farm_id == farm_id,
+                    Task.purchase_batch_id == purchase_batch_id,
+                    Task.status == TaskStatus.PENDING.value,
+                )
+                .order_by(Task.id)
+            )
+        ).scalars()
+        if (task.title_key or "") in WARD_STEP_KEYS or kids & (listed_animal_ids(task) or set())
+    ]
+
+
 async def close_quarantine_protocol_if_unoccupied(
     db: AsyncSession,
     farm_id: int,
@@ -783,6 +819,14 @@ async def close_quarantine_protocol_if_unoccupied(
     While kids born in quarantine wait (breeding-01) the day-45 release stays
     PENDING: it moves them on, and accepts the closed prerequisites.
 
+    quarantine-v2 round B, repair 4 (R57, IR1): a shed-wide step (the skin
+    treatment and its repeat) lists every goat in the quarantine shed, so it
+    never goes with the batch it happens to be linked to: it stays for the
+    kids still waiting here, or goes on under another batch still in the shed
+    (quarantine_steps.rehome_ward_steps), and closes only with the shed's last
+    goat. A step naming a waiting kid (its own second skin treatment) stays
+    with the kid.
+
     Locking the batch row serializes the "was that the last one?" decision,
     so two simultaneous departures or corrections cannot each observe the
     other's animal as still there and leave the duties behind. Lock order is
@@ -798,12 +842,15 @@ async def close_quarantine_protocol_if_unoccupied(
     # Autoflush is disabled: the caller's move or status change must reach
     # the database before the occupancy reads below.
     await db.flush()
+    from .quarantine_steps import lock_quarantine
+
+    # quarantine-v2 round B, repair 5 (IR36): the farm's ward before the batch.
+    await lock_quarantine(db, farm_id, purchase_batch_id)
     batch = (
         await db.execute(
             select(PurchaseBatch)
             .where(PurchaseBatch.id == purchase_batch_id, PurchaseBatch.farm_id == farm_id)
             .execution_options(populate_existing=True)
-            .with_for_update()
         )
     ).scalar_one_or_none()
     if batch is None:
@@ -858,7 +905,14 @@ async def close_quarantine_protocol_if_unoccupied(
         Task.status == TaskStatus.PENDING.value,
     )
     if kids_waiting:
-        pending = pending.where(Task.category != TaskCategory.BUCKET_MOVE.value)
+        pending = pending.where(
+            Task.category != TaskCategory.BUCKET_MOVE.value,
+            Task.id.not_in(await _steps_of_waiting_kids(db, farm_id, batch.id)),
+        )
+    else:
+        from .quarantine_steps import rehome_ward_steps
+
+        await rehome_ward_steps(db, batch)
     if (await db.execute(pending.limit(1))).scalar_one_or_none() is None:
         # Nothing left to close (a released batch, or one closed already):
         # no protocol row is locked for nothing.

@@ -372,6 +372,7 @@ function TaskTable({
                 returnTo={returnTo}
                 canComplete={canComplete}
                 can={can}
+                isOwner={isOwner}
                 canVerify={
                   // The API 409s self-verification for non-owners — don't
                   // offer the action.
@@ -526,6 +527,7 @@ function TaskTable({
                       returnTo={returnTo}
                       canComplete={canComplete}
                       can={can}
+                      isOwner={isOwner}
                       canVerify={
                         // The API 409s self-verification for non-owners — don't
                         // offer the action.

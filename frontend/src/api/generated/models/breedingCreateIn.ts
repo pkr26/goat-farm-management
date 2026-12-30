@@ -21,4 +21,5 @@ export interface BreedingCreateIn {
      * @maximum 99
      */
   heat_cycle_number?: number;
+  already_happened?: boolean;
 }

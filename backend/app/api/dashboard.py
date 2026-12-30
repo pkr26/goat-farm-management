@@ -127,9 +127,13 @@ async def _task_preview(
 
 
 async def _cull_preview(db: AsyncSession, farm_id: int) -> tuple[list[Animal], int]:
+    # quarantine-v2 round B (R72): a goat with a breeding bar stays on the
+    # cull list whatever her cull flag says (a conception never clears a bar).
+    from ..services.bars import live_bar_clause
+
     base = select(Animal).where(
         Animal.farm_id == farm_id,
-        Animal.cull_candidate.is_(True),
+        or_(Animal.cull_candidate.is_(True), live_bar_clause(Animal.id)),
         Animal.status == AnimalStatus.ACTIVE.value,
     )
     rows = (

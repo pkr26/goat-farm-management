@@ -785,11 +785,19 @@ async def test_an_upgrade_that_adds_a_table_grants_it_to_every_runtime_role(
         # tablet_devices, so the same downgrade drops them too; so does
         # medicine-fu-01's three tick-check tables (a1c3e5f7b9d2), and
         # herd-round-deferrals-and-spacing's deferral rows and fitness marks
-        # (d4f6a8c0e2b5).
+        # (d4f6a8c0e2b5), and quarantine-v2 round B's seven results tables
+        # (f9b1d3e5a7c2).
         assert await _gaps(db_module.get_engine(), "api") == [
+            PrivilegeGap("table", "animal_breeding_bars", (), absent=True),
+            PrivilegeGap("table", "animal_test_results", (), absent=True),
+            PrivilegeGap("table", "animal_test_samples", (), absent=True),
+            PrivilegeGap("table", "brucellosis_investigations", (), absent=True),
             PrivilegeGap("table", "health_event_products", (), absent=True),
             PrivilegeGap("table", "medicine_product_substances", (), absent=True),
             PrivilegeGap("table", "medicine_products", (), absent=True),
+            PrivilegeGap("table", "quarantine_findings", (), absent=True),
+            PrivilegeGap("table", "quarantine_goat_checks", (), absent=True),
+            PrivilegeGap("table", "quarantine_inspections", (), absent=True),
             PrivilegeGap("table", "tablet_devices", (), absent=True),
             PrivilegeGap("table", "tick_check_audit", (), absent=True),
             PrivilegeGap("table", "tick_check_goats", (), absent=True),

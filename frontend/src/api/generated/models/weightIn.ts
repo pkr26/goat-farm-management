@@ -14,4 +14,5 @@ export interface WeightIn {
   weight_kg: number;
   bcs?: number | null;
   notes?: string | null;
+  weight_confirmed?: boolean;
 }

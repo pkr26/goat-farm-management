@@ -47,13 +47,14 @@ import { invalidateFarmData } from "@/lib/query-invalidation";
 import { isWeighingNeedsWeightsRefusal } from "@/lib/server-error-phrases";
 import {
   permittedTaskActionPath,
+  finishedSamplesPath,
   taskFormNotDueYet,
   taskRequiresForm,
   taskSkipUnavailable,
   type PermissionCheck,
 } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
-import { treatmentHintKey } from "@/lib/task-treatment";
+import { recordLinkLabelKey, treatmentHintKey, treatmentNotDueYet } from "@/lib/task-treatment";
 import { useSingleFlight } from "@/lib/use-single-flight";
 import { safeAppPath } from "@/lib/utils";
 import { vaccineSkipHintKey } from "@/lib/vaccine-deferrals";
@@ -65,6 +66,7 @@ export function RowActions({
   canComplete,
   canVerify,
   can,
+  isOwner = false,
   today,
   touch = false,
 }: {
@@ -74,6 +76,9 @@ export function RowActions({
   canComplete: boolean;
   canVerify: boolean;
   can: PermissionCheck;
+  /** The farm's owner: the only one who skips a duty the quarantine's evidence
+   *  made (taskSkipRule). */
+  isOwner?: boolean;
   today: string;
   touch?: boolean;
 }) {
@@ -118,6 +123,9 @@ export function RowActions({
   // vaccine list's skip dialog says what the skip does to the goats it left
   // out, so an owner putting a round off (no vaccine in stock) leaves it open.
   const vaccineSkipHint = vaccineSkipHintKey(task);
+  // quarantine-v2 round B, repair 5 (R1): the laboratory answers days after
+  // the samples closed their duty; the finished row still opens its results.
+  const resultsPath = finishedSamplesPath(task, can);
   const actionButtonClass = touch ? "h-11 px-4" : undefined;
   /** Completing a recurring duty immediately schedules its successor, for
    * every category (duties-01) — a one-tap destructive-ish action requires a
@@ -288,7 +296,11 @@ export function RowActions({
               {t("tasks.openStock")}
             </Link>
           )}
-          {permittedTreatment ? (
+          {permittedTreatment && treatmentNotDueYet(task, today) ? (
+            <span className="text-xs text-muted-foreground" data-testid={`treat-opens-${task.id}`}>
+              {t("tasks.recordOpensOn", { date: formatDate(task.due_date) })}
+            </span>
+          ) : permittedTreatment ? (
             <>
               <Link
                 href={withReturnTo(permittedTreatment, returnTo)}
@@ -299,7 +311,7 @@ export function RowActions({
                   className: touch ? "h-11 px-4" : undefined,
                 })}
               >
-                {t("tasks.recordTreatment")}
+                {t(recordLinkLabelKey(permittedTreatment, "tasks"))}
               </Link>
               <span className="text-xs text-muted-foreground" data-testid={`treat-hint-${task.id}`}>
                 {t(treatmentHintKey(task))}
@@ -366,7 +378,7 @@ export function RowActions({
           {/* Quarantine-gate and weaning duties always 409 a skip (see
               taskSkipUnavailable) — don't offer an action that cannot
               succeed; their Complete/Open-form workflow stays available. */}
-          {!lockedFutureRecurrence && !taskSkipUnavailable(task) && (
+          {!lockedFutureRecurrence && !taskSkipUnavailable(task, isOwner) && (
             <Button
               size={touch ? "default" : "sm"}
               variant="outline"
@@ -405,6 +417,14 @@ export function RowActions({
                 className="rounded-md border border-warning/50 bg-warning-tint p-2 text-sm text-warning-tint-foreground dark:border-warning/40"
               >
                 {t(vaccineSkipHint)}
+              </p>
+            ) : null}
+            {task.title_key === "quarantine_skin_treatment" ? (
+              <p
+                data-testid={`skip-skin-hint-${task.id}`}
+                className="rounded-md border border-warning/50 bg-warning-tint p-2 text-sm text-warning-tint-foreground dark:border-warning/40"
+              >
+                {t("tasks.skip.skinTreatmentHint")}
               </p>
             ) : null}
             <div className="space-y-1.5">
@@ -517,10 +537,26 @@ export function RowActions({
     );
   }
 
+  const results =
+    resultsPath === null ? null : (
+      <Link
+        href={withReturnTo(resultsPath, returnTo)}
+        data-testid={`results-${task.id}`}
+        className={buttonVariants({
+          variant: "outline",
+          size: "sm",
+          className: touch ? "h-11 px-4" : undefined,
+        })}
+      >
+        {t("tasks.results")}
+      </Link>
+    );
+
   if (tab === "awaiting" && canVerify) {
     return (
       <>
         <div className="flex flex-wrap items-center gap-2">
+          {results}
           <Button
             size={touch ? "default" : "sm"}
             variant="outline"
@@ -619,5 +655,5 @@ export function RowActions({
     );
   }
 
-  return null;
+  return results;
 }

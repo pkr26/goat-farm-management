@@ -30,6 +30,7 @@ from .enums import (
     DamVaccineStatus,
     KiddingEase,
     KidStatus,
+    PregnancyConfirmedBy,
     ServiceOrigin,
     Sex,
     sql_in_values,
@@ -118,11 +119,19 @@ class BreedingRecord(Base):
             name="ck_breeding_records_estimated_origin",
         ),
         # An estimated service is recorded already confirmed pregnant: it
-        # never waits for a scan (PENDING), never fails one (FAILED) and is
-        # never closed unassessed. A loss makes it ABORTED.
+        # never waits for a scan (PENDING) and never fails one (FAILED). A
+        # loss makes it ABORTED. UNASSESSED (quarantine-v2 round B, repair 5):
+        # the scan that alone recorded it was corrected, or the vet found the
+        # estimate wrong: she was never known to be pregnant, so no loss is
+        # invented (services/quarantine_pregnancy).
         CheckConstraint(
-            "service_date_estimated IS FALSE OR outcome IN ('CONFIRMED_PREGNANT', 'ABORTED')",
+            "service_date_estimated IS FALSE OR outcome IN "
+            "('CONFIRMED_PREGNANT', 'ABORTED', 'UNASSESSED')",
             name="ck_breeding_records_estimated_outcome",
+        ),
+        CheckConstraint(
+            f"confirmed_by IS NULL OR confirmed_by IN ({sql_in_values(PregnancyConfirmedBy)})",
+            name="ck_breeding_records_confirmed_by",
         ),
         CheckConstraint(
             f"outcome IN ({sql_in_values(BreedingOutcome)})",
@@ -230,6 +239,10 @@ class BreedingRecord(Base):
     # left out of the conception KPIs, the buck's open-service count, the
     # simulation calibration and the purchase-date chronology.
     service_date_estimated: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Whose word the pregnancy rests on (PregnancyConfirmedBy; NULL: a farm
+    # service, or an older record). The seller's word never ends the vet's
+    # 'visibly late in pregnancy' look (quarantine-v2 round B, repair 5).
+    confirmed_by: Mapped[str | None] = mapped_column(String(12))
     # What is known about an off-farm buck (EXTERNAL rows only).
     external_sire_note: Mapped[str | None] = mapped_column(String(120))
     external_sire_breed: Mapped[str | None] = mapped_column(String(80))
@@ -270,10 +283,12 @@ class BreedingRecordAudit(Base):
     RECHECK_SCHEDULED: a check that could not tell (an inconclusive scan,
     ``evidence_date``) moved the planned check to ``recheck_on``; the record
     stayed PENDING. ``previous_values`` keeps the planned date it replaced and
-    the ULTRASOUND duties it closed. RESULT_CORRECTED is reserved for the
-    owner's audited correction of a recorded result (phase B; nothing writes
-    it yet), with its required reason and the later open service it may close
-    (``superseded_record_id``).
+    the ULTRASOUND duties it closed. RESULT_CORRECTED: a scan, its correction
+    or the vet's word re-dated an estimated pregnancy, closed it or opened it
+    again (quarantine-v2 round B, repair 5; services/quarantine_pregnancy),
+    with the reason and, in ``previous_values``, what it replaced. The owner's
+    correction of a recorded result (breeding-04 phase B) will write it too,
+    with the later open service it may close (``superseded_record_id``).
 
     The trigger installed by revision f2a4c6e8b0d3 refuses every UPDATE and
     every DELETE while the record it describes still exists, so the history

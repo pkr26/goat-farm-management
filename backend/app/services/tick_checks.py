@@ -17,8 +17,10 @@ class the treatment gave, and re-treats the pen now.
   goats and its recheck duty;
 * record_tick_recheck: the recount, its verdict, the duty's close and a
   failure's follow-ups (a re-treat duty, and a buy-amitraz duty for the owner
-  when the farm has none on its list); a batch's goats are re-treated where
-  they are (_retreat_places);
+  when the farm has none on its list); the goats of the quarantine pen, or of a
+  batch, are re-treated where they are (_retreat_places): those still in the
+  quarantine shed by the shed's own duty (services/shed_retreat, the settle
+  step), never by a second one beside it;
 * void_tick_recheck: the owner's (or the same-day rechecker's) correction of
   a wrong recheck, kept in tick_check_audit; the treatment record and its
   hold are never touched;
@@ -48,6 +50,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import String, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from ..models import (
     MAX_TASK_TITLE_LENGTH,
@@ -69,6 +72,7 @@ from ..models import (
     live_health_event,
 )
 from ..models import medicine_reference as ref
+from ..models.helpers import QUARANTINE_LEAVE_OUT_CLAUSE, TICK_NEXT_DRUG_TEXT
 from ..schemas.common import (
     TICK_CHECK_GOATS_REASON,
     TICK_CHECK_REQUIRED_REASON,
@@ -79,7 +83,7 @@ from ..schemas.common import (
 )
 from ..utils import business_date, today, utcnow
 from ._common import _add_task
-from .breeding import open_pregnancy_days
+from .breeding import arrival_late_pregnant_looks, open_pregnancy_days
 from .tasks import complete_task, lock_manual_task_queue, skip_task
 
 if TYPE_CHECKING:
@@ -123,11 +127,6 @@ TICK_FOLLOW_UP_KEYS: tuple[str, ...] = (TICK_RETREAT_KEY, BUY_TICK_DRUG_KEY)
 FORM_LINKED_TITLE_KEYS: frozenset[str] = frozenset({TICK_RECHECK_KEY})
 # Tags a recheck duty's args carry (its marked goats).
 TICK_TITLE_TAGS = ref.TICK_CHECK_GOATS
-_NEXT_DRUG_TEXT: Mapping[str, str] = {
-    "PYRETHROID": "a pyrethroid from the farm's list",
-    "AMITRAZ": "amitraz",
-    "VET": "the drug the vet names",
-}
 
 
 @dataclass(frozen=True)
@@ -288,7 +287,8 @@ async def tick_check_ask(
     is neither a seller's dose nor a banned drug already given (``exempt``)
     and whose written rows give an acaricide; None otherwise. Constant in the
     pen's size: the same-treatment probe, the open pregnancies of the female
-    rows and the rows' recent acaricide doses (three statements at most)."""
+    rows (recorded, or seen late at arrival) and the rows' recent acaricide
+    doses (four statements at most)."""
     if event_type != "TREATMENT" or scope not in ("bucket", "batch") or exempt:
         return None
     giving = [
@@ -372,6 +372,14 @@ async def tick_check_ask(
             animal_id
             for animal_id, day in gestation.items()
             if day >= ref.SPOT_TREAT_ONLY_FROM_GESTATION_DAY
+        }
+        # quarantine-v2 round B, repairs 4 and 5: a doe the vet marked visibly
+        # late pregnant at arrival is spot-treated too, whatever date the
+        # seller's word gave her, until evidence ends the look (IR39).
+        late |= {
+            animal_id
+            for animal_id, look in (await arrival_late_pregnant_looks(db, farm_id, females)).items()
+            if look.live_on(treated_on)
         }
     recent = await _recent_acaricide_animals(
         db,
@@ -557,7 +565,27 @@ async def create_tick_check(
 # ---------------------------------------------------------------------------
 # The recheck
 # ---------------------------------------------------------------------------
+def of_the_quarantine(bucket: str | None, purchase_batch_id: int | None) -> bool:
+    """Whether a check is the quarantine pen's or a batch's: its result may change
+    what the shed's goats still need."""
+    return bucket == Bucket.QUARANTINE.value or purchase_batch_id is not None
+
+
 async def _locked_check(db: AsyncSession, farm: Farm, check_id: int) -> TickCheck:
+    """The check, held. One of the quarantine pen, or of a batch, is settled after
+    its write (api/health): the farm's ward comes before the check and its duties,
+    as it does in the void of its treatment record (quarantine-v2 round B, R89)."""
+    from .quarantine_steps import lock_quarantine
+
+    place = (
+        await db.execute(
+            select(TickCheck.bucket, TickCheck.purchase_batch_id).where(
+                TickCheck.id == check_id, TickCheck.farm_id == farm.id
+            )
+        )
+    ).one_or_none()
+    if place is not None and of_the_quarantine(*place):
+        await lock_quarantine(db, farm.id)
     check = (
         await db.execute(
             select(TickCheck)
@@ -680,87 +708,232 @@ async def _amitraz_on_list(db: AsyncSession, farm_id: int) -> bool:
     return found is not None
 
 
+# Where a re-treat goes: a pen, or a purchase batch.
+type Place = tuple[str | None, int | None]
+
+
 async def _retreat_places(
     db: AsyncSession, farm_id: int, check: TickCheck
-) -> list[tuple[str | None, int | None]]:
-    """Where a FAILED check's re-treat goes (R19), as (bucket, batch) pairs.
+) -> tuple[bool, list[Place]]:
+    """Where a FAILED check's re-treat goes (R19): whether goats of it are still in
+    the quarantine shed, whose own duty asks it (services/shed_retreat), and the
+    other places, as (bucket, batch) pairs.
 
-    A pen's check re-treats its pen. A quarantine batch's check re-treats the
-    batch while any goat its record treated is still in the quarantine pen
-    (batch scope reaches exactly the batch's goats there), and each pen its
-    other treated goats are in now (released on day 45, or taken out by the
+    A herd pen's check re-treats its pen. The quarantine pen's or a batch's
+    follows the goats its record treated: the shed while any of them is there,
+    and each pen the others are in now (released on day 45, or taken out by the
     owner's correction): one statement over the record's live acaricide rows
     and their ACTIVE goats. A late-pregnant or kidding pen is never
     re-treated whole (spot treatment only, as no pen check is asked there).
-    With no goat left where a record can reach it, the duty names the batch,
-    as before. Pens are in code order, so the duties' order is stable."""
-    if check.purchase_batch_id is None:
-        return [(check.bucket, None)]
-    buckets = {
-        str(bucket)
-        for bucket in (
+    With no goat left where a record can reach it, the duty names their batch:
+    never the quarantine pen, where by then another load may stand. With no goat
+    of a batch left at all it names the pen, as before. Pens are in code order, so
+    the duties' order is stable."""
+    shed = Bucket.QUARANTINE.value
+    if check.purchase_batch_id is None and check.bucket != shed:
+        return False, [(check.bucket, None)]
+    stand = (
+        await db.execute(
+            select(Animal.current_bucket, Animal.purchase_batch_id)
+            .distinct()
+            .join(
+                HealthEvent,
+                and_(HealthEvent.animal_id == Animal.id, HealthEvent.farm_id == farm_id),
+            )
+            .where(
+                Animal.farm_id == farm_id,
+                Animal.status == AnimalStatus.ACTIVE.value,
+                HealthEvent.entry_id == check.entry_id,
+                HealthEvent.substances.has_any(array(list(ref.ACARICIDES), type_=String)),
+                live_health_event(),
+            )
+        )
+    ).all()
+    buckets = {str(bucket) for bucket, _batch in stand}
+    places: list[Place] = [
+        (bucket, None) for bucket in sorted(buckets - {shed} - set(ref.SPOT_TREAT_ONLY_BUCKETS))
+    ]
+    if shed in buckets:
+        return True, places
+    if places or check.purchase_batch_id is not None:
+        return False, places or [(None, check.purchase_batch_id)]
+    batches = sorted({int(batch) for _bucket, batch in stand if batch is not None})
+    return False, [(None, batch) for batch in batches] or [(shed, None)]
+
+
+def retreat_words(
+    check: TickCheck,
+    bucket: str | None,
+    batch_id: int | None,
+    drug: ref.TickDrug,
+    on: date,
+    *,
+    left_out: Sequence[Mapping[str, object]] = (),
+    released: bool = False,
+) -> tuple[str, dict[str, object]]:
+    """A re-treat duty's English title and arguments (``on``: the day the ticks were
+    found alive). It names its pen or batch in title_args only: a tick duty is no
+    step of a quarantine protocol (Task.purchase_batch_id), so it never holds the
+    release. ``left_out``: the goats there that somebody left out of the
+    treatment, who stay out of this one (``released``: a batch's, none of them in
+    the shed any more, so no pen's form lists the others)."""
+    args: dict[str, object] = {
+        "failed": list(check.substances),
+        "date": on.isoformat(),
+        "next": drug,
+        "check_id": check.id,
+    }
+    if batch_id is not None:
+        args["batch"] = batch_id
+    else:
+        args["bucket"] = bucket
+    title = (
+        f"Re-treat {_pen_label(bucket, batch_id)} for ticks now: ticks survived "
+        f"{', '.join(check.substances)} on {on.isoformat()}; use {TICK_NEXT_DRUG_TEXT[drug]} by "
+        "its label, test-dip 5 to 10 goats first and count before you treat"
+    )[:MAX_TASK_TITLE_LENGTH]
+    if left_out:
+        args["left_out"] = [dict(row) for row in left_out]
+        if released and batch_id is not None:
+            args["released"] = True
+        tags = [str(row.get("tag") or "") for row in left_out]
+        named = fit_tags(f"{title}{QUARANTINE_LEAVE_OUT_CLAUSE}: ", tags, "")
+        title = named if named.startswith(f"{title}{QUARANTINE_LEAVE_OUT_CLAUSE}: ") else title
+    return title, args
+
+
+async def add_retreat_duty(
+    db: AsyncSession,
+    farm_id: int,
+    check: TickCheck,
+    bucket: str | None,
+    batch_id: int | None,
+    drug: ref.TickDrug,
+    *,
+    on: date,
+    due: date,
+    left_out: Sequence[Mapping[str, object]] = (),
+    released: bool = False,
+) -> Task:
+    """A FAILED check's re-treat duty for one pen or batch (R19)."""
+    title, args = retreat_words(
+        check, bucket, batch_id, drug, on, left_out=left_out, released=released
+    )
+    made = await _add_task(
+        db,
+        farm_id,
+        title,
+        due,
+        TaskCategory.SPRAYING,
+        title_key=TICK_RETREAT_KEY,
+        title_args=args,
+    )
+    await db.flush()
+    return made
+
+
+async def retreat_goats(db: AsyncSession, duty: Task, day: date) -> list[int]:
+    """The goats a re-treat duty is for: those in its pen (a batch's: its own in the
+    quarantine shed, and the kids born there to them), less those left out of it,
+    and less any treated within 14 days by a dose the ticks did not survive."""
+    from .quarantine_treatments import EARLY_REPEAT_DAYS, qualifying_doses
+
+    args = duty.title_args or {}
+    batch_id = args.get("batch")
+    pen = Bucket.QUARANTINE.value if batch_id is not None else str(args.get("bucket"))
+    there = [
+        Animal.farm_id == duty.farm_id,
+        Animal.status == AnimalStatus.ACTIVE.value,
+        Animal.current_bucket == pen,
+    ]
+    if batch_id is not None:
+        own = aliased(Animal)
+        dams = select(own.id).where(own.farm_id == duty.farm_id, own.purchase_batch_id == batch_id)
+        there.append(or_(Animal.purchase_batch_id == batch_id, Animal.dam_id.in_(dams)))
+    out = {
+        row["animal_id"]
+        for row in args.get("left_out") or []
+        if "again_on" not in row or date.fromisoformat(row["again_on"]) > day
+    }
+    goats = [
+        int(goat)
+        for goat in (
+            await db.execute(select(Animal.id).where(*there).order_by(Animal.id))
+        ).scalars()
+        if goat not in out
+    ]
+    since = day - timedelta(days=EARLY_REPEAT_DAYS - 1)
+    treated = await qualifying_doses(db, duty.farm_id, goats, ref.ACARICIDES, since=since)
+    return [goat for goat in goats if goat not in treated]
+
+
+async def _left_out_there(
+    db: AsyncSession, farm_id: int, check: TickCheck, places: Sequence[Place], day: date
+) -> dict[Place, list[dict[str, object]]]:
+    """{pen or batch: the goats of it now that somebody left out of the quarantine's
+    treatment that failed}: released since, they stay out of the one given again
+    (quarantine-v2 round B, repair 7). A word older than the 14 days between two
+    treatments was about the one before."""
+    from .leave_outs import standing_words
+    from .quarantine_treatments import EARLY_REPEAT_DAYS
+
+    if not places or not of_the_quarantine(check.bucket, check.purchase_batch_id):
+        return {}
+    pens = [bucket for bucket, batch in places if batch is None]
+    batches = [batch for _bucket, batch in places if batch is not None]
+    goats = {
+        goat.id: goat
+        for goat in (
             await db.execute(
-                select(Animal.current_bucket)
-                .distinct()
-                .join(
-                    HealthEvent,
-                    and_(HealthEvent.animal_id == Animal.id, HealthEvent.farm_id == farm_id),
-                )
-                .where(
+                select(Animal).where(
                     Animal.farm_id == farm_id,
                     Animal.status == AnimalStatus.ACTIVE.value,
-                    HealthEvent.entry_id == check.entry_id,
-                    HealthEvent.substances.has_any(array(list(ref.ACARICIDES), type_=String)),
-                    live_health_event(),
+                    or_(Animal.current_bucket.in_(pens), Animal.purchase_batch_id.in_(batches)),
                 )
             )
         ).scalars()
     }
-    places: list[tuple[str | None, int | None]] = []
-    if Bucket.QUARANTINE.value in buckets:
-        places.append((None, check.purchase_batch_id))
-    places += [
-        (bucket, None)
-        for bucket in sorted(buckets - {Bucket.QUARANTINE.value} - set(ref.SPOT_TREAT_ONLY_BUCKETS))
-    ]
-    return places or [(None, check.purchase_batch_id)]
-
-
-async def _failure_follow_ups(db: AsyncSession, farm: Farm, check: TickCheck, on: date) -> None:
-    """A FAILED recheck (R19): re-treat the pen now with the next drug (a
-    batch's goats where they are: _retreat_places), and, when that is amitraz
-    and no active product on the farm's list holds it, the owner buys it.
-    The duties name their pen or batch in title_args only: a batch's tick
-    duties are not steps of its quarantine protocol (Task.purchase_batch_id),
-    so they never hold its release; any tick condition on the release is the
-    quarantine protocol's own rule (quarantine-v2)."""
-    failures = await farm_tick_failures(db, farm.id)
-    drug = tick_drug_of(failures)
-    failed = ", ".join(check.substances)
-    for bucket, batch_id in await _retreat_places(db, farm.id, check):
-        pen = _pen_label(bucket, batch_id)
-        args: dict[str, object] = {
-            "failed": list(check.substances),
-            "date": on.isoformat(),
-            "next": drug,
-            "check_id": check.id,
+    found: dict[Place, list[dict[str, object]]] = {}
+    for word in await standing_words(
+        db, farm_id, list(goats.values()), day=day, gives=ref.ACARICIDES
+    ):
+        if word.on <= check.treated_on - timedelta(days=EARLY_REPEAT_DAYS):
+            continue
+        row: dict[str, object] = {
+            "animal_id": word.animal_id,
+            "tag": word.tag[:50],
+            "reason": word.reason,
+            "on": word.on.isoformat(),
         }
-        if batch_id is not None:
-            args["batch"] = batch_id
-        else:
-            args["bucket"] = bucket
-        await _add_task(
+        if word.again_on is not None:
+            row["again_on"] = word.again_on.isoformat()
+        goat = goats[word.animal_id]
+        batch = goat.purchase_batch_id if goat.purchase_batch_id in batches else None
+        found.setdefault((None if batch else goat.current_bucket, batch), []).append(row)
+    return found
+
+
+async def failure_follow_ups(db: AsyncSession, farm: Farm, check: TickCheck, on: date) -> None:
+    """A FAILED recheck (R19): re-treat the pen now with the next drug, and, when
+    that is amitraz and no active product on the farm's list holds it, the owner
+    buys it. The goats of the quarantine pen, or of a batch, are re-treated where
+    they are (_retreat_places): those in the shed were asked for by the settle
+    step just before (api/health), so only the pens the others are in get a duty."""
+    drug = tick_drug_of(await farm_tick_failures(db, farm.id))
+    _in_the_shed, places = await _retreat_places(db, farm.id, check)
+    left = await _left_out_there(db, farm.id, check, places, on)
+    for bucket, batch_id in places:
+        await add_retreat_duty(
             db,
             farm.id,
-            (
-                f"Re-treat {pen} for ticks now: ticks survived {failed} on {on.isoformat()}; "
-                f"use {_NEXT_DRUG_TEXT[drug]} by its label, test-dip 5 to 10 goats first and "
-                "count before you treat"
-            )[:MAX_TASK_TITLE_LENGTH],
-            on,
-            TaskCategory.SPRAYING,
-            title_key=TICK_RETREAT_KEY,
-            title_args=args,
+            check,
+            bucket,
+            batch_id,
+            drug,
+            on=on,
+            due=on,
+            left_out=left.get((bucket, batch_id), ()),
+            released=True,
         )
     if drug == "AMITRAZ" and not await _amitraz_on_list(db, farm.id):
         await _add_task(
@@ -768,7 +941,7 @@ async def _failure_follow_ups(db: AsyncSession, farm: Farm, check: TickCheck, on
             farm.id,
             (
                 "Buy amitraz and add it on the Medicines page: ticks survived "
-                f"{failed} on this farm on {on.isoformat()}"
+                f"{', '.join(check.substances)} on this farm on {on.isoformat()}"
             )[:MAX_TASK_TITLE_LENGTH],
             on,
             TaskCategory.OTHER,
@@ -791,7 +964,8 @@ async def _judge(
     tags: Mapping[int, str],
 ) -> None:
     """Apply one recount to ``check`` (R17): the window, the goats, the
-    verdict, and the result stored (a FAILED one's follow-ups created)."""
+    verdict, and the result stored (a FAILED one's follow-ups created; those of a
+    check of the quarantine once its shed is settled, api/health)."""
     business_day = today(farm.timezone)
     counted_on = payload.counted_on or business_day
     if check.recheck_from is None or check.recheck_to is None:
@@ -872,8 +1046,8 @@ async def _judge(
     check.rechecked_at = utcnow()
     check.rechecked_by_id = user.id
     await db.flush()
-    if verdict.result == "FAILED":
-        await _failure_follow_ups(db, farm, check, business_day)
+    if verdict.result == "FAILED" and not of_the_quarantine(check.bucket, check.purchase_batch_id):
+        await failure_follow_ups(db, farm, check, business_day)
 
 
 async def record_tick_recheck(
@@ -886,7 +1060,8 @@ async def record_tick_recheck(
     may_close: Callable[[Task], Awaitable[bool]],
 ) -> TickCheck:
     """POST /api/health/tick-checks/{id}/recheck (R17). Locks the farm's
-    manual-duty queue (a failure creates duties), the check, then its duty;
+    manual-duty queue (a failure creates duties), the check (the quarantine
+    pen's after the ward), then its duty;
     the duty-assignment rule (``may_close``: visible_to) decides who may
     close it. Refused: another farm's check (404), a voided, judged or
     uncounted-answer check, or a duty no longer pending (409), a day outside
@@ -1175,22 +1350,27 @@ def recheck_window(check: TickCheck, business_day: date) -> str:
 async def check_tasks(
     db: AsyncSession, farm_id: int, check: TickCheck
 ) -> tuple[Task | None, list[int]]:
-    """The check's recheck duty and the follow-ups a FAILED result created
-    (any status), by id."""
+    """The check's recheck duty and the follow-ups of a FAILED result (any
+    status), by id: those it created, and the quarantine shed's own skin
+    treatment that asks its goats again (its ``sources`` name the check)."""
     task = await db.get(Task, check.task_id) if check.task_id is not None else None
-    rows = (
+    follow_ups = (
         await db.execute(
-            select(Task.id, Task.title_args).where(
-                Task.farm_id == farm_id, Task.title_key.in_(TICK_FOLLOW_UP_KEYS)
+            select(Task.id)
+            .where(
+                Task.farm_id == farm_id,
+                or_(
+                    and_(
+                        Task.title_key.in_(TICK_FOLLOW_UP_KEYS),
+                        Task.title_args["check_id"].as_integer() == check.id,
+                    ),
+                    Task.title_args["sources"].contains([f"tick:{check.id}"]),
+                ),
             )
+            .order_by(Task.id)
         )
-    ).all()
-    follow_ups = sorted(
-        int(task_id)
-        for task_id, args in rows
-        if isinstance(args, dict) and args.get("check_id") == check.id
-    )
-    return task, follow_ups
+    ).scalars()
+    return task, [int(task_id) for task_id in follow_ups]
 
 
 async def check_goat_rows(

@@ -39,6 +39,10 @@ from ..simulation.assumptions import DEFAULT_FESTIVAL_HOLD_MONTHS, QURBANI_MIN_A
 from ..simulation.market import bakrid_occurrences  # read-only calendar import
 from ..utils import add_months, business_date, today
 from ._common import REBREED_AFTER_RESTING_DAYS
+from .bars import (
+    open_investigation_clause,
+    slaughter_only_clause,
+)
 
 # The Bakrid advice (planning-02). Qurbani buyers take a goat only once it has
 # completed a year (the Hanafi rule most Telangana buyers follow), so the
@@ -105,6 +109,13 @@ def bakrid_advice_males() -> ColumnElement[bool]:
     )
 
 
+def never_sold_live(animal_id: Any) -> ColumnElement[bool]:
+    """The goat (correlated) is refused every live sale (api/animals
+    _slaughter_exit_rule; R40, R45): a live slaughter-only bar, or an open
+    brucellosis case."""
+    return or_(slaughter_only_clause(animal_id), open_investigation_clause(animal_id))
+
+
 def of_qurbani_age(festival: date) -> ColumnElement[bool]:
     """Born to be of Qurbani age on Bakrid day ``festival``.
 
@@ -155,7 +166,8 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
     A male counts when he is ACTIVE, has a known (or estimated) date of birth,
     is not in the BREEDING pen and is not kept as a sire (``retain_as_sire``,
     decision-7-extras); no castration is recorded, so every male is taken to
-    be intact (``bakrid_advice_males``). On Bakrid day he is either
+    be intact (``bakrid_advice_males``). One the app never sells live
+    (``never_sold_live``) is left out. On Bakrid day he is either
 
     - of Qurbani age: at least ``QURBANI_MIN_AGE_MONTHS`` (12) and under
       ``BAKRID_ADVICE_MAX_AGE_MONTHS`` (24) months old (``of_qurbani_age``).
@@ -204,7 +216,15 @@ async def bakrid_hold_advisory(db: AsyncSession, farm: Farm) -> dict[str, Any] |
                     and_(of_qurbani_age(festival), withdrawal_clear_on(festival))
                 ),
                 func.count(Animal.id).filter(too_young),
-            ).where(Animal.farm_id == farm.id, bakrid_advice_males())
+            ).where(
+                Animal.farm_id == farm.id,
+                bakrid_advice_males(),
+                # quarantine-v2 round B, repair 4: a male kept for slaughter
+                # only, or whose brucellosis case is open, is never sold live.
+                # The Bakrid guard's lot (qurbani_cohort) keeps him: a case
+                # that closes negative leaves him clear to sell on the day.
+                never_sold_live(Animal.id).is_(False),
+            )
         )
     ).one()
     if eligible_count:
@@ -386,6 +406,9 @@ async def ready_to_move_suggestions(
     grown male kid is an age/weight judgement carrying no breeding fact and
     stays visible.
     """
+    # Imported here: exits reads the round service, which reads this one.
+    from .exits import breeding_exposed, live_sale_refused_clause, may_breed_clause
+
     reference_date = today(farm.timezone)
     effective_dob = func.coalesce(Animal.date_of_birth, Animal.estimated_dob)
     latest_weight_as_of = (
@@ -455,6 +478,10 @@ async def ready_to_move_suggestions(
             latest_move.label("latest_effective_date"),
             latest_open_pregnancy.label("open_pregnancy_date"),
             active_withdrawal.label("has_active_withdrawal"),
+            # quarantine-v2 round B, repair 5 (IR30): the one exit rule, the same
+            # clauses the breeding candidates and the write paths apply.
+            may_breed_clause(await breeding_exposed(db, farm.id)).label("may_breed"),
+            live_sale_refused_clause(Animal.id, Animal.farm_id).label("sale_refused"),
         )
         .where(Animal.farm_id == farm.id, Animal.status == AnimalStatus.ACTIVE.value)
         .subquery("dashboard_animal_context")
@@ -493,10 +520,12 @@ async def ready_to_move_suggestions(
         context.c.effective_dob
         <= add_months(reference_date, -profile.min_sire_breeding_age_months),
         context.c.latest_weight_as_of >= profile.min_sire_breeding_weight_kg,
+        context.c.may_breed.is_(True),
     )
     breeding_rules = [
         and_(
             context.c.sex == "F",
+            context.c.may_breed.is_(True),
             context.c.current_bucket.in_([Bucket.FOUNDATION.value, Bucket.FEMALE_KIDS.value]),
             context.c.effective_dob.is_not(None),
             context.c.effective_dob <= age_cutoff,
@@ -505,6 +534,7 @@ async def ready_to_move_suggestions(
         ),
         and_(
             context.c.sex == "F",
+            context.c.may_breed.is_(True),
             context.c.current_bucket == Bucket.RESTING.value,
             resting_ready,
             context.c.effective_dob.is_not(None),
@@ -529,15 +559,20 @@ async def ready_to_move_suggestions(
     # The meat-market rule is the goat SPEC's male-kid exit.
     # Single-sourced from MEAT_SALE_* and dated weight (latest_weight_as_of),
     # so a future-dated typo cannot inflate a market-ready suggestion. A male
-    # kept for breeding (decision-7-extras) is never suggested for sale.
-    market_rule = market_ready_male_conditions(
-        sex=context.c.sex,
-        retain_as_sire=context.c.retain_as_sire,
-        bucket=context.c.current_bucket,
-        effective_dob=context.c.effective_dob,
-        weight_as_of=context.c.latest_weight_as_of,
-        has_active_withdrawal=context.c.has_active_withdrawal,
-        reference_date=reference_date,
+    # kept for breeding (decision-7-extras) is never suggested for sale, nor
+    # one every live sale would refuse: a slaughter-only goat, an open case, a
+    # disease test not finished (services/exits); a meat-only one may be sold.
+    market_rule = and_(
+        market_ready_male_conditions(
+            sex=context.c.sex,
+            retain_as_sire=context.c.retain_as_sire,
+            bucket=context.c.current_bucket,
+            effective_dob=context.c.effective_dob,
+            weight_as_of=context.c.latest_weight_as_of,
+            has_active_withdrawal=context.c.has_active_withdrawal,
+            reference_date=reference_date,
+        ),
+        context.c.sale_refused.is_(False),
     )
     qualifies = and_(
         # Suggestions must never contradict the authoritative write paths:

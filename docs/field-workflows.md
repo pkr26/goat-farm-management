@@ -280,7 +280,15 @@ The duties and pages, in short:
   shield; if ticks survive amitraz too, the drug the vet names. Never an organophosphate,
   and never an ivermectin injection for ticks (it counts as a drench). Before you dip or
   spray a whole pen, dip 5 to 10 of its goats the day before and watch them; record them
-  that day on the pen's record, answering the tick question 'Test dip'. Ticks: on the
+  that day on the pen's record, answering the tick question 'Test dip'. On the quarantine
+  shed's second treatment, dip those 5 to 10 goats on the duty's own day and the rest the next
+  day, never the day before: it counts only from 14 days after the last treatment. A goat of the
+  shed that may not have the drug (a kid under the label's age, the vet's word) is left out on
+  the batch's quarantine page, with the reason: until a day you give, or of this treatment. The
+  second treatment then asks about her again and shows the reason; leave her out there too if she
+  still may not have it. From the moment you save it no duty or form asks for her; a duty with nobody
+  else left closes by itself. Left out by mistake? On the same page, under "Left out of a
+  treatment", press "Take back in" and give the day, today at the earliest. Ticks: on the
   treatment day, before you treat, pick the 5 goats with the most ticks (all of them if you
   treat fewer), never one dipped the day before and never a late-pregnant or kidding doe.
   Note their ear tags and count the live adult ticks on each: ears, neck, inside the legs,
@@ -612,8 +620,8 @@ coccidiosis medicine):
 2. On a pen, round or batch record: if she got the record's other medicines, choose 'Gave the
    rest, left the drug out' on her row; if two of her medicines give the same drug and she
    got one of them, choose 'Gave only' that one; if she got none of them, choose 'Not given:
-   leave her out' (on a quarantine batch duty, record her on her own first, then review the
-   batch again).
+   leave her out' (on a quarantine batch duty never leave her out: leave only the marked drug
+   out on her row, and she counts as drenched).
 3. Give what the mark says instead, on its own, and record it on that goat.
 4. Choose 'Given anyway' only when the vet ordered it or it was already given.
 
@@ -649,6 +657,10 @@ coccidiosis medicine):
    label; then it records that the drug failed, gives the pen a duty to be treated again now
    with the next drug (amitraz, then the drug the vet names), and the farm's next tick
    treatments use it.
+6. The quarantine shed gets one duty, never two: its own skin treatment comes back and says "Ticks
+   survived ...". Treat only the goats it names, with the drug it names, never the one that failed.
+   A goat left out of the first treatment is not on it. When you treat a part of them today, the
+   duty goes on naming the others; the second treatment comes 14 days after this one.
 
 **Selling or culling an animal** (the owner or the Farm Manager):
 
@@ -736,7 +748,9 @@ specific to quarantine:
 4. No vaccine but ET + TT while a goat's quarantine drench is owed, nor within a week
    before or after it; no vaccine on the day she leaves quarantine. On release day the
    goats join the herd's open rounds, and a catch-up round for CCPP or HS if one is owed,
-   but dose them from the next day.
+   but dose them from the next day. A fluke drench or a re-drench that is late still holds
+   PPR, goat pox and FMD: give it first, or the owner skips that duty. A drench typed on
+   every goat's own page closes the batch's duty by itself.
 5. A goat still in the quarantine pen is worked last, with that pen's own boots and tools.
 
 What the app does around those steps:

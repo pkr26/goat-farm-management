@@ -194,7 +194,11 @@ export function deferralText(deferral: VaccineDeferralOut, t: TFn, language: Lan
     case "MARKET_READY_FMD":
       return t("health.deferral.marketReady");
     case "PPR_LATE_PREGNANCY":
-      return t("health.deferral.pprLate", { day: detailNumber(detail, "gestation_day") ?? "" });
+      // quarantine-v2 round B, repair 4: a doe the arrival check saw late in
+      // pregnancy has no gestation day until her records settle it.
+      return detailString(detail, "variant") === "arrival_look"
+        ? t("health.deferral.pprLateLook", { on: date("on") })
+        : t("health.deferral.pprLate", { day: detailNumber(detail, "gestation_day") ?? "" });
     case "PPR_POSSIBLE_PREGNANCY":
       return t("health.deferral.pprPossible");
     case "LIVE_VACCINE_POSSIBLE_PREGNANCY":
@@ -241,7 +245,8 @@ export function deferralText(deferral: VaccineDeferralOut, t: TFn, language: Lan
       }
     case "QUARANTINE_DRENCH_SPACING":
       // quarantine-v2 (R11): after a drench (dose), before a drench step that
-      // lists her (listed), or while her quarantine drench is owed (owed). A
+      // lists her (listed; overdue: its day has passed and it is still owed,
+      // round B repair 6), or while her quarantine drench is owed (owed). A
       // variant this client does not know reads as the generic line.
       switch (detailString(detail, "variant")) {
         case undefined:
@@ -250,6 +255,8 @@ export function deferralText(deferral: VaccineDeferralOut, t: TFn, language: Lan
           return t("health.deferral.quarantineDrenchDose", { on: date("on") });
         case "listed":
           return t("health.deferral.quarantineDrenchListed", { due: date("due") });
+        case "overdue":
+          return t("health.deferral.quarantineDrenchOverdue", { due: date("due") });
         case "owed":
           return t("health.deferral.quarantineDrenchOwed", { since: date("since") });
         default:

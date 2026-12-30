@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { UnrecordedServicePregnancyInConfirmedBy } from './unrecordedServicePregnancyInConfirmedBy';
 
 /**
  * A pregnancy from an off-farm or unrecorded service (breeding-01).
@@ -28,4 +29,5 @@ export interface UnrecordedServicePregnancyIn {
   buck_id?: number | null;
   external_sire_note?: string | null;
   external_sire_breed?: string | null;
+  confirmed_by?: UnrecordedServicePregnancyInConfirmedBy;
 }

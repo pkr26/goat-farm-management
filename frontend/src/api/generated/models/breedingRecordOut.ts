@@ -4,6 +4,7 @@
  * Goat Farm Management API
  * OpenAPI spec version: 2.0.0
  */
+import type { BreedingRecordOutConfirmedBy } from './breedingRecordOutConfirmedBy';
 import type { BreedingRecordOutDoeCurrentBucket } from './breedingRecordOutDoeCurrentBucket';
 import type { BreedingRecordOutLossCause } from './breedingRecordOutLossCause';
 import type { BreedingRecordOutMethod } from './breedingRecordOutMethod';
@@ -38,5 +39,6 @@ export interface BreedingRecordOut {
   service_date_estimated?: boolean;
   external_sire_note?: string | null;
   external_sire_breed?: string | null;
+  confirmed_by?: BreedingRecordOutConfirmedBy;
   doe_current_bucket?: BreedingRecordOutDoeCurrentBucket;
 }

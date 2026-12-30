@@ -46,6 +46,7 @@ from app.models.species import GOAT_PROFILE
 from app.utils import today
 
 from .conftest import BACKEND_DIR, owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_breeding_01_independent import move_duties, tasks_of_breeding
 from .test_breeding_extended import make_animal, make_doe, post_kidding, worker_headers
 from .test_breeding_unrecorded_service import buy_batch
@@ -691,8 +692,10 @@ async def test_an_override_out_of_quarantine_is_unchanged_without_a_confirmed_pr
     client: httpx.AsyncClient,
 ) -> None:
     """A bought doe with no pregnancy on record can still be taken to
-    BREEDING by the owner's override while her protocol is untouched."""
+    BREEDING by the owner's override while her protocol is untouched (once she
+    is tested negative for brucellosis: quarantine-v2 round B, repair 5, B3)."""
     owner = await owner_with_farm(client)
     _batch, (doe_id,) = await buy_batch(client, owner, today() - timedelta(days=2))
+    await negative_rbpt(int(owner["X-Farm-Id"]), doe_id, today())
     moved = await override(client, owner, doe_id, "BREEDING")
     assert moved.status_code == 200, moved.text

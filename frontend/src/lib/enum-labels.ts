@@ -141,6 +141,10 @@ const SIMPLE_LABELS: Record<string, Record<string, string>> = {
     OLD_AGE: "Old age",
     OTHER: "Other",
     UNKNOWN: "Unknown",
+    // quarantine-v2 round B: a slaughter-only goat put down by a vet, and a
+    // death the vet suspects of CCPP.
+    PUT_DOWN: "Put down by the vet",
+    CCPP_SUSPECTED: "CCPP (suspected)",
   },
   lossCause: {
     UNKNOWN: "Unknown",
@@ -312,6 +316,8 @@ const TE_LABELS: { [K in EnumKind]?: Record<string, string> } = {
     OLD_AGE: "ముసలితనం",
     OTHER: "ఇతర",
     UNKNOWN: "తెలియదు",
+    PUT_DOWN: "పశువైద్యుడు మందు ఇచ్చి చంపారు",
+    CCPP_SUSPECTED: "CCPP (అనుమానం)",
   },
   lossCause: {
     UNKNOWN: "తెలియదు",

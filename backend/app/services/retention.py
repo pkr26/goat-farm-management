@@ -14,6 +14,11 @@ Deliberate scope boundaries:
   general terminal-task purge until ``retention_cadence_round_days``: the
   cadence's dedupe reads only task rows, and the round's target, coverage
   and exclusion evidence cascades with its task.
+* What a person decided about a goat's quarantine duty (a skip with its
+  reason, a goat left out, the Done of a report or a vet's look) is kept
+  while a goat the duty names is in the herd: the settle step
+  (services/quarantine_settle) reads it, and would ask again without it
+  (quarantine-v2 round B, IR33). Every other rule reads samples and doses.
 * Screening deletion is a three-transaction saga: commit an exact-key
   tombstone, idempotently remove and verify objects, then remove the database
   chain. A crash at any boundary leaves enough durable state to retry safely.
@@ -38,6 +43,9 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..core.config import Settings
 from ..models import (
+    Animal,
+    AnimalStatus,
+    Bucket,
     NotificationLog,
     NotificationOutbox,
     ScreeningBatch,
@@ -54,11 +62,13 @@ from ..models import (
 )
 from ..utils import utcnow
 from .cadence import CADENCE_HERD_ROUND_KEYS
+from .quarantine_wants import FARM_DUTY_KEYS, GOAT_DUTY_KEYS, OWNED_KEYS
 from .screening.s3 import (
     ScreeningStorage,
     ScreeningStorageDeleteInProgress,
     ScreeningStorageError,
 )
+from .test_results import BRUCELLOSIS_HOME_HERD_TEST_KEY, HERD_TEST_SAMPLE_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +219,51 @@ def _outside_cadence_round_horizon(
     )
 
 
+def _no_decision_still_read() -> ColumnElement[bool]:
+    """NULL-safe: a row that is not a finished quarantine duty the settle step
+    still reads (IR33): one carrying a person's decision about a goat still in
+    the herd (quarantine_wants.answered_by_person reads the same three) or
+    about the shed a goat of its batch still stands in, or the home herd's
+    blood test of a positive goat that is still here (services/home_herd)."""
+    finished = Task.status.in_([TaskStatus.DONE.value, TaskStatus.VERIFIED.value])
+    decided = or_(
+        and_(Task.status == TaskStatus.SKIPPED.value, Task.skipped_by_id.is_not(None)),
+        and_(
+            finished,
+            Task.completed_by_id.is_not(None),
+            Task.title_key.in_(sorted(GOAT_DUTY_KEYS | FARM_DUTY_KEYS)),
+        ),
+        Task.title_args.has_key("left_out"),
+        Task.title_key == BRUCELLOSIS_HOME_HERD_TEST_KEY,
+    )
+    still_here = (
+        select(Animal.id)
+        .where(
+            Animal.farm_id == Task.farm_id,
+            Animal.status == AnimalStatus.ACTIVE.value,
+            or_(
+                Animal.id == Task.animal_id,
+                Task.title_args["animal_ids"].contains(func.to_jsonb(Animal.id)),
+                Task.title_args["sources"].contains(func.to_jsonb(func.concat("case:", Animal.id))),
+                and_(
+                    Animal.purchase_batch_id == Task.purchase_batch_id,
+                    Animal.current_bucket == Bucket.QUARANTINE.value,
+                    ~Task.title_args.has_key("animal_ids"),
+                ),
+            ),
+        )
+        .correlate(Task)
+        .exists()
+    )
+    read = sorted(OWNED_KEYS | {HERD_TEST_SAMPLE_KEY, BRUCELLOSIS_HOME_HERD_TEST_KEY})
+    return or_(
+        Task.title_key.is_(None),
+        Task.title_key.not_in(read),
+        ~decided,
+        ~still_here,
+    )
+
+
 def _terminal_task_clause(cutoff: datetime, cadence_round_cutoff: datetime) -> ColumnElement[bool]:
     """Long-terminal duties eligible for deletion.
 
@@ -224,9 +279,10 @@ def _terminal_task_clause(cutoff: datetime, cadence_round_cutoff: datetime) -> C
     Herd cadence rounds additionally wait for ``cadence_round_cutoff``
     (``retention_cadence_round_days``, never shorter than the terminal
     horizon): purging one inside its cycle made the next cadence sweep
-    re-issue a round the herd had already received.
+    re-issue a round the herd had already received. A quarantine duty a person
+    decided waits while its goat is in the herd (``_no_decision_still_read``).
     """
-    return or_(
+    aged = or_(
         and_(
             Task.status == TaskStatus.DONE.value,
             ~Task.awaiting_verification_clause(),
@@ -244,6 +300,7 @@ def _terminal_task_clause(cutoff: datetime, cadence_round_cutoff: datetime) -> C
             _outside_cadence_round_horizon(Task.verified_at, cadence_round_cutoff),
         ),
     )
+    return and_(aged, _no_decision_still_read())
 
 
 async def run_retention_sweep(

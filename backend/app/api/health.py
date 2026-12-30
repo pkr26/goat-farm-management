@@ -3,8 +3,8 @@ batch), per-animal vaccination schedule from seeded templates.
 
 Port of v1 app/routers/health.py."""
 
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Annotated, Any, NamedTuple, cast
 
@@ -54,6 +54,7 @@ from ..models.medicine_reference import (
     RoutinePair,
     gives_drench,
     recognized_substances,
+    route_class,
 )
 from ..schemas.animals import BucketStr
 from ..schemas.common import (
@@ -61,6 +62,7 @@ from ..schemas.common import (
     ET_REPEAT_REASON,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    RECENT_DOSE_REASON,
     VACCINE_DEFERRED_REASON,
     PostgresText,
     lifecycle_conflict,
@@ -91,6 +93,7 @@ from ..schemas.health import (
     DiseaseHoldOut,
     DrenchGapCheckOut,
     DrenchVaccineGapOut,
+    EarlyRepeatOut,
     EndedElsewhereOut,
     EtDoseOut,
     EtRepeatCheckOut,
@@ -124,6 +127,7 @@ from ..schemas.health import (
     HealthRoundTargetOut,
     HealthVoidCatchUpOut,
     HealthVoidClosedDutyOut,
+    HealthVoidQuarantineDutyOut,
     LiveDoseNearOut,
     MovementRestrictionActionOut,
     MovementRestrictionClearIn,
@@ -138,6 +142,7 @@ from ..schemas.health import (
     ScheduleRowOut,
     ScheduleTemplateListOut,
     ScheduleTemplateOut,
+    TreatmentLeftOutOut,
     VaccineDeferralCheckIn,
     VaccineDeferralCheckOut,
     VaccineDeferralOut,
@@ -195,6 +200,7 @@ from ..services.breeding import (
     pending_pre_kidding_task_ids,
     refresh_pre_kidding_et_clauses,
 )
+from ..services.drench_exclusions import store_withheld
 from ..services.health import (
     COMBINED_ROUND_TARGETS,
     COMBINED_TARGET_UNREADABLE_DETAIL,
@@ -285,10 +291,12 @@ from ..services.kidding import (
     pending_kidding_dose_task_ids,
     schedule_kid_early_et_booster,
 )
+from ..services.leave_outs import StandingWord, standing_words
 from ..services.medicines import (
     ANTI_COCCIDIAL_TEMPLATE,
     PRESCRIPTION_MISSING_FLAG_DETAIL,
     MedicineInputs,
+    MedicineNote,
     PrescriptionFacts,
     PrescriptionOutcome,
     ProductDose,
@@ -302,6 +310,7 @@ from ..services.medicines import (
     given_earlier,
     information_notes,
     latest_weights,
+    latest_weights_and_sources,
     medicine_cautions,
     prescription_needs,
     prescription_refusal,
@@ -313,27 +322,41 @@ from ..services.medicines import (
     unacknowledged,
     vaccine_credit_refusal,
 )
-from ..services.quarantine_plan import ensure_catch_ups
+from ..services.quarantine_drench_chains import FLUKE_DRENCH_KEY, REDRENCH_KEY
+from ..services.quarantine_settle import concerns_the_quarantine, settle_quarantine
 from ..services.quarantine_steps import (
     DutyList,
     add_goat_list_step,
     add_not_drinking_vet,
     batch_duty_list,
     closes_without_dose,
+    lock_quarantine,
     quarantine_goats,
     step_of,
 )
+from ..services.quarantine_treatments import (
+    EARLY_REPEAT_DAYS,
+    TREATMENT_EVIDENCE,
+    EarlyRepeat,
+    coverage,
+    early_repeats,
+    left_out_before,
+)
 from ..services.tick_checks import (
+    TICK_RETREAT_KEY,
     TickAsk,
     TickFailure,
     check_audit,
     check_goat_rows,
     check_tasks,
     create_tick_check,
+    failure_follow_ups,
     farm_tick_failures,
+    of_the_quarantine,
     pickable_goats,
     recheck_window,
     record_tick_recheck,
+    retreat_goats,
     tick_check_ask,
     tick_drug_of,
     validate_tick_check,
@@ -1442,9 +1465,7 @@ async def _fitness_marks_mutation(
         await complete_task(db, task, user)
     if task is not None and task.purchase_batch_id is not None and task.animal_id is None:
         # quarantine-v2 (R25): a mark on a batch step books its catch-ups.
-        marked_batch = await db.get(PurchaseBatch, task.purchase_batch_id)
-        if marked_batch is not None and marked_batch.farm_id == farm.id:
-            await ensure_catch_ups(db, marked_batch, business_day=business_day)
+        await settle_quarantine(db, farm.id, day=business_day, actor_id=user.id, animal_ids=ids)
     await db.flush()
     tags = {animal.id: animal.tag_number for animal in animals}
     deferred_rows: list[VaccineDeferralOut] = []
@@ -1635,6 +1656,11 @@ async def void_fitness_mark_route(
             raise HTTPException(
                 status_code=403, detail=FITNESS_MARK_VOID_FORBIDDEN_DETAIL
             ) from None
+        if animal.current_bucket == Bucket.QUARANTINE.value:
+            # quarantine-v2 round B, repair 5 (IR22): her catch-ups follow it.
+            from ..services.quarantine_settle import settle_for
+
+            await settle_for(db, farm, [animal.id], day=today(farm.timezone), actor_id=user.id)
         return _mark_out(mark, animal.tag_number, can_void=False)
 
     return await execute_idempotent(
@@ -2137,6 +2163,13 @@ class _BulkTargetSnapshot(NamedTuple):
     # the days around its date, or another product recorded on it.
     recent_doses: tuple[RecentDoseOut, ...] = ()
     same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+    # quarantine-v2 round B: goats of the shed treated again too soon.
+    early_repeats: tuple[EarlyRepeatOut, ...] = ()
+    # quarantine-v2 round B: the goats left out of the treatment duty the
+    # record is for (treats_task_id).
+    treats_left_out: tuple[TreatmentLeftOutOut, ...] = ()
+    treats_left_out_before: tuple[TreatmentLeftOutOut, ...] = ()
+    leave_outs_stand: bool = False
     # health-fu-03: a batch duty's or a herd deworming or ET round's listed
     # pregnant does, and what to watch.
     pregnancy_notes: tuple[PregnancyNoteOut, ...] = ()
@@ -2473,18 +2506,131 @@ async def _pen_set_dose_report(
     return tuple(recent.values()), tuple(others.values())
 
 
+@dataclass(frozen=True)
+class _DutyGoats:
+    """The goats an open quarantine treatment duty still waits for, those left
+    out of it, and those of the first left out of an earlier treatment."""
+
+    asked: list[int]
+    left_out: tuple[TreatmentLeftOutOut, ...]
+    left_out_before: tuple[TreatmentLeftOutOut, ...]
+
+
+async def _treatment_duty_goats(db: DbSession, farm_id: int, task_id: int, day: date) -> _DutyGoats:
+    """What the form of a quarantine treatment duty, or of a tick re-treat, lists
+    (round B)."""
+    task = (
+        await db.execute(
+            select(Task).where(
+                Task.id == task_id,
+                Task.farm_id == farm_id,
+                Task.status == TaskStatus.PENDING.value,
+                Task.title_key.in_([*sorted(TREATMENT_EVIDENCE), TICK_RETREAT_KEY]),
+            )
+        )
+        if task_id <= MAX_INT32_ID
+        else None
+    )
+    duty = task.scalar_one_or_none() if task is not None else None
+    if duty is None:
+        raise lifecycle_conflict(detail="This treatment duty is no longer open")
+    if duty.title_key == TICK_RETREAT_KEY:
+        asked = await retreat_goats(db, duty, day)
+    else:
+        asked = [goat.id for goat in (await coverage(db, duty)).missing]
+    left = {
+        item["animal_id"]: item
+        for item in (duty.title_args or {}).get("left_out", [])
+        if isinstance(item, dict)
+        and isinstance(item.get("animal_id"), int)
+        # Put off to a day that has come: she is on the list again.
+        and not (item.get("again_on") and item["animal_id"] in asked)
+    }
+    if left:
+        # Repair 7: one that died, was sold or moved since is nobody to leave out.
+        pen = (duty.title_args or {}).get("bucket") or Bucket.QUARANTINE.value
+        there = await db.execute(
+            select(Animal.id).where(
+                Animal.farm_id == farm_id,
+                Animal.id.in_(sorted(left)),
+                Animal.status == AnimalStatus.ACTIVE.value,
+                Animal.current_bucket == pen,
+            )
+        )
+        left = {animal_id: left[animal_id] for animal_id in there.scalars()}
+    return _DutyGoats(
+        asked,
+        tuple(
+            TreatmentLeftOutOut(
+                animal_id=animal_id,
+                animal_tag=str(item.get("tag") or animal_id),
+                reason=str(item.get("reason") or ""),
+                again_on=item.get("again_on"),
+                on=item.get("on"),
+            )
+            for animal_id, item in sorted(left.items())
+        ),
+        tuple(
+            TreatmentLeftOutOut(animal_id=animal_id, animal_tag=tag, reason=reason, on=on)
+            for animal_id, (tag, reason, on) in sorted(left_out_before(duty).items())
+            if animal_id in asked
+        ),
+    )
+
+
+def _early_repeat_refusal(early: Sequence[EarlyRepeat]) -> HTTPException:
+    """409 RECENT_DOSE: who had it when, and the next good day."""
+    words = {
+        "ACARICIDE": "a tick or mite treatment",
+        "IVERMECTIN_INJECTION": "an ivermectin injection",
+        "DIMINAZENE": "diminazene",
+        "IMIDOCARB": "imidocarb",
+    }
+    named = "; ".join(
+        f"{item.tag} had {words[item.kind]} on {item.last_on.isoformat()} "
+        f"(next good day {item.next_on.isoformat()})"
+        for item in early[:20]
+    )
+    return lifecycle_conflict(
+        detail=(
+            f"Under {EARLY_REPEAT_DAYS} days since the last dose: {named}. Leave the goat out "
+            "until that day, or confirm that the vet ordered it sooner"
+        ),
+        reason=RECENT_DOSE_REASON,
+        params={
+            "tags": [item.tag for item in early],
+            "kinds": [item.kind for item in early],
+            "last": [item.last_on.isoformat() for item in early],
+            "next": [item.next_on.isoformat() for item in early],
+        },
+    )
+
+
+def _early_repeats_out(early: Sequence[EarlyRepeat]) -> tuple[EarlyRepeatOut, ...]:
+    return tuple(
+        EarlyRepeatOut(
+            animal_id=item.animal_id,
+            animal_tag=item.tag,
+            kind=cast("Any", item.kind),
+            last_on=item.last_on,
+            next_on=item.next_on,
+        )
+        for item in early
+    )
+
+
 async def _repeat_product(
     db: DbSession, farm_id: int, repeat: HealthRepeatCheckIn
-) -> tuple[str, tuple[str, ...], str]:
-    """The product name a pen set is tracked by, the substances it gives and
-    the target its vaccines fill: the registered products' canonical name,
+) -> tuple[str, tuple[str, ...], str, str | None]:
+    """The product name a pen set is tracked by, the substances it gives, the
+    target its vaccines fill and its route: the registered products' canonical name,
     ingredients and (a vaccination's) programmes, read through the
     resolver, whose refusals (a product of another kind, a deworming that
     gives no dewormer) answer the review as they would the write
     (medicine-register); or the typed name, what it names and no target."""
     if repeat.product_ids is None:
         name = repeat.product_name or ""
-        return name, recognized_substances(name), ""
+        return name, recognized_substances(name), "", None
     resolved = await resolve_record_medicines(
         db,
         farm_id,
@@ -2493,7 +2639,12 @@ async def _repeat_product(
         ),
         [],
     )
-    return resolved.product_name, resolved.row_substances(None), resolved.disease_target
+    return (
+        resolved.product_name,
+        resolved.row_substances(None),
+        resolved.disease_target,
+        record_route(resolved),
+    )
 
 
 def _protocol_next_due_out(tag: str, stamp: ProtocolStamp) -> ProtocolNextDueOut:
@@ -2610,6 +2761,12 @@ async def _bulk_target_snapshot(
         # unlinked writes alike, so a reviewed preview can be submitted
         # unchanged.
         filters.append(Animal.current_bucket == Bucket.QUARANTINE.value)
+    treated_duty = _DutyGoats([], (), ())
+    if target.treats_task_id is not None:
+        treated_duty = await _treatment_duty_goats(
+            db, farm_id, target.treats_task_id, reference_date
+        )
+        filters.append(Animal.id.in_(treated_duty.asked))
     if target.task_id is not None:
         if target.task_id > MAX_INT32_ID:
             raise lifecycle_conflict(detail="Linked health task is unavailable")
@@ -2738,8 +2895,14 @@ async def _bulk_target_snapshot(
     repeat_name = ""
     repeat_substances: tuple[str, ...] = ()
     repeat_target = ""
-    if repeat is not None:
-        repeat_name, repeat_substances, repeat_target = await _repeat_product(db, farm_id, repeat)
+    repeat_route: str | None = None
+    # quarantine-v2 round B, repair 7: a batch's treatment review says what it
+    # gives too, only to be told who was left out of it.
+    treatment = repeat if target.treatment_check is None else target.treatment_check
+    if treatment is not None:
+        repeat_name, repeat_substances, repeat_target, repeat_route = await _repeat_product(
+            db, farm_id, treatment
+        )
     if repeat is not None:
         # An unlinked bucket review (the schema refuses any other). Its sets
         # are tracked by the event they record, as a round's are by its
@@ -2877,9 +3040,12 @@ async def _bulk_target_snapshot(
                 open_disease_holds=holds_out,
                 open_disease_hold_count=hold_count,
             )
-        if repeat is not None and already_recorded_count != 0:
+        if target.treats_task_id is not None or (
+            repeat is not None and already_recorded_count != 0
+        ):
             # Every active animal here already has it recorded: say how many
-            # were left out instead of "No active animals match".
+            # were left out instead of "No active animals match". (A treatment
+            # duty with nobody left to treat waits for its Done.)
             return _BulkTargetSnapshot(
                 ids=[],
                 identities=[],
@@ -2888,6 +3054,7 @@ async def _bulk_target_snapshot(
                 matching_count=0 if partial else None,
                 also_asked_by=[],
                 already_recorded_count=already_recorded_count,
+                treats_left_out=treated_duty.left_out,
             )
         raise HTTPException(status_code=400, detail="No active animals match the given scope")
     has_more = len(rows) > target_limit
@@ -2931,6 +3098,7 @@ async def _bulk_target_snapshot(
     ages = [animal.age_months_on(reference_date) for animal in rows]
     recent_doses: tuple[RecentDoseOut, ...] = ()
     same_day_other_products: tuple[SameDayOtherProductOut, ...] = ()
+    early_again: tuple[EarlyRepeatOut, ...] = ()
     if repeat is not None and not target.include_same_day_repeats:
         # health-fu-02: the listed animals dosed with this product in the days
         # around the review's date (a set continued another day, or a review
@@ -2945,6 +3113,45 @@ async def _bulk_target_snapshot(
             on=repeat.date,
             product_name=repeat_name,
         )
+        early = await early_repeats(
+            db,
+            farm_id,
+            rows,
+            dict.fromkeys(ids, repeat_substances),
+            route=repeat_route,
+            on=repeat.date,
+        )
+        early_again = _early_repeats_out(early)
+    if (
+        treatment is not None
+        and treatment.type == HealthEventType.TREATMENT.value
+        and target.treats_task_id is None
+    ):
+        # Repair 7: a pen's or a batch's own form, which no treatment duty opened,
+        # starts without a goat somebody left out of this treatment, and says why.
+        words = await _words_against(
+            db, farm_id, rows, dict.fromkeys(ids, repeat_substances), repeat_route, reference_date
+        )
+        treated_duty = replace(
+            treated_duty,
+            left_out_before=tuple(
+                TreatmentLeftOutOut(
+                    animal_id=word.animal_id,
+                    animal_tag=word.tag,
+                    reason=word.reason,
+                    again_on=word.again_on,
+                    on=word.on,
+                )
+                for word in words
+            ),
+        )
+    leave_outs_stand = (
+        target.scope == "batch"
+        and target.task_id is None
+        and treatment is None
+        and target.vaccine is None
+        and bool(await standing_words(db, farm_id, rows, day=reference_date))
+    )
     also_asked_by: list[list[RoundAskOut]] = []
     if herd_round is not None and round_parts:
         # Another open round asking the same animal for the same vaccine,
@@ -3168,6 +3375,10 @@ async def _bulk_target_snapshot(
         not_listed=not_listed,
         recent_doses=recent_doses,
         same_day_other_products=same_day_other_products,
+        early_repeats=early_again,
+        treats_left_out=treated_duty.left_out,
+        treats_left_out_before=treated_duty.left_out_before,
+        leave_outs_stand=leave_outs_stand,
         pregnancy_notes=notes,
         recent_et_doses=recent_et,
         protocol_next_dues=protocol,
@@ -3584,6 +3795,62 @@ async def vaccine_deferral_check(
     )
 
 
+async def _words_against(
+    db: DbSession,
+    farm_id: int,
+    animals: Sequence[Animal],
+    given: Mapping[int, Collection[str]],
+    route: str | None,
+    day: date,
+) -> list[StandingWord]:
+    """quarantine-v2 round B, repair 7 (R58, R59, R61): the goats in the shed about
+    to be given (``given``: each one's substances) a treatment somebody left them
+    out of, whichever form the record is typed on."""
+    shed = [
+        goat
+        for goat in animals
+        if goat.status == AnimalStatus.ACTIVE.value
+        and goat.current_bucket == Bucket.QUARANTINE.value
+        and given.get(goat.id)
+    ]
+    injected = route_class(route) == "INJECTION"
+    words = await standing_words(
+        db, farm_id, shed, day=day, gives={code for goat in shed for code in given[goat.id]}
+    )
+    return [
+        word
+        for word in words
+        if set(TREATMENT_EVIDENCE[word.key].substances) & set(given[word.animal_id])
+        and (injected or not TREATMENT_EVIDENCE[word.key].injection)
+    ]
+
+
+async def _left_out_notes(
+    db: DbSession,
+    farm: Farm,
+    animals: Sequence[Animal],
+    rows: Mapping[int | None, RowFacts],
+    route: str | None,
+    day: date,
+) -> list[MedicineNote]:
+    """LEFT_OUT: who somebody left out of this very treatment, when and why. A note
+    only: the vet may say otherwise since."""
+    given = {goat.id: rows[goat.id].substances for goat in animals if goat.id in rows}
+    return [
+        MedicineNote(
+            "LEFT_OUT",
+            word.animal_id,
+            {
+                "tag": word.tag,
+                "reason": word.reason,
+                "on": word.on.isoformat(),
+                **({"again_on": word.again_on.isoformat()} if word.again_on is not None else {}),
+            },
+        )
+        for word in await _words_against(db, farm.id, animals, given, route, day)
+    ]
+
+
 @router.post("/events/medicine-check")
 async def medicine_check(
     payload: MedicineCheckIn,
@@ -3845,10 +4112,18 @@ async def medicine_check(
             ]
         base.notes = [
             MedicineNoteOut(kind=note.kind, animal_id=note.animal_id, params=dict(note.params))
-            for note in information_notes(rows, pairs, event_type=payload.type)
+            for note in [
+                *information_notes(rows, pairs, event_type=payload.type),
+                *await _left_out_notes(
+                    db, farm, animals, rows, record_route(resolved), business_day
+                ),
+            ]
         ]
         if payload.type in DOSING_EVENT_TYPES and (resolved.products or resolved.text_substances):
-            weights = await latest_weights(db, farm.id, [animal.id for animal in animals], dose_day)
+            # One statement for the weights and their sources (T43's bound).
+            weights, sources = await latest_weights_and_sources(
+                db, farm.id, [animal.id for animal in animals], dose_day
+            )
             base.doses = [
                 MedicineDoseOut(
                     animal_id=line.animal_id,
@@ -3856,6 +4131,9 @@ async def medicine_check(
                     substance=line.substance,
                     weight_kg=float(line.weight_kg) if line.weight_kg is not None else None,
                     weight_date=line.weight_date,
+                    weight_source=(
+                        sources.get(line.animal_id) if line.weight_date is not None else None
+                    ),
                     band_kg=float(line.band_kg) if line.band_kg is not None else None,
                     mg=float(line.mg) if line.mg is not None else None,
                     ml=float(line.ml) if line.ml is not None else None,
@@ -3985,6 +4263,10 @@ async def preview_bulk_event_targets(
         closes_without_dose=snapshot.closes_without_dose,
         recent_doses=list(snapshot.recent_doses),
         same_day_other_products=list(snapshot.same_day_other_products),
+        early_repeats=list(snapshot.early_repeats),
+        treats_left_out=list(snapshot.treats_left_out),
+        treats_left_out_before=list(snapshot.treats_left_out_before),
+        leave_outs_stand=snapshot.leave_outs_stand,
         pregnancy_notes=list(snapshot.pregnancy_notes),
         recent_et_doses=list(snapshot.recent_et_doses),
         protocol_next_dues=list(snapshot.protocol_next_dues),
@@ -4056,19 +4338,34 @@ async def _after_quarantine_step(
     * R10: the goats not drinking today are listed on tomorrow's drench
       catch-up (title_args ``not_drinking_ids``); one left out of a catch-up
       she was on for not drinking gets the vet's look (not drinking twice
-      running: a hospital-pen case).
+      running: a hospital-pen case). Repair 5: of a re-drench or a fluke
+      drench, the duty only keeps who did not drink and the day; their
+      catch-up is worked out with every other goat still owed it
+      (services/quarantine_drench_chains), so she is asked once.
     * R24 (H06-PARTIAL): a one-vaccine ET + TT record lists its goats on a
       follow-up for the other vaccine, due tomorrow.
-    * R25: the batch's catch-up plan (services/quarantine_plan)."""
+
+    The settle step the caller runs after plans the rest."""
     tomorrow = max(dose_day, business_day) + timedelta(days=1)
+    if task.category == TaskCategory.DEWORMING.value:
+        # The day the crew gave it: who is still owed it is read against it.
+        task.title_args = {**(task.title_args or {}), "recorded_on": dose_day.isoformat()}
     if drench_later:
         tags = {
             animal.id: animal.tag_number for animal in await quarantine_goats(db, farm.id, batch.id)
         }
         later = [(animal_id, tags[animal_id]) for animal_id in drench_later if animal_id in tags]
-        again = set(_int_list((task.title_args or {}).get("not_drinking_ids")))
-        task.title_args = {**(task.title_args or {}), "drench_later_ids": list(drench_later)}
-        step = await add_goat_list_step(db, batch, "quarantine_drench_catch_up", tomorrow, later)
+        said = task.title_args or {}
+        again = set(_int_list(said.get("not_drinking_ids")))
+        task.title_args = {**said, "drench_later_ids": list(drench_later)}
+        conditional = task.title_key in (FLUKE_DRENCH_KEY, REDRENCH_KEY) or bool(
+            said.get("fluke") or said.get("redrench")
+        )
+        step = (
+            None
+            if conditional
+            else await add_goat_list_step(db, batch, "quarantine_drench_catch_up", tomorrow, later)
+        )
         if step is not None:
             step.title_args = {
                 **(step.title_args or {}),
@@ -4094,7 +4391,6 @@ async def _after_quarantine_step(
             [(animal.id, animal.tag_number) for animal in recorded],
             since=dose_day.isoformat(),
         )
-    await ensure_catch_ups(db, batch, business_day=business_day)
 
 
 def _int_list(value: object) -> list[int]:
@@ -4252,15 +4548,10 @@ async def _linked_batch_sets(
 
 
 async def _lock_protocol_batch(db: DbSession, farm_id: int, batch_id: int) -> None:
-    """The purchase batch row FOR UPDATE (quarantine-v2): taken after the
-    animals and before any of the batch's steps, by every writer that then
-    re-plans the batch (services/quarantine_plan.ensure_catch_ups locks it
-    again, already held)."""
-    await db.execute(
-        select(PurchaseBatch.id)
-        .where(PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm_id)
-        .with_for_update()
-    )
+    """The farm's quarantine ward, then the batch's row (R89; repair 5, IR36):
+    taken after the animals and before any of the batch's steps, by every
+    writer the settle step follows."""
+    await lock_quarantine(db, farm_id, batch_id)
 
 
 async def _lock_event_targets(
@@ -4508,6 +4799,17 @@ async def _record_event_mutation(
     if not animals and (payload.cost is not None or payload.suspected_scheduled_disease):
         # hfu-17: the empty batch-duty record writes no event.
         raise HTTPException(status_code=422, detail=NOTHING_LEFT_TO_RECORD_DETAIL)
+    dosed_ids = [animal.id for animal in animals]
+    # A vaccine on her own record changes no drench, count or treatment: the
+    # next sweep plans the batch's doses again, as it always has.
+    in_the_shed = linked_batch_id is not None or (
+        payload.type in (HealthEventType.DEWORMING.value, HealthEventType.TREATMENT.value)
+        and await concerns_the_quarantine(db, farm.id, dosed_ids)
+    )
+    if in_the_shed and linked_batch_id is None:
+        # quarantine-v2 round B, repair 5 (IR36): the ward before any duty;
+        # the settle step follows the record.
+        await lock_quarantine(db, farm.id, batch_id)
     if (
         payload.type == HealthEventType.VACCINE.value
         and payload.scope == "bucket"
@@ -5099,6 +5401,27 @@ async def _record_event_mutation(
         raise lifecycle_conflict(detail=NEXT_DUE_SHORT_GAP_DETAIL)
 
     if (
+        resolved is not None
+        and not payload.given_before_purchase
+        and not payload.prohibited_already_given
+        and not payload.recent_dose_acknowledged
+        and not payload.same_day_repeat_acknowledged
+    ):
+        # quarantine-v2 round B, repair 5 (IR25): a goat in the shed treated
+        # again under 14 days after her last dose of the same kind, her own
+        # one-goat record included, needs a person's word. Before any write.
+        early = await early_repeats(
+            db,
+            farm.id,
+            animals,
+            {animal.id: rows[animal.id].substances for animal in animals if animal.id in rows},
+            route=record_route(resolved),
+            on=deferral_day,
+        )
+        if early:
+            raise _early_repeat_refusal(early)
+
+    if (
         payload.scope == "bucket"
         and payload.task_id is None
         and product_name
@@ -5456,8 +5779,8 @@ async def _record_event_mutation(
     if task is not None and (round_ is None or await round_is_complete(db, round_)):
         await complete_task(db, task, user)
     if task is not None and batch is not None and step_of(task) is not None:
-        # quarantine-v2: the step's follow-ups (R10 not drinking, R24 one
-        # vaccine of ET + TT), then the batch's catch-up plan (R25).
+        # quarantine-v2: the step's own follow-ups (R10 not drinking, R24 one
+        # vaccine of ET + TT).
         await _after_quarantine_step(
             db,
             farm,
@@ -5468,6 +5791,16 @@ async def _record_event_mutation(
             partial_component=partial_component,
             dose_day=deferral_day,
             business_day=business_day,
+        )
+    if payload.type == HealthEventType.DEWORMING.value:
+        # Repair 5 (IR31): the drug groups her cautions told the crew to leave
+        # out, as they stand now, are kept with the drench.
+        await store_withheld(db, farm.id, events)
+    if in_the_shed:
+        # quarantine-v2 round B, repair 5 (IR22): what the shed still needs:
+        # its treatments, worm counts, re-drenches and missed doses.
+        await settle_quarantine(
+            db, farm.id, day=business_day, actor_id=user.id, animal_ids=dosed_ids
         )
     locked_animals = {animal.id: animal for animal in animals}
     for event in events:
@@ -5657,6 +5990,8 @@ class _VoidRun(NamedTuple):
     animals: dict[int, Animal]
     entry_live_count: int | None
     withdrawal_until: date | None
+    # The quarantine's settle step follows it (services/quarantine_settle).
+    shed: bool
 
 
 async def _void_core(
@@ -5754,6 +6089,11 @@ async def _void_core(
         if animal_ids
         else {}
     )
+    shed = await concerns_the_quarantine(db, farm.id, animal_ids)
+    if shed:
+        # quarantine-v2 round B, repair 5 (IR36): the ward before any of its
+        # duties; void_health_events settles what the void leaves it to do.
+        await lock_quarantine(db, farm.id)
     locked = list(
         (
             await db.execute(
@@ -5782,7 +6122,7 @@ async def _void_core(
         ask_again=ask_again,
         business_day=business_day,
     )
-    return _VoidRun(outcome, animals, entry_live_count, withdrawal_until)
+    return _VoidRun(outcome, animals, entry_live_count, withdrawal_until, shed)
 
 
 def _unasked_out(lines: list[UnaskedDose]) -> list[HealthEventUnaskedOut]:
@@ -5794,6 +6134,26 @@ def _unasked_out(lines: list[UnaskedDose]) -> list[HealthEventUnaskedOut]:
             reason=line.reason,
         )
         for line in lines
+    ]
+
+
+def _quarantine_asks_out(
+    outcome: HealthVoidOutcome, animals: dict[int, Animal], *, with_task: bool
+) -> list[HealthVoidQuarantineDutyOut]:
+    return [
+        HealthVoidQuarantineDutyOut(
+            task_id=ask.task.id if with_task else None,
+            title=ask.task.title,
+            title_key=ask.task.title_key,
+            title_args=ask.task.title_args,
+            due_date=ask.task.due_date,
+            animal_ids=list(ask.animal_ids),
+            animal_tags=[
+                animals[animal_id].tag_number if animal_id in animals else str(animal_id)
+                for animal_id in ask.animal_ids
+            ],
+        )
+        for ask in outcome.quarantine_asks
     ]
 
 
@@ -5809,6 +6169,35 @@ def _catch_up_out(
             animals[animal_id].tag_number if animal_id in animals else str(animal_id)
             for animal_id in catch_up.animal_ids
         ],
+    )
+
+
+def _void_preview_out(run: _VoidRun, scope: str) -> HealthEventVoidPreviewOut:
+    return HealthEventVoidPreviewOut(
+        scope=cast("Any", scope),
+        target_count=len(run.outcome.voided),
+        entry_live_count=run.entry_live_count,
+        withdrawal_until=run.withdrawal_until,
+        catch_ups=[
+            _catch_up_out(catch_up, run.animals, with_task=False)
+            for catch_up in run.outcome.catch_ups
+        ],
+        unasked=_unasked_out(run.outcome.unasked),
+        unasked_without_ask_again=_unasked_out(run.outcome.unasked_without_ask_again),
+        vet_checks_closed=[
+            HealthVoidClosedDutyOut(
+                task_id=duty.task_id, animal_id=duty.animal_id, animal_tag=duty.animal_tag
+            )
+            for duty in run.outcome.vet_checks_closed
+        ],
+        restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
+        ledger_adjusted=run.outcome.ledger_adjusted,
+        tick_checks_voided=run.outcome.tick_checks_voided,
+        tick_duties_closed=run.outcome.tick_duties_closed,
+        prescription_reviews_closed=run.outcome.prescription_reviews_closed,
+        tick_drug_before=cast("Any", run.outcome.tick_drug_before),
+        tick_drug_after=cast("Any", run.outcome.tick_drug_after),
+        quarantine_duties=_quarantine_asks_out(run.outcome, run.animals, with_task=False),
     )
 
 
@@ -5901,6 +6290,7 @@ async def void_event(
             prescription_reviews_closed=run.outcome.prescription_reviews_closed,
             tick_drug_before=cast("Any", run.outcome.tick_drug_before),
             tick_drug_after=cast("Any", run.outcome.tick_drug_after),
+            quarantine_duties=_quarantine_asks_out(run.outcome, run.animals, with_task=True),
         )
 
     return await execute_idempotent(
@@ -5935,44 +6325,42 @@ async def preview_void_event(
     says what the void would report with ``ask_again`` unticked instead of
     putting it on ``catch_ups``. ``withdrawal_until`` is set when the void
     lifts a medicine withdrawal (POST /void then needs
-    ``lift_withdrawal_acknowledged``).
+    ``lift_withdrawal_acknowledged``). ``quarantine_duties`` names the
+    quarantine duties the void puts back for its goats, with their days, and
+    ``quarantine_duties_without_ask_again`` those it puts back even with
+    ``ask_again`` unticked (a step of the batch's protocol).
     """
     try:
-        run = await _void_core(
-            db,
-            farm,
-            user,
-            event_id,
-            scope=payload.scope,
-            ask_again=True,
-            acknowledged=True,
-            reason="Preview",
-        )
-        preview = HealthEventVoidPreviewOut(
-            scope=payload.scope,
-            target_count=len(run.outcome.voided),
-            entry_live_count=run.entry_live_count,
-            withdrawal_until=run.withdrawal_until,
-            catch_ups=[
-                _catch_up_out(catch_up, run.animals, with_task=False)
-                for catch_up in run.outcome.catch_ups
-            ],
-            unasked=_unasked_out(run.outcome.unasked),
-            unasked_without_ask_again=_unasked_out(run.outcome.unasked_without_ask_again),
-            vet_checks_closed=[
-                HealthVoidClosedDutyOut(
-                    task_id=duty.task_id, animal_id=duty.animal_id, animal_tag=duty.animal_tag
-                )
-                for duty in run.outcome.vet_checks_closed
-            ],
-            restriction_kept_animal_ids=run.outcome.restriction_kept_animal_ids,
-            ledger_adjusted=run.outcome.ledger_adjusted,
-            tick_checks_voided=run.outcome.tick_checks_voided,
-            tick_duties_closed=run.outcome.tick_duties_closed,
-            prescription_reviews_closed=run.outcome.prescription_reviews_closed,
-            tick_drug_before=cast("Any", run.outcome.tick_drug_before),
-            tick_drug_after=cast("Any", run.outcome.tick_drug_after),
-        )
+        async with db.begin_nested() as ticked:
+            run = await _void_core(
+                db,
+                farm,
+                user,
+                event_id,
+                scope=payload.scope,
+                ask_again=True,
+                acknowledged=True,
+                reason="Preview",
+            )
+            preview = _void_preview_out(run, payload.scope)
+            await ticked.rollback()
+        if run.shed:
+            # quarantine-v2 round B, repair 5: the un-ticked box is an answer
+            # of its own in the shed: the void itself says what it leaves.
+            run = await _void_core(
+                db,
+                farm,
+                user,
+                event_id,
+                scope=payload.scope,
+                ask_again=False,
+                acknowledged=True,
+                reason="Preview",
+            )
+            preview.unasked_without_ask_again = _unasked_out(run.outcome.unasked)
+            preview.quarantine_duties_without_ask_again = _quarantine_asks_out(
+                run.outcome, run.animals, with_task=False
+            )
     finally:
         # Nothing the preview did is kept: the records, coverage, catch-up
         # rounds, closed duties and ledger rows all roll back.
@@ -6212,6 +6600,41 @@ async def get_tick_check(
     return await tick_check_out(db, farm, check, user, membership, perms)
 
 
+async def _settle_the_checked_pen(
+    db: DbSession, farm: CurrentFarm, user: CurrentUser, check: TickCheck
+) -> None:
+    """quarantine-v2 round B, repair 5 (R60, IR22): a dose whose tick check
+    failed never counts in the shed's course, so a result of the quarantine pen or
+    of a batch (or its void) may change what the shed's goats still need: the
+    failed treatment is asked again (repair 7), by the shed's own duty."""
+    from ..services.quarantine_settle import settle_quarantine
+
+    if not of_the_quarantine(check.bucket, check.purchase_batch_id):
+        return
+    goats = (
+        await db.execute(
+            select(HealthEvent.animal_id).where(
+                HealthEvent.farm_id == farm.id,
+                HealthEvent.entry_id == check.entry_id,
+                HealthEvent.animal_id.is_not(None),
+                live_health_event(),
+            )
+        )
+    ).scalars()
+    business_day = today(farm.timezone)
+    # A tick count gives no dose and no worm count: no batch is planned again.
+    await settle_quarantine(
+        db,
+        farm.id,
+        day=business_day,
+        actor_id=user.id,
+        animal_ids=sorted({int(goat) for goat in goats if goat is not None}),
+        plan="NOTHING",
+    )
+    if check.result == "FAILED":
+        await failure_follow_ups(db, farm, check, business_day)
+
+
 @router.post("/tick-checks/{check_id}/recheck")
 async def recheck_ticks(
     check_id: int,
@@ -6247,6 +6670,7 @@ async def recheck_ticks(
             )
 
         check = await record_tick_recheck(db, farm, user, check_id, payload, may_close=may_close)
+        await _settle_the_checked_pen(db, farm, user, check)
         return await tick_check_out(db, farm, check, user, membership, perms)
 
     return await execute_idempotent(
@@ -6290,6 +6714,7 @@ async def void_tick_recheck_route(
         check = await void_tick_recheck(
             db, farm, user, check_id, payload.reason, payload.replacement
         )
+        await _settle_the_checked_pen(db, farm, user, check)
         return await tick_check_out(db, farm, check, user, membership, perms)
 
     return await execute_idempotent(

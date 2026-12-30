@@ -44,6 +44,7 @@ from app.services.kidding import KidSpec, record_kidding
 from app.utils import today, utcnow
 
 from .conftest import BACKEND_DIR, owner_with_farm
+from .quarantine_v2_b_helpers import negative_rbpt
 from .test_breeding_extended import (
     fail_cycle,
     kid_on_ekd,
@@ -865,13 +866,9 @@ async def test_the_database_refuses_inconsistent_origin_rows(client: httpx.Async
                 ),
                 # An off-farm service naming a semen bull.
                 ("UPDATE breeding_records SET semen_sire_name = 'HF bull' WHERE id = :id", {}),
-                # An estimated row closed unassessed or failed: it was born confirmed.
-                (
-                    "UPDATE breeding_records SET outcome = 'UNASSESSED', ultrasound_done = false, "
-                    "pregnant = NULL, ultrasound_result_date = NULL, "
-                    "expected_kidding_date = NULL WHERE id = :id",
-                    {},
-                ),
+                # An estimated row closed failed: it was born confirmed. (UNASSESSED
+                # is lawful since quarantine-v2 round B, repair 5: an estimate a
+                # corrected scan or the vet disproved, with no loss.)
                 (
                     "UPDATE breeding_records SET outcome = 'FAILED', pregnant = false, "
                     "expected_kidding_date = NULL, kid_count_detected = NULL WHERE id = :id",
@@ -1358,6 +1355,9 @@ async def test_a_doe_that_lost_her_pregnancy_in_quarantine_is_released_to_founda
     )
     assert lost.status_code == 200, lost.text
     assert await bucket_of(doe_id) == "QUARANTINE"
+    # quarantine-v2 round B, repair 5 (B3): she is prompted for breeding only
+    # with a negative brucellosis test since her purchase.
+    await negative_rbpt(int(owner["X-Farm-Id"]), doe_id, bought + timedelta(days=30))
     release_id = await work_protocol(client, owner, batch_id)
     done = await client.post(f"/api/tasks/{release_id}/complete", headers=owner)
     assert done.status_code == 200, done.text

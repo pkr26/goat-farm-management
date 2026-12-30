@@ -323,6 +323,27 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
     "quarantine_catch_up_hs",
     "quarantine_tt_follow_up",
     "quarantine_et_follow_up",
+    // quarantine-v2 round B: the ward's skin treatment and repeat, and the
+    // goat lists the arrival check and the results create.
+    "quarantine_skin_treatment",
+    "quarantine_skin_repeat",
+    "quarantine_skin_repeat_late",
+    "quarantine_skin_scraping",
+    "quarantine_mange_treatment",
+    "quarantine_mange_repeat",
+    "quarantine_blood_smear",
+    "quarantine_tick_fever_treatment",
+    "quarantine_redrench_counts",
+    "quarantine_count_catch_up",
+    "quarantine_resample",
+    "quarantine_rescan",
+    "quarantine_brucellosis_rbpt",
+    "quarantine_brucellosis_confirm",
+    "quarantine_brucellosis_reconfirm",
+    "quarantine_brucellosis_retest",
+    "quarantine_johnes_retest",
+    // quarantine-v2 round B, repair 5: a day-1 footbath that was not done.
+    "quarantine_footbath",
   ];
   const DEWORM_EN =
     "Day 4: quarantine drench by each goat's own weight, by mouth, one drug after another, never mixed, no fasting: fenbendazole, levamisole, ivermectin, closantel (leave out a drug the app marks for a goat; no levamisole for a doe whose udder is filling)";
@@ -377,7 +398,54 @@ describe("quarantine duties name their purchase batch (frontend-04)", () => {
           // vet's looks at one goat name her, not the batch.
           key !== "quarantine_arrival_long_hot_journey" &&
           key !== "quarantine_not_drinking_vet" &&
-          key !== "quarantine_unplanned_dose_vet",
+          key !== "quarantine_unplanned_dose_vet" &&
+          // quarantine-v2 round B: the vet's and the owner's looks at one
+          // goat name her (and the render variants of two of them).
+          key !== "quarantine_fever_vet" &&
+          key !== "quarantine_fever_vet_signs" &&
+          key !== "quarantine_finding_vet" &&
+          key !== "quarantine_scan_review" &&
+          key !== "quarantine_scan_review_open" &&
+          key !== "quarantine_scan_review_conflict" &&
+          key !== "quarantine_record_pregnancy_owner" &&
+          key !== "quarantine_mange_vet_review" &&
+          key !== "quarantine_separate_male" &&
+          // quarantine-v2 round B, repair 1 (amendment d): render variants
+          // and clauses of stored keys, never stored keys themselves: the
+          // re-drench's oxyclozanide clause, the drench catch-up's re-drench
+          // and fluke variants, the fluke drench's missed-baseline clause,
+          // the RBPT step's second-serology variant, and the scan review's
+          // arrival-look problem (it names one goat, as its siblings do).
+          key !== "quarantine_redrench_oxyclozanide" &&
+          key !== "quarantine_drench_catch_up_redrench" &&
+          key !== "quarantine_drench_catch_up_fluke" &&
+          key !== "quarantine_fluke_drench_baseline_missed" &&
+          key !== "quarantine_brucellosis_rbpt_confirm" &&
+          key !== "quarantine_scan_review_arrival" &&
+          // quarantine-v2 round B, repair 4: the scan review's ask for a doe
+          // ticked late pregnant at arrival with no pregnancy recorded.
+          key !== "quarantine_scan_review_looks_pregnant" &&
+          // quarantine-v2 round B, repair 5 (design 8, the key census): the
+          // scouring kid's visit names one goat, and the render variants of
+          // stored keys (a treatment for some or one of the shed's goats, a
+          // moved count, a missed scan, a buck's first dung, Anaplasma).
+          !key.startsWith("quarantine_kid_scours_vet") &&
+          !/^quarantine_(some|one)_skin_(treatment|repeat)$/.test(key) &&
+          key !== "quarantine_dung_counts_moved" &&
+          key !== "quarantine_rescan_missed" &&
+          key !== "quarantine_resample_first_dung" &&
+          key !== "quarantine_tick_fever_treatment_anaplasma" &&
+          key !== "quarantine_scan_review_much_earlier" &&
+          // quarantine-v2 round B, repair 6: the clauses naming the goats left
+          // out of the shed's treatment, and of the one before it.
+          key !== "quarantine_leave_out" &&
+          key !== "quarantine_ask_first" &&
+          // quarantine-v2 round B, repair 7: the shed's treatment asked again
+          // because the ticks survived it (a render variant), the drug they
+          // survived, and a duty whose goats are all recorded (clauses).
+          !/^quarantine_((some|one)_)?skin_retreat$/.test(key) &&
+          key !== "quarantine_tick_drug" &&
+          key !== "quarantine_recorded",
       );
     expect(catalogKeys.sort()).toEqual([...BATCH_DUTY_KEYS].sort());
   });

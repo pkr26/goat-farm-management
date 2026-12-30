@@ -25,6 +25,7 @@ from app.models import Animal, BucketMove
 from app.utils import today, utcnow
 
 from .conftest import owner_with_farm, provisioned_worker_login
+from .quarantine_v2_b_helpers import negative_rbpt
 from .type_helpers import JsonObject, json_int, json_object, json_objects
 
 # ---------------------------------------------------------------------------
@@ -533,8 +534,10 @@ async def test_purchase_quarantine_release_chain(client: httpx.AsyncClient) -> N
     for animal_id in animal_ids:
         assert (await get_animal(client, headers, animal_id))["current_bucket"] == "FOUNDATION"
 
-    # The batch doe is now integrable: weight → breed.
+    # The batch doe is now integrable: weight → breed (quarantine-v2 round B,
+    # repair 5, B3: once she is tested negative for brucellosis).
     doe_id = animal_ids[0]
+    await negative_rbpt(int(headers["X-Farm-Id"]), doe_id, batch_date + timedelta(days=29))
     await set_weight(client, headers, doe_id, 27.0)
     buck = await make_animal(client, headers, "QA-M-1", sex="M", weight_kg=32.0)
     br = await breed(client, headers, doe_id, buck["id"], today())

@@ -106,6 +106,7 @@ import { formatDate } from "@/lib/format";
 import en, { type MessageKey } from "@/lib/i18n/en";
 import { translate, type Language } from "@/lib/i18n";
 import { substanceList } from "@/lib/medicines";
+import { QUARANTINE_TREATMENT_KEYS } from "@/lib/task-treatment";
 
 /** The wire shape the backend contract adds to TaskOut. Optional throughout:
  * older payloads may omit these fields. */
@@ -116,6 +117,8 @@ export interface TaskTitleSource {
   /** TaskOut's batch link; names a quarantine duty's batch when its
    * title_args do not (QuarantineScheduleTaskOut omits it). */
   purchase_batch_id?: number | null;
+  /** The duty's status: only an open one says that it waits for its Done. */
+  status?: string;
 }
 
 const TASKGEN_PREFIX = "taskGen.";
@@ -410,6 +413,26 @@ export const BATCH_DUTY_KEYS: ReadonlySet<string> = new Set([
   "quarantine_catch_up_hs",
   "quarantine_tt_follow_up",
   "quarantine_et_follow_up",
+  // quarantine-v2 round B: the steps the arrival check and results create.
+  "quarantine_skin_treatment",
+  "quarantine_skin_repeat",
+  "quarantine_skin_repeat_late",
+  "quarantine_skin_scraping",
+  "quarantine_mange_treatment",
+  "quarantine_mange_repeat",
+  "quarantine_blood_smear",
+  "quarantine_tick_fever_treatment",
+  "quarantine_redrench_counts",
+  "quarantine_count_catch_up",
+  "quarantine_resample",
+  "quarantine_rescan",
+  "quarantine_brucellosis_rbpt",
+  "quarantine_brucellosis_confirm",
+  "quarantine_brucellosis_reconfirm",
+  "quarantine_brucellosis_retest",
+  "quarantine_johnes_retest",
+  // Repair 5: the footbath the arrival check said was not done.
+  "quarantine_footbath",
 ]);
 
 /** quarantine-v2: the goat-list steps, whose text names their goats
@@ -425,22 +448,438 @@ export const GOAT_LIST_KEYS: ReadonlySet<string> = new Set([
   "quarantine_catch_up_hs",
   "quarantine_tt_follow_up",
   "quarantine_et_follow_up",
+  "quarantine_skin_repeat_late",
+  "quarantine_skin_scraping",
+  "quarantine_mange_treatment",
+  "quarantine_mange_repeat",
+  "quarantine_blood_smear",
+  "quarantine_tick_fever_treatment",
+  "quarantine_redrench_counts",
+  "quarantine_count_catch_up",
+  "quarantine_resample",
+  "quarantine_rescan",
+  "quarantine_brucellosis_rbpt",
+  "quarantine_brucellosis_confirm",
+  "quarantine_brucellosis_reconfirm",
+  "quarantine_brucellosis_retest",
+  "quarantine_johnes_retest",
 ]);
 
-/** quarantine-v2: the record form's args on a quarantine step, never text. */
+/** quarantine-v2: the record form's args on a quarantine step, never text
+ * (round B: what a step was made from, the goats it leaves out, a repeat's
+ * last treatment day, the samples it asks). */
 const QUARANTINE_FORM_ARGS: ReadonlySet<string> = new Set([
   "drench_later_ids",
   "not_drinking_ids",
   "late_drench",
   "long_hot_journey",
+  "source",
+  "left_out",
+  "treated_after",
+  "first_treatment_task_id",
+  "investigation_id",
+  "kind",
+  "tests",
+  "with_elisa",
+  "from_stored",
+  "after_redrench",
+  "recheck",
+  "cohort",
+  "treatment",
+  "reactor_tag",
+  "dedupe",
+  "findings",
+  "problem",
+  "reason",
+  // quarantine-v2 round B, repair 1: provenance, floors, windows and
+  // variants (rendered through their own keys, never as text).
+  "sources",
+  "trigger_on",
+  "not_before",
+  "not_after",
+  "treat_from",
+  "redrench",
+  "fluke",
+  "oxyclozanide",
+  "baseline_missed",
+  "ask_key",
+  "case_goat",
+  "confirm",
+  "optional",
+  "organism",
+  "suspect",
+  "system_note",
+  "closure",
+  // Repair 5: which goats a shed treatment is for and from when each one's
+  // dose counts, what a sample duty stands for, the home herd's window, and the
+  // flags whose text is a variant of its own.
+  "counts_from",
+  "asked_from",
+  "round",
+  "some_goats",
+  "missed",
+  "first_sample",
+  "sample_id",
+  "reason_code",
+  "age_unknown",
+  "pen",
+  "read_on",
+  "bled_from",
+  "recorded_on",
+  "moved",
+  // Repair 6: the goats an earlier treatment left out (a clause of its own).
+  "left_out_before",
+  // Repair 7: the goats of it already treated, and the drug the ticks survived
+  // with the farm's next one (rendered by tickDrugArgs or medicineDutyArgs).
+  "treated_ids",
+  "failed",
+  "failed_on",
+  "next",
+  "retreat",
 ]);
 
-/** A goat-list step's tags (every non-blank one, in order), or undefined
- * when its payload carries no list of tags. */
+/** quarantine-v2 round B: the duties whose text takes a localized variant or
+ * list (the vet's fever look with the signs it saw, a finding's vet look, a
+ * Johne's reactor's segregation, the scan review's problem, a herd test's
+ * tests, a Johne's source's other goats). */
+const FINDING_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  ORF: "quarantine.finding.ORF",
+  ABSCESS: "quarantine.finding.ABSCESS",
+  LAMENESS: "quarantine.finding.LAMENESS",
+  FOOT_ROT: "quarantine.finding.FOOT_ROT",
+  ITCHY_CRUSTED: "quarantine.finding.ITCHY_CRUSTED",
+  TICKS: "quarantine.finding.TICKS",
+  LICE: "quarantine.finding.LICE",
+  PALE: "quarantine.finding.PALE",
+  ORCHITIS: "quarantine.finding.ORCHITIS",
+};
+const HOLD_SIGN_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  COUGH: "quarantine.sign.COUGH",
+  FAST_BREATHING: "quarantine.sign.FAST_BREATHING",
+  NASAL_DISCHARGE: "quarantine.sign.NASAL_DISCHARGE",
+  EYE_DISCHARGE: "quarantine.sign.EYE_DISCHARGE",
+  MOUTH_SORES: "quarantine.sign.MOUTH_SORES",
+  DIARRHOEA: "quarantine.sign.DIARRHOEA",
+  POX_LESIONS: "quarantine.sign.POX_LESIONS",
+  FOOT_BLISTERS: "quarantine.sign.FOOT_BLISTERS",
+};
+const TEST_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  FEC: "labTest.test.FEC",
+  RBPT: "labTest.test.RBPT",
+  IELISA: "labTest.test.IELISA",
+  CFT: "labTest.test.CFT",
+  JOHNES_PCR: "labTest.test.JOHNES_PCR",
+  JOHNES_ELISA: "labTest.test.JOHNES_ELISA",
+  BLOOD_SMEAR: "labTest.test.BLOOD_SMEAR",
+  SKIN_SCRAPING: "labTest.test.SKIN_SCRAPING",
+  PREGNANCY_SCAN: "labTest.test.PREGNANCY_SCAN",
+};
+const SCAN_REVIEW_KEYS: Readonly<Record<string, string>> = {
+  OPEN_BUT_RECORDED_PREGNANT: "quarantine_scan_review_open",
+  OPEN_BUT_ARRIVAL_LATE_PREGNANT: "quarantine_scan_review_arrival",
+  // Repair 4: ticked visibly late pregnant at arrival, no pregnancy recorded.
+  ARRIVAL_LATE_PREGNANT: "quarantine_scan_review_looks_pregnant",
+  SCAN_MUCH_EARLIER: "quarantine_scan_review_much_earlier",
+  RECORDS_CONFLICT: "quarantine_scan_review_conflict",
+};
+/** Repair 5: why a goat of the herd is sampled (title_args.reason_code). */
+const ASK_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
+  NOT_SURE: "quarantine.askReason.NOT_SURE",
+  MISSED: "quarantine.askReason.MISSED",
+  UNREADABLE: "quarantine.askReason.UNREADABLE",
+  VOIDED: "quarantine.askReason.VOIDED",
+  ELISA_POSITIVE: "quarantine.askReason.ELISA_POSITIVE",
+  ELISA_POSITIVE_PCR_NEGATIVE: "quarantine.askReason.ELISA_POSITIVE_PCR_NEGATIVE",
+  POOL_POSITIVE: "quarantine.askReason.POOL_POSITIVE",
+  POOL_UNREADABLE: "quarantine.askReason.POOL_UNREADABLE",
+  POOL_VOIDED: "quarantine.askReason.POOL_VOIDED",
+  SUSPECT_SIX_MONTHS: "quarantine.askReason.SUSPECT_SIX_MONTHS",
+  COHORT_RETEST: "quarantine.askReason.COHORT_RETEST",
+  KEPT_FOR_BREEDING: "quarantine.askReason.KEPT_FOR_BREEDING",
+  BEFORE_BREEDING: "quarantine.askReason.BEFORE_BREEDING",
+  AFTER_KIDDING: "quarantine.askReason.AFTER_KIDDING",
+  AFTER_A_MATING: "quarantine.askReason.AFTER_A_MATING",
+};
+
+/** quarantine-v2 round B: the steps whose text varies with a flag of their
+ * args: a drench catch-up's re-drench or fluke variant and the second
+ * brucellosis test (repair 1, D5, IR14); and (repair 5) a shed treatment for
+ * some goats only, a day-18 count moved to another day, a scan nobody took, a
+ * kept buck's first dung sample, an Anaplasma-positive goat's drug, and a
+ * scouring kid of unknown age or one of two or more. */
+const QUARANTINE_VARIANTS: Readonly<
+  Record<string, readonly (readonly [(args: Record<string, unknown>) => boolean, string])[]>
+> = {
+  quarantine_drench_catch_up: [
+    [(args) => args.fluke === true, "quarantine_drench_catch_up_fluke"],
+    [(args) => args.redrench === true, "quarantine_drench_catch_up_redrench"],
+  ],
+  quarantine_brucellosis_rbpt: [
+    [(args) => args.confirm === true, "quarantine_brucellosis_rbpt_confirm"],
+  ],
+  quarantine_skin_treatment: [
+    [(args) => args.some_goats === true, "quarantine_some_skin_treatment"],
+  ],
+  quarantine_skin_repeat: [[(args) => args.some_goats === true, "quarantine_some_skin_repeat"]],
+  quarantine_dung_counts: [[(args) => args.moved === true, "quarantine_dung_counts_moved"]],
+  quarantine_rescan: [[(args) => args.missed === true, "quarantine_rescan_missed"]],
+  quarantine_resample: [[(args) => args.first_sample === true, "quarantine_resample_first_dung"]],
+  quarantine_tick_fever_treatment: [
+    [(args) => args.organism === "ANAPLASMA", "quarantine_tick_fever_treatment_anaplasma"],
+  ],
+  quarantine_kid_scours_vet: [
+    [(args) => args.age_unknown === true, "quarantine_kid_scours_vet_age_unknown"],
+    [(args) => args.pen === true, "quarantine_kid_scours_vet_pen"],
+  ],
+};
+
+/** The shed's treatments, whose duty for a goat of the herd isolated there
+ * (no batch) names her alone. */
+const ONE_GOAT_VARIANTS: Readonly<Record<string, string>> = {
+  quarantine_skin_treatment: "quarantine_one_skin_treatment",
+  quarantine_skin_repeat: "quarantine_one_skin_repeat",
+};
+
+/** Repair 7 (R60): one of them asked again because a tick recheck found the
+ * ticks alive after it (``retreat``): one text, whichever treatment it was. */
+function retreatVariantKey(args: Record<string, unknown>): string {
+  if (typeof args.tag === "string") return "quarantine_one_skin_retreat";
+  return args.some_goats === true ? "quarantine_some_skin_retreat" : "quarantine_skin_retreat";
+}
+
+function quarantineVariantKey(task: TaskTitleSource): string | undefined {
+  const titleKey = task.title_key ?? "";
+  const args = task.title_args ?? {};
+  if (Object.hasOwn(ONE_GOAT_VARIANTS, titleKey) && args.retreat === true) return retreatVariantKey(args);
+  if (Object.hasOwn(ONE_GOAT_VARIANTS, titleKey) && typeof args.tag === "string") {
+    return ONE_GOAT_VARIANTS[titleKey];
+  }
+  if (!Object.hasOwn(QUARANTINE_VARIANTS, titleKey)) return undefined;
+  return QUARANTINE_VARIANTS[titleKey].find(([applies]) => applies(args))?.[1];
+}
+
+/** Repair 7: the texts that name the drug the ticks survived; no duty has one of
+ * them for its key. */
+const TICK_DRUG_TEXTS: ReadonlySet<string> = new Set([
+  "quarantine_skin_retreat",
+  "quarantine_some_skin_retreat",
+  "quarantine_one_skin_retreat",
+  "quarantine_tick_drug",
+]);
+
+/** The variants that name their goats although their step does not. */
+const TAGGED_VARIANTS: ReadonlySet<string> = new Set([
+  "quarantine_some_skin_treatment",
+  "quarantine_some_skin_repeat",
+  "quarantine_some_skin_retreat",
+]);
+
+/** Repair 6: the ids and tags of a treatment duty's goats that a person left
+ * out of it for good (``left_out`` with no day to ask them again), or out of the
+ * treatment before it (``left_out_before``). */
+function leftOutGoats(raw: unknown): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const row = item as Record<string, unknown> | null;
+    if (row === null || typeof row !== "object" || typeof row.animal_id !== "number") continue;
+    if (row.again_on) continue;
+    out.set(row.animal_id, typeof row.tag === "string" && row.tag !== "" ? row.tag : `#${row.animal_id}`);
+  }
+  return out;
+}
+
+/** Repair 7: the goats of an open treatment duty whose treatment is recorded
+ * (``treated_ids``): nobody treats them again. */
+function treatedGoatIds(args: Record<string, unknown> | null | undefined): ReadonlySet<unknown> {
+  return new Set(Array.isArray(args?.treated_ids) ? args.treated_ids : []);
+}
+
+/** The ids and tags a treatment duty still asks for: those it names, less the
+ * ones left out of it and the ones already treated. */
+function namedGoats(args: Record<string, unknown>): { id: unknown; tag: string }[] {
+  const ids = Array.isArray(args.animal_ids) ? args.animal_ids : [];
+  const tags = Array.isArray(args.tags) ? args.tags : [];
+  return ids.map((id: unknown, index) => ({ id, tag: typeof tags[index] === "string" ? tags[index] : "" }));
+}
+
+/** The shed's treatments: a text for every goat in the shed names those left
+ * out of it, and any text those left out of the treatment before it, whom
+ * this one asks about again. */
+const SHED_TREATMENT_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_skin_treatment",
+  "quarantine_skin_repeat",
+  "quarantine_skin_repeat_late",
+]);
+
+function clause(language: Language, key: MessageKey, params: Record<string, string>): string {
+  return ` — ${translate(language, key, params)}`;
+}
+
+/** What a treatment duty says of the goats it does not treat (repairs 6 and 7):
+ * who was left out of it, unless its text names only the others; whom the shed's
+ * repeat asks the manager about first; and, once every goat of it is recorded,
+ * that only its Done is missing. */
+function leaveOutClause(task: TaskTitleSource, args: Record<string, unknown>, language: Language): string {
+  const titleKey = task.title_key ?? "";
+  const out = leftOutGoats(args.left_out);
+  if (titleKey === "tick_retreat") {
+    const all = (Array.isArray(args.left_out) ? args.left_out : []).map((row: Record<string, unknown> | null) =>
+      typeof row?.tag === "string" ? row.tag : "",
+    );
+    const tags = all.filter((tag) => tag !== "").join(", ");
+    return tags === "" ? "" : clause(language, "taskGen.quarantine_leave_out", { tags });
+  }
+  if (!QUARANTINE_TREATMENT_KEYS.has(titleKey)) return "";
+  const treated = treatedGoatIds(args);
+  const goats = namedGoats(args);
+  const asked = goats.filter(({ id }) => !out.has(id as number) && !treated.has(id));
+  const named = GOAT_LIST_KEYS.has(titleKey) || args.some_goats === true || typeof args.tag === "string";
+  const everyoneOut = goats.length > 0 && goats.every(({ id }) => out.has(id as number));
+  const before = SHED_TREATMENT_KEYS.has(titleKey) ? [...leftOutGoats(args.left_out_before).values()] : [];
+  const open = task.status === undefined || task.status === "PENDING";
+  return [
+    out.size > 0 && (!named || everyoneOut)
+      ? clause(language, "taskGen.quarantine_leave_out", { tags: [...out.values()].join(", ") })
+      : "",
+    before.length > 0 ? clause(language, "taskGen.quarantine_ask_first", { tags: before.join(", ") }) : "",
+    open && goats.length > 0 && asked.length === 0 && !everyoneOut
+      ? clause(language, "taskGen.quarantine_recorded", {})
+      : "",
+  ].join("");
+}
+
+/** The drug the ticks survived and the farm's next one, on a skin treatment duty
+ * of the shed (R60), or undefined for a payload this catalog cannot say. */
+function tickDrugArgs(
+  args: Record<string, unknown>,
+  language: Language,
+): Record<"failed" | "failed_on" | "next", string> | undefined {
+  const codes = args.failed;
+  const next = typeof args.next === "string" ? TICK_NEXT_KEYS[args.next] : undefined;
+  if (!Array.isArray(codes) || !codes.every((code) => typeof code === "string") || next === undefined) {
+    return undefined;
+  }
+  if (typeof args.failed_on !== "string" || !ISO_DATE.test(args.failed_on)) return undefined;
+  return {
+    failed: substanceList((key, params) => translate(language, key, params), codes as string[]),
+    failed_on: formatDate(args.failed_on, language),
+    next: translate(language, next),
+  };
+}
+
+function quarantineClause(task: TaskTitleSource, language: Language): string {
+  const titleKey = task.title_key;
+  const args = task.title_args;
+  if (!titleKey || !args) return "";
+  const leaveOut = leaveOutClause(task, args, language);
+  // Repair 7: which drug the ticks survived here, and the one to use instead; the
+  // treatment asked again because of it says so in its own text.
+  const drug =
+    SHED_TREATMENT_KEYS.has(titleKey) && args.next !== undefined && args.retreat !== true
+      ? tickDrugArgs(args, language)
+      : undefined;
+  if (leaveOut !== "" || drug !== undefined) {
+    return leaveOut + (drug === undefined ? "" : clause(language, "taskGen.quarantine_tick_drug", drug));
+  }
+  if (
+    (titleKey === "quarantine_redrench" ||
+      (titleKey === "quarantine_drench_catch_up" && args.redrench === true)) &&
+    args.oxyclozanide === true
+  ) {
+    return ` — ${translate(language, "taskGen.quarantine_redrench_oxyclozanide")}`;
+  }
+  if (titleKey === "quarantine_fluke_drench" && args.baseline_missed === true) {
+    return ` — ${translate(language, "taskGen.quarantine_fluke_drench_baseline_missed")}`;
+  }
+  return "";
+}
+
+function labelList(
+  value: unknown,
+  labels: Readonly<Record<string, MessageKey>>,
+  language: Language,
+): string | undefined {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return undefined;
+  const items = value as string[];
+  if (!items.every((item) => Object.hasOwn(labels, item))) return undefined;
+  return items.map((item) => translate(language, labels[item])).join(", ");
+}
+
+/** The round-B duty's variant key and list args, or undefined when a value
+ * has an unexpected shape (the payload's own title then renders). */
+function roundBDutyArgs(
+  titleKey: string,
+  titleArgs: Record<string, unknown>,
+  language: Language,
+): { key?: string; args: Record<string, string> } | undefined {
+  if (titleKey === "quarantine_fever_vet" || titleKey === "quarantine_fever_vet_signs") {
+    const signs = titleArgs.signs;
+    if (signs === undefined || (Array.isArray(signs) && signs.length === 0)) {
+      // The variant names its signs: a payload without them renders its own title.
+      return titleKey === "quarantine_fever_vet" ? { args: {} } : undefined;
+    }
+    const list = labelList(signs, HOLD_SIGN_LABEL_KEYS, language);
+    return list === undefined ? undefined : { key: "quarantine_fever_vet_signs", args: { signs: list } };
+  }
+  if (titleKey === "quarantine_finding_vet") {
+    const list = labelList(titleArgs.findings, FINDING_LABEL_KEYS, language);
+    return list === undefined ? undefined : { args: { findings: list } };
+  }
+  if (titleKey === "johnes_segregate") {
+    return titleArgs.kind === "reactor" ? { key: "johnes_segregate_reactor", args: {} } : { args: {} };
+  }
+  if (titleKey === "quarantine_scan_review") {
+    const variant = typeof titleArgs.problem === "string" ? SCAN_REVIEW_KEYS[titleArgs.problem] : undefined;
+    return variant === undefined ? undefined : { key: variant, args: {} };
+  }
+  if (titleKey === "herd_test_sample_why") {
+    // The variant names its tests and why: never a stored key of its own.
+    return undefined;
+  }
+  if (titleKey === "herd_test_sample") {
+    const list = labelList(titleArgs.tests, TEST_LABEL_KEYS, language);
+    if (list === undefined) return undefined;
+    const code = titleArgs.reason_code;
+    if (typeof code !== "string" || code === "") return { args: { tests: list } };
+    // A reason this catalog does not know renders the payload's own title.
+    if (!Object.hasOwn(ASK_REASON_KEYS, code)) return undefined;
+    return {
+      key: "herd_test_sample_why",
+      args: { tests: list, why: translate(language, ASK_REASON_KEYS[code]) },
+    };
+  }
+  if (titleKey === "johnes_source_goats") {
+    const tags = goatListTags(titleArgs);
+    return tags === undefined ? undefined : { args: { tags } };
+  }
+  return { args: {} };
+}
+
+const ROUND_B_DUTY_KEYS: ReadonlySet<string> = new Set([
+  "quarantine_fever_vet",
+  "quarantine_fever_vet_signs",
+  "quarantine_finding_vet",
+  "johnes_segregate",
+  "quarantine_scan_review",
+  "herd_test_sample",
+  "herd_test_sample_why",
+  "johnes_source_goats",
+]);
+
+/** A goat-list step's tags (every non-blank one, in order; repairs 6 and 7: less
+ * the goats left out of it for good and those already treated, while any other is
+ * left), or undefined when its payload carries no list of tags. */
 function goatListTags(args: Record<string, unknown> | null | undefined): string | undefined {
   const raw = args?.tags;
   if (!Array.isArray(raw) || !raw.every((tag) => typeof tag === "string")) return undefined;
-  return (raw as string[]).map((tag) => tag.trim()).filter((tag) => tag !== "").join(", ");
+  const ids = Array.isArray(args?.animal_ids) ? args.animal_ids : [];
+  const out = leftOutGoats(args?.left_out);
+  const treated = treatedGoatIds(args);
+  const tags = (raw as string[]).map((tag) => tag.trim());
+  const kept = tags.filter((_tag, index) => !out.has(ids[index]));
+  const asked = tags.filter((_tag, index) => !out.has(ids[index]) && !treated.has(ids[index]));
+  const shown = [asked, kept, tags].find((list) => list.length > 0) ?? tags;
+  return shown.filter((tag) => tag !== "").join(", ");
 }
 
 /** A batch id as text, or undefined unless it is a positive whole id
@@ -574,6 +1013,14 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       key = `${TASKGEN_PREFIX}${variant}`;
     }
   }
+  // quarantine-v2 round B: a variant key or a localized list.
+  let roundBArgs: Record<string, string> | undefined;
+  if (task.title_key && ROUND_B_DUTY_KEYS.has(task.title_key)) {
+    const shaped = roundBDutyArgs(task.title_key, task.title_args ?? {}, language);
+    if (shaped === undefined) return task.title;
+    if (shaped.key !== undefined) key = `${TASKGEN_PREFIX}${shaped.key}`;
+    roundBArgs = shaped.args;
+  }
   let medicineArgs: Record<string, string> | undefined;
   if (task.title_key && MEDICINE_DUTY_KEYS.has(task.title_key)) {
     medicineArgs = medicineDutyArgs(task.title_key, task.title_args ?? {}, language);
@@ -595,6 +1042,14 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     if (task.title_key === COCCIDIOSIS_CHECK_KEY && task.title_args?.toltrazuril === true) {
       key = `${TASKGEN_PREFIX}kid_coccidiosis_check_problem_window`;
     }
+    // quarantine-v2 round B: a quarantine step's variant text.
+    const variant = quarantineVariantKey(task);
+    if (variant !== undefined) key = `${TASKGEN_PREFIX}${variant}`;
+    // Repair 7: a treatment the ticks survived names the drug; a payload this
+    // catalog cannot say renders its own title.
+    const again = task.title_args?.retreat === true && ONE_GOAT_VARIANTS[task.title_key ?? ""] !== undefined;
+    const drugArgs = again ? tickDrugArgs(task.title_args ?? {}, language) : undefined;
+    if (again && drugArgs === undefined) return task.title;
     // herd-round-deferrals-and-spacing: an owed-doses session too long for
     // one list is issued in parts; part 1 of one reads as the list itself.
     // herd-round-deferrals-and-spacing repair 1 (O-PARTS): a session issued
@@ -623,7 +1078,12 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       args[name] = localizedArg(name, value, language);
     }
     if (medicineArgs !== undefined) Object.assign(args, medicineArgs);
-    if (task.title_key && GOAT_LIST_KEYS.has(task.title_key)) {
+    if (roundBArgs !== undefined) Object.assign(args, roundBArgs);
+    if (drugArgs !== undefined) Object.assign(args, drugArgs);
+    if (
+      (task.title_key && GOAT_LIST_KEYS.has(task.title_key)) ||
+      (variant !== undefined && TAGGED_VARIANTS.has(variant))
+    ) {
       const tags = goatListTags(task.title_args);
       if (tags === undefined) return task.title;
       args.tags = tags;
@@ -662,9 +1122,13 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
     // the month, on a row without it (a PPR round from the anniversary rule),
     // renders the payload's own English title, never raw braces.
     const main = translate(language, key as MessageKey, args);
+    // Repair 5: so does a doe's way out of a pregnancy pen without its pen, and
+    // (repair 7) a tick text without the drug that failed.
     if (
       task.title_key
-      && MONTHED_ROUND_KEYS.has(task.title_key)
+      && (MONTHED_ROUND_KEYS.has(task.title_key)
+        || task.title_key === "leave_pregnancy_pen"
+        || TICK_DRUG_TEXTS.has(task.title_key))
       && UNFILLED_PLACEHOLDER.test(main)
     ) {
       return task.title;
@@ -682,6 +1146,7 @@ export function resolveTaskTitle(task: TaskTitleSource, language: Language): str
       (task.title_key === "quarantine_arrival_inspection" && task.title_args?.long_hot_journey === true
         ? translate(language, "taskGen.quarantine_arrival_long_hot_journey")
         : "") +
+      quarantineClause(task, language) +
       preKiddingEtClause(task, language);
     if (!task.title_key || !BATCH_DUTY_KEYS.has(task.title_key)) return rendered;
     // The args name the batch the backend titled the duty with; older

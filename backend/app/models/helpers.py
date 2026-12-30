@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
@@ -182,6 +182,9 @@ class QuarantineStepScope(StrEnum):
     BATCH = "BATCH"
     GOATS = "GOATS"
     COHORT = "COHORT"
+    # quarantine-v2 round B (R58): every goat in the quarantine shed, whatever
+    # its batch (the skin treatment and its repeat; round C: the cycle's).
+    WARD = "WARD"
     FMD_BOOSTER_DUE = "FMD_BOOSTER_DUE"
     ET_BOOSTER_DUE = "ET_BOOSTER_DUE"
     HS_BOOSTER_DUE = "HS_BOOSTER_DUE"
@@ -189,11 +192,18 @@ class QuarantineStepScope(StrEnum):
 
 class QuarantineStepClose(StrEnum):
     """How a step is closed: DONE, the duty's Done; HEALTH_RECORD, the linked
-    batch VACCINE or DEWORMING record (requires_form). The arrival, samples,
-    check, release and clean-out forms come with their rounds."""
+    batch VACCINE or DEWORMING record (requires_form); round B: ARRIVAL_FORM,
+    the arrival check (POST /api/quarantine/batches/{id}/arrival-inspection);
+    SAMPLES_FORM, the samples form (POST /api/health/test-results/samples);
+    TREATMENT_RECORD, the duty's Done once a live TREATMENT of the step's drug
+    class covers every goat it lists (services/test_results). The check,
+    release and clean-out forms come with round C."""
 
     DONE = "DONE"
     HEALTH_RECORD = "HEALTH_RECORD"
+    ARRIVAL_FORM = "ARRIVAL_FORM"
+    SAMPLES_FORM = "SAMPLES_FORM"
+    TREATMENT_RECORD = "TREATMENT_RECORD"
 
 
 # What enables an optional step: HS where the farm's HS programme is on
@@ -237,6 +247,10 @@ _GOAT_LIST = QuarantineStepKind.GOAT_LIST
 _BATCH = QuarantineStepScope.BATCH
 _GOATS = QuarantineStepScope.GOATS
 _RECORD = QuarantineStepClose.HEALTH_RECORD
+_ARRIVAL = QuarantineStepClose.ARRIVAL_FORM
+_SAMPLES = QuarantineStepClose.SAMPLES_FORM
+_TREATMENT = QuarantineStepClose.TREATMENT_RECORD
+_WARD = QuarantineStepScope.WARD
 
 # The arrival duty's rider after a journey over 6 hours in April-June (R66:
 # 'vet to check at day 4 and day 11'; title_args.long_hot_journey).
@@ -249,6 +263,44 @@ _LONG_HOT_JOURNEY_RIDER = " — hot journey: vet on days 4 and 11"
 # programme). Each title is "<phrase>: <tags>".
 QUARANTINE_DRENCH_CATCH_UP_TITLE = (
     "Quarantine drench catch-up (the four drugs by each goat's weight, by mouth)"
+)
+# quarantine-v2 round B, repair 1 (D5): a goat's own re-drench (R18 (2)) and
+# her own fluke drench (R16 (2)), as drench catch-up variants
+# (title_args.redrench, title_args.fluke). Repair 4: the re-drench variant
+# keeps its siblings' levamisole rule (R9, Q14: a doe bought in kid with no
+# pregnancy on record has only the duty's words).
+QUARANTINE_DRENCH_CATCH_UP_REDRENCH_TITLE = (
+    "Re-drench catch-up (the four drugs again by each goat's weight, by mouth; oral "
+    "moxidectin for ivermectin if you have it; no levamisole for a doe whose udder is filling)"
+)
+QUARANTINE_DRENCH_CATCH_UP_FLUKE_TITLE = (
+    "Fluke drench catch-up (triclabendazole only, by mouth, by each goat's weight; no vaccine "
+    "today)"
+)
+# R18 (2), the register's swap (an owner decision: docs/clinical-signoff.md).
+QUARANTINE_OXYCLOZANIDE_CLAUSE = (
+    " — amphistome eggs were found: oxyclozanide 15 mg/kg in place of closantel, not both"
+)
+# Repair 4: a re-drench with that swap, worded shorter, so that the 200-character
+# title keeps the swap and the levamisole rule whole (the app's own text, en
+# and te, keeps every word: frontend lib/task-title.ts).
+QUARANTINE_REDRENCH_OXYCLOZANIDE_TITLE = (
+    "Re-drench after a failed worm count: the four drugs again by each goat's own weight; "
+    "amphistome eggs were found: oxyclozanide 15 mg/kg in place of closantel, not both"
+)
+QUARANTINE_DRENCH_CATCH_UP_REDRENCH_OXYCLOZANIDE_TITLE = (
+    "Re-drench catch-up (four drugs again by weight, by mouth; oxyclozanide 15 mg/kg in place of "
+    "closantel, not both; no levamisole for a doe whose udder is filling)"
+)
+# R4 'before any drench' (repair 1, IR20): the presumptive fluke drench. Repair
+# 3: also when the pre-drench pool was resulted without its sedimentation's
+# Fasciola count (services/quarantine_drench_chains.fluke_counted).
+QUARANTINE_BASELINE_MISSED_CLAUSE = (
+    " — no fluke egg count from before the first drench, so it is given to be safe"
+)
+# R43 read strictly (repair 1): a suspected case's second blood test.
+QUARANTINE_BRUCELLOSIS_RBPT_CONFIRM_TITLE = (
+    "Vet: blood for the second brucellosis test (RBPT, and iELISA or CFT on the same serum)"
 )
 QUARANTINE_CATCH_UP_PPR_TITLE = "PPR catch-up in quarantine (live, 1 ml under the skin)"
 QUARANTINE_CATCH_UP_GOAT_POX_TITLE = (
@@ -269,6 +321,112 @@ QUARANTINE_TT_FOLLOW_UP_TITLE = (
     "Tetanus (TT) follow-up in quarantine (her last dose had no tetanus)"
 )
 QUARANTINE_ET_FOLLOW_UP_TITLE = "ET follow-up in quarantine (her last dose had no ET)"
+# quarantine-v2 round B. Skin parasites (R58, R59), tick fever (R61).
+QUARANTINE_SKIN_TREATMENT_TITLE = (
+    "Ticks, lice or mange found: treat every goat in the quarantine shed by the drug's label "
+    "(late-pregnant does: spot treatment only) and record it as a treatment"
+)
+# Repair 4: both second treatments keep the first one's rule for a doe late in
+# pregnancy (pa-02 (3)): she is further on by then.
+QUARANTINE_SKIN_REPEAT_TITLE = (
+    "Skin parasite treatment again, 14 days after the first, for every goat in the quarantine "
+    "shed (late-pregnant does: spot treatment only): record it as a treatment"
+)
+# Repair 5: a treatment for some of the shed's goats (a load that came later, a
+# goat dosed on another day) names them; the others are not due.
+QUARANTINE_SKIN_TREATMENT_SOME_TITLE = (
+    "Ticks, lice or mange found: treat only these goats today by the drug's label (late-pregnant "
+    "does: spot treatment only) and record it as a treatment"
+)
+QUARANTINE_SKIN_REPEAT_SOME_TITLE = (
+    "Skin parasite treatment again, 14 days after their last, only for these goats (late-pregnant "
+    "does: spot treatment only): record it as a treatment"
+)
+QUARANTINE_SKIN_REPEAT_LATE_TITLE = (
+    "Skin parasite second treatment for goats that came after the first treatment (late-pregnant "
+    "does: spot treatment only)"
+)
+# Repair 6: a duty for every goat in the shed names those somebody left out of it,
+# and those left out of the treatment before it, whom this one asks about again.
+QUARANTINE_LEAVE_OUT_CLAUSE = " — leave out"
+QUARANTINE_ASK_FIRST_CLAUSE = " — ask first about"
+# Repair 7 (R60): the shed's treatment a tick recheck found not to have worked, asked
+# again with the farm's next tick drug (services/tick_checks); and, on any other
+# skin treatment, which drug the ticks survived here.
+TICK_NEXT_DRUG_TEXT: Mapping[str, str] = MappingProxyType(
+    {
+        "PYRETHROID": "a pyrethroid from the farm's list",
+        "AMITRAZ": "amitraz",
+        "VET": "the drug the vet names",
+    }
+)
+QUARANTINE_SKIN_RETREAT_PHRASE = "Ticks survived"
+QUARANTINE_SKIN_RETREAT_TITLE = (
+    f"{QUARANTINE_SKIN_RETREAT_PHRASE} {{failed}} on {{on}}: treat every goat in the quarantine "
+    "shed again, {next} by its label (late-pregnant does: spot treatment only)"
+)
+QUARANTINE_SKIN_RETREAT_SOME_TITLE = (
+    f"{QUARANTINE_SKIN_RETREAT_PHRASE} {{failed}} on {{on}}: treat only these goats again, "
+    "{next} by its label (late-pregnant does: spot treatment only)"
+)
+QUARANTINE_TICK_DRUG_CLAUSE = " — ticks survived {failed} here: use {next}"
+QUARANTINE_SKIN_SCRAPING_TITLE = (
+    "Vet: skin scraping of the itchy, crusted goats (kept apart, gloves on)"
+)
+QUARANTINE_MANGE_TREATMENT_TITLE = (
+    "Mange: clip the hair and remove the crusts, then the vet's ivermectin injection"
+)
+QUARANTINE_MANGE_REPEAT_TITLE = (
+    "Mange treatment again, 14 days after the last: the vet's ivermectin injection"
+)
+QUARANTINE_BLOOD_SMEAR_TITLE = "Vet: blood smear for tick fever of the pale or feverish goats"
+QUARANTINE_TICK_FEVER_TREATMENT_TITLE = (
+    "Tick fever: the vet's treatment on prescription, recorded as a treatment"
+)
+# Repair 5: one short-acting dose alone does not cure anaplasmosis.
+QUARANTINE_TICK_FEVER_ANAPLASMA_TITLE = (
+    "Tick fever (Anaplasma): the vet's treatment on prescription (oxytetracycline: one "
+    "long-acting dose, or one dose daily for 3 to 5 days), recorded as a treatment"
+)
+# Worm counts, one goat's own dung each (OD-9, R16-R18).
+QUARANTINE_REDRENCH_COUNTS_TITLE = (
+    "Worm egg count after the re-drench: dung from each goat in her own numbered pot"
+)
+# Repair 5: the day-18 step, when no goat of the batch is 14 days past her
+# drench by then: moved to the first day one is, so it names no day.
+QUARANTINE_DUNG_COUNTS_MOVED_TITLE = (
+    "Dung counts: a dung sample from each goat drenched 14 or more days ago, in her own numbered "
+    "pot, to the lab for a worm egg count"
+)
+QUARANTINE_COUNT_CATCH_UP_TITLE = (
+    "Worm egg count catch-up: dung from each goat in her own numbered pot"
+)
+QUARANTINE_RESAMPLE_TITLE = "Take the sample again (the last one failed or was not taken)"
+QUARANTINE_RESCAN_TITLE = "Vet: pregnancy scan again (the last scan was not sure)"
+# Repair 5: she was never scanned that day, or the scan was another goat's.
+QUARANTINE_RESCAN_MISSED_TITLE = "Vet: pregnancy scan of a goat not scanned yet"
+# A buck kept for breeding after day 1 was never asked the Johne's dung test.
+QUARANTINE_FIRST_DUNG_TITLE = "Dung sample for the Johne's test (PCR) of a buck kept for breeding"
+# Brucellosis (R39-R43), Johne's (R5, R45).
+QUARANTINE_BRUCELLOSIS_RBPT_TITLE = "Vet: blood for the brucellosis test (RBPT)"
+QUARANTINE_BRUCELLOSIS_CONFIRM_TITLE = (
+    "Vet: brucellosis confirmation test (iELISA or CFT) of the reactors, kept apart"
+)
+QUARANTINE_BRUCELLOSIS_RECONFIRM_TITLE = (
+    "Vet: second brucellosis confirmation test, 30 or more days after the first negative"
+)
+QUARANTINE_BRUCELLOSIS_RETEST_TITLE = (
+    "Vet: brucellosis retest (RBPT) of the goats kept with a reactor, 30+ days after she left"
+)
+# Repair 5 (R3): the arrival check said the day-1 footbath was not done. The
+# protocol's own bath (day 1, day 45) the next morning.
+QUARANTINE_FOOTBATH_TITLE = (
+    "Footbath this morning (10% zinc sulfate, 5-10 minutes, then at least 1 hour on a dry "
+    "floor): it was not done at the arrival check"
+)
+QUARANTINE_JOHNES_RETEST_TITLE = (
+    "Vet: Johne's retest: each goat's own dung PCR (and a fresh blood ELISA when asked)"
+)
 
 QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
     QuarantineStep(
@@ -279,6 +437,7 @@ QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
         "teeth of every goat; skin, mouth, lumps, feet; footbath",
         _SCHEDULED,
         _BATCH,
+        close=_ARRIVAL,
     ),
     QuarantineStep(
         1,
@@ -288,6 +447,7 @@ QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
         "note the tags) for worm, fluke and coccidia eggs; quarantine dung goes to its own heap",
         _SCHEDULED,
         _BATCH,
+        close=_SAMPLES,
     ),
     QuarantineStep(
         1,
@@ -366,6 +526,7 @@ QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
         "pot, to the lab for a worm egg count",
         _SCHEDULED,
         _BATCH,
+        close=_SAMPLES,
     ),
     QuarantineStep(
         18,
@@ -398,6 +559,7 @@ QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
         "penned apart",
         _SCHEDULED,
         QuarantineStepScope.COHORT,
+        close=_SAMPLES,
         only_for=FEMALES_OR_SIRES,
     ),
     QuarantineStep(
@@ -551,6 +713,174 @@ QUARANTINE_STEPS: tuple[QuarantineStep, ...] = (
         _GOATS,
         close=_RECORD,
     ),
+    # quarantine-v2 round B: created by the arrival check and by results
+    # (services/test_results). Skin parasites, treated only when found (R58):
+    # every goat in the shed, recorded as treatments, repeated 14 days later.
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_skin_treatment",
+        QUARANTINE_SKIN_TREATMENT_TITLE,
+        _CONDITIONAL,
+        _WARD,
+        close=_TREATMENT,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_skin_repeat",
+        QUARANTINE_SKIN_REPEAT_TITLE,
+        _CONDITIONAL,
+        _WARD,
+        close=_TREATMENT,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_skin_repeat_late",
+        QUARANTINE_SKIN_REPEAT_LATE_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_TREATMENT,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_skin_scraping",
+        QUARANTINE_SKIN_SCRAPING_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_mange_treatment",
+        QUARANTINE_MANGE_TREATMENT_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_TREATMENT,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_mange_repeat",
+        QUARANTINE_MANGE_REPEAT_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_TREATMENT,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_blood_smear",
+        QUARANTINE_BLOOD_SMEAR_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_tick_fever_treatment",
+        QUARANTINE_TICK_FEVER_TREATMENT_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_TREATMENT,
+    ),
+    # Repair 5 (R3): a footbath missed on day 1.
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_footbath",
+        QUARANTINE_FOOTBATH_TITLE,
+        _CONDITIONAL,
+        _BATCH,
+    ),
+    # Worm counts per goat (OD-9): after a re-drench, a missed sample, a
+    # spoiled one.
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_redrench_counts",
+        QUARANTINE_REDRENCH_COUNTS_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_count_catch_up",
+        QUARANTINE_COUNT_CATCH_UP_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_resample",
+        QUARANTINE_RESAMPLE_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_rescan",
+        QUARANTINE_RESCAN_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    # Brucellosis (R39-R43) and Johne's (R5, R45) chains.
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_brucellosis_rbpt",
+        QUARANTINE_BRUCELLOSIS_RBPT_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_brucellosis_confirm",
+        QUARANTINE_BRUCELLOSIS_CONFIRM_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_brucellosis_reconfirm",
+        QUARANTINE_BRUCELLOSIS_RECONFIRM_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_brucellosis_retest",
+        QUARANTINE_BRUCELLOSIS_RETEST_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
+    QuarantineStep(
+        None,
+        TaskCategory.QUARANTINE,
+        "quarantine_johnes_retest",
+        QUARANTINE_JOHNES_RETEST_TITLE,
+        _GOAT_LIST,
+        _GOATS,
+        close=_SAMPLES,
+    ),
 )
 # The steps that give a live vaccine (PPR, Goat Pox): a 'Not fit today' mark
 # made on one makes a later batch mark a re-check (R25 (4); tests tie this to
@@ -587,6 +917,79 @@ QUARANTINE_GOAT_LIST_PHRASES: tuple[str, ...] = tuple(
         reverse=True,
     )
 )
+# Repair 1 (D5): the goat-list steps' variant phrases (quarantine_step_title),
+# fixed phrases too (services/health protocol_phrase_of); repair 6: and the
+# shed's two treatments, which name the goats left out of them.
+QUARANTINE_GOAT_LIST_VARIANT_PHRASES: tuple[str, ...] = (
+    QUARANTINE_DRENCH_CATCH_UP_REDRENCH_TITLE,
+    QUARANTINE_DRENCH_CATCH_UP_REDRENCH_OXYCLOZANIDE_TITLE,
+    QUARANTINE_DRENCH_CATCH_UP_FLUKE_TITLE,
+    QUARANTINE_BRUCELLOSIS_RBPT_CONFIRM_TITLE,
+    QUARANTINE_SKIN_TREATMENT_TITLE,
+    QUARANTINE_SKIN_REPEAT_TITLE,
+    QUARANTINE_SKIN_TREATMENT_SOME_TITLE,
+    QUARANTINE_SKIN_REPEAT_SOME_TITLE,
+    QUARANTINE_RESCAN_MISSED_TITLE,
+    QUARANTINE_FIRST_DUNG_TITLE,
+    QUARANTINE_TICK_FEVER_ANAPLASMA_TITLE,
+    QUARANTINE_SKIN_RETREAT_PHRASE,
+)
+
+
+def tick_drug_words(args: Mapping[str, object]) -> dict[str, str]:
+    """The drug the ticks survived and the farm's next one, in English."""
+    failed = args.get("failed")
+    names = [str(code).replace("_", " ") for code in failed] if isinstance(failed, list) else []
+    return {
+        "failed": ", ".join(names),
+        "next": TICK_NEXT_DRUG_TEXT.get(str(args.get("next")), "the farm's next tick drug"),
+    }
+
+
+def quarantine_step_title(step: QuarantineStep, args: Mapping[str, object]) -> str:
+    """A step's English phrase for its args (repair 1, D5): a drench catch-up's
+    re-drench or fluke variant, the second brucellosis test, and the
+    oxyclozanide and missed-baseline clauses (repair 4: a re-drench with the
+    oxyclozanide swap has its own shorter phrase, within the title's length)."""
+    key = step.title_key
+    title = step.title
+    oxyclozanide = bool(args.get("oxyclozanide"))
+    if key == "quarantine_drench_catch_up":
+        if args.get("fluke"):
+            title = QUARANTINE_DRENCH_CATCH_UP_FLUKE_TITLE
+        elif args.get("redrench"):
+            title = (
+                QUARANTINE_DRENCH_CATCH_UP_REDRENCH_OXYCLOZANIDE_TITLE
+                if oxyclozanide
+                else QUARANTINE_DRENCH_CATCH_UP_REDRENCH_TITLE
+            )
+        elif oxyclozanide:
+            title += QUARANTINE_OXYCLOZANIDE_CLAUSE
+    elif key == "quarantine_redrench" and oxyclozanide:
+        title = QUARANTINE_REDRENCH_OXYCLOZANIDE_TITLE
+    elif key == "quarantine_brucellosis_rbpt" and args.get("confirm"):
+        title = QUARANTINE_BRUCELLOSIS_RBPT_CONFIRM_TITLE
+    elif key in ("quarantine_skin_treatment", "quarantine_skin_repeat") and args.get("retreat"):
+        again = (
+            QUARANTINE_SKIN_RETREAT_SOME_TITLE
+            if args.get("some_goats")
+            else QUARANTINE_SKIN_RETREAT_TITLE
+        )
+        title = again.format(on=args.get("failed_on"), **tick_drug_words(args))
+    elif key == "quarantine_skin_treatment" and args.get("some_goats"):
+        title = QUARANTINE_SKIN_TREATMENT_SOME_TITLE
+    elif key == "quarantine_skin_repeat" and args.get("some_goats"):
+        title = QUARANTINE_SKIN_REPEAT_SOME_TITLE
+    elif key == "quarantine_rescan" and args.get("missed"):
+        title = QUARANTINE_RESCAN_MISSED_TITLE
+    elif key == "quarantine_resample" and args.get("first_sample"):
+        title = QUARANTINE_FIRST_DUNG_TITLE
+    elif key == "quarantine_tick_fever_treatment" and args.get("organism") == "ANAPLASMA":
+        title = QUARANTINE_TICK_FEVER_ANAPLASMA_TITLE
+    if key == "quarantine_fluke_drench" and args.get("baseline_missed"):
+        title += QUARANTINE_BASELINE_MISSED_CLAUSE
+    return title
+
 
 # The scheduled steps every batch gets with no switch, as (offset, category,
 # key, English title) and the historical 3-tuple (offset, category, title):
@@ -955,6 +1358,46 @@ def fitted_tag_list(head: str, tags: Sequence[str], *, limit: int = MAX_TASK_TIT
     return head[:limit]
 
 
+def _rows(value: object) -> list[Mapping[str, object]]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def left_out_for_good(args: Mapping[str, object]) -> frozenset[int]:
+    """The goats a person left out of a treatment duty with no day to ask them
+    again (title_args ``left_out``)."""
+    return frozenset(
+        goat
+        for item in _rows(args.get("left_out"))
+        if isinstance(goat := item.get("animal_id"), int) and not item.get("again_on")
+    )
+
+
+def left_out_words(rows: object, goats: Collection[int]) -> str:
+    """Why these goats were left out, in the words of whoever left them out: 'B1-03,
+    B1-07: Too young for the label; B1-04: Near kidding'. A duty closed because
+    of it says so in no language of the system's."""
+    said: dict[str, list[str]] = {}
+    for item in _rows(rows):
+        if item.get("animal_id") in goats:
+            said.setdefault(str(item.get("reason") or ""), []).append(str(item.get("tag") or ""))
+    return "; ".join(f"{', '.join(tags)}: {reason}" for reason, tags in said.items())
+
+
+def treated_already(args: Mapping[str, object]) -> frozenset[int]:
+    """The goats of an open treatment duty whose treatment is recorded (title_args
+    ``treated_ids``, services/quarantine_settle): nobody treats them again."""
+    raw = args.get("treated_ids")
+    return frozenset(
+        item for item in (raw if isinstance(raw, list) else ()) if isinstance(item, int)
+    )
+
+
+def _with_clause(title: str, clause: str, tags: Sequence[str]) -> str:
+    """The title with the clause and as many of its tags as fit, or as it is."""
+    named = fitted_tag_list(f"{title}{clause}", tags)
+    return named if tags and named.startswith(f"{title}{clause}: ") else title
+
+
 def quarantine_step_spec(
     batch: PurchaseBatch,
     key: str,
@@ -964,11 +1407,15 @@ def quarantine_step_spec(
     extra: Mapping[str, object] | None = None,
 ) -> QuarantineTaskSpec:
     """The spec of one CONDITIONAL or GOAT_LIST step of ``batch`` due on
-    ``due`` (services/quarantine_steps builds them): a goat-list step names
-    its goats (``animals``: (id, tag) pairs) in title_args ``animal_ids`` and
-    ``tags``, every one of them, and in its English title as many as fit
-    ('+N more'). ``extra`` joins its title_args. Raises KeyError for a key that
-    is no such step."""
+    ``due`` (services/quarantine_steps builds them): a goat-list step, and a
+    shed-wide one, names its goats (``animals``: (id, tag) pairs) in title_args
+    ``animal_ids`` and ``tags``, every one of them, and in its English title as
+    many as fit ('+N more'), less those left out of it for good and those already
+    treated; a shed-wide step for every goat in the shed names only those left out
+    (' — leave out: B1-03') and any left out of the treatment before it (' — ask
+    first about: B1-04'). A skin treatment says which drug the ticks survived here.
+    ``extra`` joins its title_args. Raises KeyError for a key that is no such
+    step."""
     step = QUARANTINE_STEP_BY_KEY[key]
     if step.kind == QuarantineStepKind.SCHEDULED:
         raise KeyError(f"{key!r} is a scheduled step: quarantine_schedule builds it")
@@ -980,13 +1427,33 @@ def quarantine_step_spec(
         "due_date": due.isoformat(),
         **(extra or {}),
     }
-    head = f"{prefix}{step.title}"
-    if step.kind == QuarantineStepKind.GOAT_LIST:
+    head = f"{prefix}{quarantine_step_title(step, title_args)}"
+    shed_wide = step.scope == QuarantineStepScope.WARD and bool(ordered)
+    if step.kind == QuarantineStepKind.GOAT_LIST or shed_wide:
         title_args["animal_ids"] = [animal_id for animal_id, _tag in ordered]
         title_args["tags"] = [tag for _animal_id, tag in ordered]
-        title = fitted_tag_list(head, [tag for _animal_id, tag in ordered])
+    left, treated = left_out_for_good(title_args), treated_already(title_args)
+    out = [tag for animal_id, tag in ordered if animal_id in left]
+    kept = [tag for animal_id, tag in ordered if animal_id not in left]
+    asked = [
+        tag for animal_id, tag in ordered if animal_id not in left and animal_id not in treated
+    ]
+    if step.kind == QuarantineStepKind.GOAT_LIST or title_args.get("some_goats"):
+        title = fitted_tag_list(head, asked or kept or out)
+        out = out if not kept else []
     else:
         title = head[:MAX_TASK_TITLE_LENGTH]
+    before = {
+        item["animal_id"]
+        for item in _rows(title_args.get("left_out_before"))
+        if isinstance(item.get("animal_id"), int)
+    }
+    again = [tag for animal_id, tag in ordered if animal_id in before]
+    title = _with_clause(title, QUARANTINE_LEAVE_OUT_CLAUSE, out)
+    title = _with_clause(title, QUARANTINE_ASK_FIRST_CLAUSE, again)
+    if title_args.get("next") and not title_args.get("retreat"):
+        drug = QUARANTINE_TICK_DRUG_CLAUSE.format(**tick_drug_words(title_args))
+        title = f"{title}{drug}" if len(title) + len(drug) <= MAX_TASK_TITLE_LENGTH else title
     return {
         "due_date": due,
         "category": step.category.value,

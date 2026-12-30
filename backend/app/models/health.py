@@ -42,6 +42,7 @@ from .enums import (
 )
 from .medicine_reference import (
     ALL_SUBSTANCES,
+    ANTHELMINTIC_CLASSES,
     BETA_LACTAMASE_INHIBITORS,
     CEPHALOSPORINS_3RD_4TH,
     DOSED_ON_MAX_LAG_DAYS,
@@ -225,6 +226,15 @@ class HealthEvent(Base):
             "(voided_at IS NULL AND voided_by_id IS NULL AND void_reason IS NULL) OR "
             "(voided_at IS NOT NULL AND void_reason IS NOT NULL AND btrim(void_reason) <> '')",
             name="ck_health_events_void_state",
+        ),
+        CheckConstraint(
+            "void_asks_again IS NULL OR voided_at IS NOT NULL",
+            name="ck_health_events_void_asks_again",
+        ),
+        CheckConstraint(
+            "withheld_classes IS NULL OR (jsonb_typeof(withheld_classes) = 'array' AND "
+            f"withheld_classes <@ '{json_array_literal(ANTHELMINTIC_CLASSES)}'::jsonb)",
+            name="ck_health_events_withheld_classes",
         ),
         # The entry is the first record of its submission, so it never names a
         # later row.
@@ -421,6 +431,11 @@ class HealthEvent(Base):
     voided_at: Mapped[datetime | None]
     voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     void_reason: Mapped[str | None] = mapped_column(String(255))
+    # The void dialog's 'ask for this dose again' (repair 5 of quarantine-v2
+    # round B): False is a person's decision about the voided dose, so no
+    # quarantine duty asks this goat for it again (NULL: not a dose the
+    # quarantine asks for, or an older void).
+    void_asks_again: Mapped[bool | None] = mapped_column(Boolean)
     # The first record's id of the submission this record was entered with
     # (record_health_event; the migration backfills only what it can prove).
     # The submission's expense is one ledger row (source_id = entry_id), so a
@@ -447,6 +462,12 @@ class HealthEvent(Base):
     medicine_cautions: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # quarantine-v2 round B, repair 5 (R8 (2), IR31): the quarantine drench's
+    # drug groups this record did not give because a medicine caution told the
+    # crew to leave the drug out, as the marks stood when the dose was saved
+    # (services/drench_exclusions; NULL: nothing was judged). A later scan, a
+    # cleared look or a corrected age never takes them back.
+    withheld_classes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     # The day the doses were given when later than the record's date (a pen
     # set saved under an earlier treatment's date); every medicine fact counts
     # from coalesce(dosed_on, date) + course_days - 1.

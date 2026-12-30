@@ -52,6 +52,8 @@ HISTORY_READERS: dict[str, str] = {
     "authority_notified_at, which a voided suspicion keeps",
     "app.api.animals.animal_profile": "the animal's health list and count keep voided records",
     "app.api.health._void_core": "the void reads its targets, voided or not, to refuse them",
+    "app.services.quarantine_treatments.voided_doses": "quarantine-v2 round B, repair 5: a wrong "
+    "dose is owed again from the day after its void, unless 'ask for it again' was unticked",
 }
 # Clause fragments whose caller's statement applies the live filter.
 FRAGMENTS: dict[str, str] = {

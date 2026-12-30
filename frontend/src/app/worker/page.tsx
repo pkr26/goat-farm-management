@@ -55,7 +55,7 @@ import {
 } from "@/lib/task-action-access";
 import { applyOptimisticTaskPatch } from "@/lib/task-optimistic";
 import { resolveTaskTitle } from "@/lib/task-title";
-import { treatmentHintKey } from "@/lib/task-treatment";
+import { recordLinkLabelKey, treatmentHintKey } from "@/lib/task-treatment";
 import { usePermissions, type PermissionsState } from "@/lib/use-permissions";
 import { cn, safeAppPath } from "@/lib/utils";
 import { saveOfflineShift } from "@/lib/worker-offline-shift";
@@ -276,7 +276,7 @@ export function DutyCard({
                 )}
                 data-testid={`treat-${task.id}`}
               >
-                <ExternalLink aria-hidden /> {t("worker.recordTreatment")}
+                <ExternalLink aria-hidden /> {t(recordLinkLabelKey(treatmentPath, "worker"))}
               </Link>
             ) : null}
           </>

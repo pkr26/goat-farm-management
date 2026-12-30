@@ -45,6 +45,8 @@ MortalityCauseStr = Literal[
     "OLD_AGE",
     "OTHER",
     "UNKNOWN",
+    "PUT_DOWN",
+    "CCPP_SUSPECTED",
 ]
 # Coded carcass-disposal vocabulary (husbandry standards). Re-declares
 # models.enums.DisposalMethod like every other wire Literal; the parity test
@@ -104,6 +106,10 @@ class AnimalCreateIn(StrictInputModel):
     historical_import_reason: PostgresText | None = Field(
         default=None, min_length=1, max_length=255
     )
+    # quarantine-v2 round B, repair 5 (R44, OD-19): what a New purchase is
+    # bought for. BREEDING_SIRE (a male only) keeps him for breeding from day 1,
+    # so his Johne's and brucellosis tests are asked with the others'.
+    purpose: Literal["FATTENING", "BREEDING_SIRE"] = "FATTENING"
 
     @model_validator(mode="after")
     def _source_fields_are_coherent(self) -> "AnimalCreateIn":
@@ -130,6 +136,12 @@ class AnimalCreateIn(StrictInputModel):
             )
         if self.weight_date is not None and self.weight_kg is None:
             raise ValueError("weight_date requires weight_kg")
+        if self.purpose == "BREEDING_SIRE" and (
+            self.sex != "M"
+            or self.source != "PURCHASED"
+            or self.historical_import_reason is not None
+        ):
+            raise ValueError("Only a male of a new purchase is bought for breeding")
         if self.current_bucket == "MALE_KIDS" and self.sex != "M":
             raise ValueError("Only male animals may enter MALE_KIDS")
         if self.current_bucket == "FOUNDATION" and self.sex != "F":
@@ -240,6 +252,10 @@ class WeightIn(StrictInputModel):
     notes: PostgresText | None = Field(
         default=None, max_length=255
     )  # weight_records.notes String(255)
+    # quarantine-v2 round B, repair 1 (IR11): a goat in quarantine re-weighed
+    # and confirmed, for a weight 3 times or a third of her reference (422
+    # WEIGHT_CONFIRM_REQUIRED otherwise).
+    weight_confirmed: bool = False
 
 
 class WeightRecordOut(BaseModel):
@@ -340,9 +356,27 @@ class StatusChangeIn(StrictInputModel):
     suspected_scheduled_disease: StrictBool = False
     suspected_disease: PostgresText | None = Field(default=None, max_length=120)
     authority_notified_at: PastOrTodayDate | None = None
+    # quarantine-v2 round B (R40 (3), R45 (1)): a slaughter-only goat's exit:
+    # CULLED to a licensed slaughterhouse, with the DVO's or slaughterhouse's
+    # reference; a put-down while she is pregnant or nursing a kid under 3
+    # months names the vet's or veterinary officer's order; a meat-only
+    # goat's meat sale (SOLD) the vet's certificate (repair 1). At most 200
+    # characters, so the note it heads (animals.status_notes, String(255))
+    # always keeps it whole.
+    removal_reference: PostgresText | None = Field(default=None, min_length=1, max_length=200)
+    cull_destination: Literal["LICENSED_SLAUGHTERHOUSE"] | None = None
 
     @model_validator(mode="after")
     def _death_escalation_fields_are_coherent(self) -> "StatusChangeIn":
+        if self.cull_destination is not None and self.new_status != "CULLED":
+            raise ValueError("cull_destination requires CULLED status")
+        if self.removal_reference is not None:
+            # quarantine-v2 round B, repair 1 (IR13): a meat-only goat's meat
+            # sale carries the vet's certificate reference too.
+            reference = self.removal_reference.strip()
+            if not reference:
+                raise ValueError("removal_reference cannot be blank")
+            self.removal_reference = reference
         if self.new_status not in {"SOLD", "CULLED"} and (
             self.sale_price is not None or self.buyer_name is not None
         ):
@@ -421,6 +455,10 @@ class AnimalProfileOut(BaseModel):
     # pen with no release coming is moved out first), so the profile offers
     # the pregnancy link for a quarantined doe only when this is true.
     awaits_batch_release: bool = False
+    # quarantine-v2 round B, repair 5 (OD-19 part 3): a Johne's suspect: a
+    # positive blood test of hers did not repeat (test_evidence.johnes_state).
+    # Sent only for a suspect, and only to a holder of health.view.
+    johnes_suspect: bool = Field(default=False, exclude_if=lambda suspect: suspect is False)
 
 
 from .health import HealthEventOut  # noqa: E402

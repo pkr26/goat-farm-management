@@ -24,6 +24,7 @@ from ..models import (
     AnimalStatus,
     BreedingOutcome,
     BreedingRecord,
+    Bucket,
     BucketMove,
     Farm,
     FarmMembership,
@@ -43,6 +44,7 @@ from ..schemas.breeding import (
     BreedingMethodStr,
     BreedingOutcomeStr,
     BreedingRecordOut,
+    PregnancyConfirmedByStr,
     PregnancyLossCauseWithSystem,
     ServiceOriginStr,
 )
@@ -50,8 +52,26 @@ from ..schemas.health import HealthEventOut, HealthEventProductOut
 from ..schemas.tasks import TaskOut
 from ..services.cadence import ECTOPARASITE_CHECK_ROUND_KEY, ectoparasite_check_display
 from ..services.medicines import event_products
+from ..services.quarantine_arrival import ARRIVAL_KEY, FINDING_VET_KEY
+from ..services.quarantine_treatments import treatment_record_link
+from ..services.quarantine_wants import EVIDENCE_ONLY_PROBLEMS
 from ..services.tasks import pending_release_displays, release_duty_display
-from ..services.tick_checks import FORM_LINKED_TITLE_KEYS, TICK_RECHECK_KEY, farm_tick_drug_for
+from ..services.test_results import (
+    FEVER_VET_KEY,
+    HERD_TEST_SAMPLE_KEY,
+    KID_SCOURS_VET_KEY,
+    RECORD_PREGNANCY_OWNER_KEY,
+    SAMPLE_FORM_KEYS,
+    SCAN_REVIEW_KEY,
+    SCHEDULED_SAMPLE_KEYS,
+    TREATMENT_STEP_SUBSTANCES,
+)
+from ..services.tick_checks import (
+    FORM_LINKED_TITLE_KEYS,
+    TICK_RECHECK_KEY,
+    TICK_RETREAT_KEY,
+    farm_tick_drug_for,
+)
 from ..utils import DEFAULT_BUSINESS_TIMEZONE, business_date, today
 
 # Display enrichment needs these loaded up front — async forbids lazy loads.
@@ -383,7 +403,40 @@ def task_action_url(task: Task) -> str | None:
         check_id = (task.title_args or {}).get("check_id")
         if isinstance(check_id, int) and not isinstance(check_id, bool):
             return f"/health/tick-checks/{check_id}"
+    # quarantine-v2 round B: a sample duty a result or a missed sample asked
+    # for closes only through the samples form; a finding's vet duty closes
+    # when the vet clears the goat's findings on the batch page. (The
+    # scheduled day-1, day-18 and day-30 steps keep their Done in round B:
+    # round C makes them form-only with the test conversion; they link their
+    # form through treatment_record_url.)
+    if task.title_key in ROUND_B_FORM_ONLY_KEYS:
+        return f"/health/samples?task_id={task.id}"
+    if task.title_key == FINDING_VET_KEY:
+        return _batch_page_url(task)
+    if (
+        task.title_key == SCAN_REVIEW_KEY
+        and (task.title_args or {}).get("problem") in EVIDENCE_ONLY_PROBLEMS
+    ):
+        # Repair 5 (IR39, IR40): only a recorded stage, a confirmed scan or the
+        # vet's cleared look ends these two, never a Done.
+        return _batch_page_url(task) or f"/animals/{task.animal_id}"
     return None
+
+
+def _batch_page_url(task: Task) -> str | None:
+    """The quarantine batch page opened on the duty's goat."""
+    batch_id = (task.title_args or {}).get("batch_id")
+    if isinstance(batch_id, int) and not isinstance(batch_id, bool):
+        # Its goat's row opens on the page.
+        named = f"&goat={task.animal_id}" if task.animal_id is not None else ""
+        return f"/health/quarantine/{batch_id}?task_id={task.id}{named}"
+    return None
+
+
+# quarantine-v2 round B (see task_action_url).
+ROUND_B_FORM_ONLY_KEYS: frozenset[str] = (SAMPLE_FORM_KEYS - SCHEDULED_SAMPLE_KEYS) | {
+    HERD_TEST_SAMPLE_KEY
+}
 
 
 # medicine-register (register CAL-BAKRID B: "Every injection or drench is
@@ -416,8 +469,28 @@ def task_treatment_record_url(task: Task) -> str | None:
     medicine-fu-01: never on a duty that closes through its own form (a tick
     recheck is a SPRAYING duty, but its page records the recount, not a
     treatment)."""
+    if (
+        task.title_key in SCHEDULED_SAMPLE_KEYS
+        and task.purchase_batch_id is not None
+        and task.status in (TaskStatus.DONE.value, TaskStatus.VERIFIED.value)
+    ):
+        # Repair 5 (IR38): a finished sample step still opens its samples: the
+        # laboratory answers days later.
+        return f"/health/samples?task_id={task.id}"
     if task.status != TaskStatus.PENDING.value or task_requires_form(task):
         return None
+    # quarantine-v2 round B: the scheduled form steps link their form (their
+    # Done stays in round B), and the treatment steps their treatment record.
+    if task.title_key == ARRIVAL_KEY and task.purchase_batch_id is not None:
+        return f"/health/quarantine/{task.purchase_batch_id}/arrival?task_id={task.id}"
+    if task.title_key in SCHEDULED_SAMPLE_KEYS and task.purchase_batch_id is not None:
+        return f"/health/samples?task_id={task.id}"
+    if task.title_key in TREATMENT_STEP_SUBSTANCES:
+        return treatment_record_link(task)
+    if task.title_key in (KID_SCOURS_VET_KEY, FEVER_VET_KEY, SCAN_REVIEW_KEY):
+        return _batch_page_url(task)
+    if task.title_key == RECORD_PREGNANCY_OWNER_KEY and task.animal_id is not None:
+        return f"/breeding?record_pregnancy={task.animal_id}"
     record_type = _TREATMENT_DUTY_TYPES.get((task.category, None)) or _TREATMENT_DUTY_TYPES.get(
         (task.category, task.title_key)
     )
@@ -433,6 +506,13 @@ def task_treatment_record_url(task: Task) -> str | None:
         ):
             record_type = "DEWORMING"
     params = f"create=1&type={record_type}"
+    args = task.title_args or {}
+    if task.title_key == TICK_RETREAT_KEY and args.get("left_out") and not args.get("released"):
+        # quarantine-v2 round B, repair 7: somebody left a goat of that pen out of
+        # the treatment that failed. The form lists the duty's own goats, and says
+        # who stays out and why.
+        pen = args.get("bucket") or Bucket.QUARANTINE.value
+        params += f"&bucket={quote(str(pen))}&duty={task.id}"
     if task.title_key == "kid_coccidiosis_check":
         params += f"&programme={quote(ANTI_COCCIDIAL_PROGRAMME)}"
     if task.category == TaskCategory.QUARANTINE.value and task.purchase_batch_id:
@@ -577,6 +657,8 @@ def breeding_out(br: BreedingRecord) -> BreedingRecordOut:
         # CHECK-constrained to models.enums.ServiceOrigin (ck_breeding_records_service_origin).
         service_origin=cast(ServiceOriginStr, br.service_origin),
         service_date_estimated=br.service_date_estimated,
+        # CHECK-constrained to models.enums.PregnancyConfirmedBy.
+        confirmed_by=cast("PregnancyConfirmedByStr | None", br.confirmed_by),
         external_sire_note=br.external_sire_note,
         external_sire_breed=br.external_sire_breed,
         # CHECK-constrained to models.enums.Bucket (ck_animals_current_bucket).

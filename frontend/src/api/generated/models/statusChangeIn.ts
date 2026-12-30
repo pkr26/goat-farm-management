@@ -26,4 +26,6 @@ export interface StatusChangeIn {
   suspected_scheduled_disease?: boolean;
   suspected_disease?: string | null;
   authority_notified_at?: string | null;
+  removal_reference?: string | null;
+  cull_destination?: 'LICENSED_SLAUGHTERHOUSE' | null;
 }

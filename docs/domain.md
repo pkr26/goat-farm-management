@@ -61,12 +61,285 @@ FOUNDATION"). A male released into `FOUNDATION` before this rule stays until the
 him to `MALE_KIDS` (`FOUNDATION → MALE_KIDS`, males only) or `BREEDING`; once those have
 gone, the `ck_animals_bucket_sex` constraint can carry the rule too.
 
+**Arrival check, results and bars (quarantine-v2 round B).** The day-1 arrival check
+(`POST /api/quarantine/batches/{batch_id}/arrival-inspection`, the form at
+`/health/quarantine/{batch_id}/arrival`) records every goat of the batch once: temperature
+(40.0 °C or more counts as fever; only a hot goat breathing fast with no other sign is taken
+again once cool, and only her re-take of 40.0 °C or more keeps the fever: a re-take sent for any
+other goat is refused, 422, so her first reading stands), FAMACHA, body condition,
+weight, the goat's own age (which sets her estimated birth date) and the findings. The findings
+start their follow-ups: ticks, lice or the signs of mange (itchy crusted skin) give the
+quarantine shed a skin treatment and its repeat 14 days later; itchy crusted skin gives a skin
+scraping too, and a positive one her own mange treatment; fever or pale eyes (the pale-eyelids
+finding, or a FAMACHA score of 4 or 5, the card's anaemic scores) give a blood smear, and a
+positive one the tick-fever treatment; fever gives a
+vet duty; orf, an abscess, lameness, foot rot or itchy crusted skin need the vet's clearance
+before the release; orchitis opens a brucellosis investigation. A bought goat of 3 weeks to 6
+months that scours gives the vet a visit the same day (`quarantine_kid_scours_vet`; one of unknown
+age is asked her age first); a footbath answered 'not done' is asked the next morning
+(`quarantine_footbath`); a 'no' to males apart asks for each intact male of 4 months or more to be
+penned apart while a female of 3 months or more is in the shed. A doe marked visibly late
+pregnant is treated as late pregnant (levamisole and the tick-fever drugs marked, no PPR, spot
+treatment only for ticks) whatever stage the seller gave, until evidence ends the look: an empty
+scan, a kidding or a loss since, a stage the vet or a scan gave, or the vet's own clearance of the
+look (a `LATE_PREGNANT` finding, which never holds the release). While her recorded stage is under
+day 100 the vet has a duty to say how far on she is. A treatment
+step is done only once a recorded treatment of its drug class covers every goat it lists (409
+`TREATMENT_RECORD_REQUIRED`), or a goat is left out with a reason: until a day, or of that treatment (the
+shed's repeat asks about her again, with the reason). A step whose every goat is left out closes at once;
+the batch page lists who is left out of what, and takes a wrong one back. Samples and results
+(`/api/health/test-results`, the form at `/health/samples`) record the dung counts, the
+day-30 serum and the pregnancy scans, and each result starts its own chain. A day-30 OPEN scan
+certifies a bought female open (transrectal, or transabdominal 45 days or more after her purchase,
+with the sexes kept apart at arrival and at the vet visit, and no conception after the purchase in
+her batch): her goat pox, held for a possible pregnancy, is then caught up in quarantine; a NOT
+SURE scan books a re-scan 14 days later. Every sample still at the laboratory can be reached at
+`/health/samples` ("Waiting for the lab"), whatever became of its duty, its goat or its batch. A positive or
+inconclusive RBPT opens a brucellosis investigation (the goat kept apart, the iELISA or CFT to
+confirm; two negative iELISA or CFT results 30 or more days apart close it, never two RBPTs); a
+confirmed positive gets a slaughter-only bar, a DVO report duty and a home-herd test, and every
+goat of the brucellosis cohort that shared the shed with her is retested 30 days after the last day they shared it. A Johne's positive gets the same kind of bar and report (each positive sample its own), and the other goats of
+her source flock are listed for the owner. Kids are meat only (`MEAT_ONLY_LITTER`) from birth,
+whether they are born before or after the result: a Johne's positive's or unconfirmed reactor's
+own kids, born anywhere since her purchase; every kid born in the quarantine ward before a
+confirmed Johne's positive left it, a pen-mate's too; and a ward-born kid of any other
+slaughter-only dam. The pens on the kid's own birth day decide where it was born, so a kidding
+entered late, or a dam's corrected pen move, changes nothing. Eggs still on the count after the
+re-drench give a meat-only bar: she is never released, and may be sold for meat out of
+quarantine after day 45 when slaughter is lawful. A voided result skips what it alone asked for
+and voids its bars and investigations. A bar or an open investigation refuses a service, a
+joining or a move into
+`BREEDING` (409 `BREEDING_BARRED`), and a goat of a purchase batch, male or female, waits until she
+or he is brucellosis negative since the purchase: a negative RBPT, or a reactor's case closed by its two
+negative iELISA or CFT results. A slaughter-only goat is never sold live: she leaves as CULLED to a licensed
+slaughterhouse with the DVO's or slaughterhouse's reference, or DEAD (`PUT_DOWN`), never while
+pregnant or with a kid under 3 months unless the vet or veterinary officer orders it (409
+`SLAUGHTER_ONLY`). A goat whose brucellosis case is open (a reactor or a suspect awaiting her
+confirmation), in quarantine or in the herd pens, leaves by the same rule while it is open: her
+live sale is refused (problem `INVESTIGATION_OPEN`). Only a slaughter-only goat's referenced cull
+passes a movement restriction or a recorded scheduled-disease suspicion: an open case never
+does, so a goat with an open case under such a restriction stays on the farm until its authorised
+clearance, or is put down (409 `MOVEMENT_RESTRICTED`). A meat-only goat's sale out of quarantine
+also waits for the brucellosis tests (problem `BRUCELLOSIS_PENDING`): a result of hers still at
+the lab, a test still asked of her (the day-30 visit, a confirmation, the cohort retest), or,
+while she is in the brucellosis cohort, a goat she shared the shed with that has an open case, a
+confirmed one while still in the shed, or brucellosis blood not read yet. No goat, in quarantine or in the herd pens, is sold while a
+Johne's result of hers is still at the lab (her own sample, or the owner's pool that names her)
+or a Johne's retest asks her (problem `JOHNES_PENDING`). Which exit each of these stops is one
+table, below. A positive Johne's ELISA with a negative
+PCR, her own or the owner's pool that named her, is retested with both; with no PCR read yet it
+asks her PCR, from the stored sample when that was kept frozen, and she waits for it. A goat whose
+ELISA was positive and whose PCR and both repeats were negative is a Johne's suspect: her page and
+the batch page say so, and both tests are asked again 6 months after her release. Until the
+per-goat release is built, a pending result, an open investigation, a release-forbidding bar or
+an uncleared finding holds the whole batch's release.
+
+**One settle step (quarantine-v2 round B, repair 5).** Nothing in round B is a one-shot effect of
+the first write. Every record, result, void, correction, move, departure, skip and leave-out only
+stores its facts; then `settle_quarantine` (`services/quarantine_settle`) reads the live evidence
+again, works out what each goat still needs (`services/quarantine_wants`, from the facts
+`services/quarantine_facts` loads) and makes the open duties say exactly that. The 5-minute sweep
+runs it once per farm that has anything in quarantine. The same facts give the same duties whatever order they were typed in and
+however often they were corrected; run twice it changes nothing.
+
+- *A duty's goats.* A duty lists every cause that asks for it (`title_args.sources`) and is judged
+  goat by goat, and test by test for a sample. A goat it no longer needs is taken off; one nobody
+  needs closes, DONE when it was answered (naming only the goats that were), else skipped by the
+  system with the reason ("The record or result that asked for it was corrected"). A treatment
+  whose goats are all treated waits for the crew's Done, and the first sweep of the next day closes it: a
+  tablet's Done that arrives after that is accepted. Until then its words and its form name only the goats
+  still to be treated (`title_args.treated_ids`: those that were). One whose goats were all left out closes at
+  once, in the words of whoever left them out (`closure` `left_out`). A duty a manager sent back is never closed.
+  No duty is linked to a goat that is not ACTIVE. An overdue duty is never moved by a sweep.
+- *What a person decided.* A skip with a reason, a leave-out and a vet duty's Done answer the
+  FACTS the duty named, never a row: the same result entered again asks nothing, another outcome
+  or a new finding does. A leave-out may put a goat off to a day (`again_on`); she is then asked
+  on it, alone or with the shed while its own treatment is still open, and may be put off again, to a
+  later or an earlier day, or left out: the last word about her stands. Once the shed had the treatment, a manager
+  may leave out the last goat put off from it. Unticking "Ask for this again" in the void dialog is such a decision too.
+- *A leave-out holds from the moment it is saved* (repair 7, `services/leave_outs`). No duty, title, list or form asks
+  for her from then on, whichever duty or form it is: the pen's or batch's own form starts without her tick, and the
+  medicine check says who was left out of the treatment a record gives (note `LEFT_OUT`). A dose given after the
+  word overtakes it, as does one of the same day when it is the treatment she was left out of; a goat may be left out
+  of the repeat on the day of her first. Parasites a new load brings before the shed was dipped join the same dip,
+  and she stays out of it; a goat put off waits for her day whatever is found meanwhile. The
+  leave-out route takes a leave-out back when it is sent again with a day, today at the earliest, on a closed duty
+  too; who had left her out, when and why stays on the duty (`taken_back`).
+- *A sample that gave no answer* (missed, unreadable, voided) leaves its ask unanswered: it is
+  asked again once, the next day, and goes when the ask itself goes (the finding cleared, the goat
+  out of the shed, a kidding, her own age under 6 months).
+- *Goats that left.* The samples form and the arrival check take the goats that were in the shed
+  on the day of the work; one that left since may be entered, never must be. A sample duty of
+  several goats keeps the ones that left (`title_args.gone_ids`), and one the app closed because its
+  goats left still takes a sample taken by the day they left (`late_until`); "Waiting for the lab"
+  lists those duties for a month. A check that is
+  voided and entered again keeps what was seen on a goat that left and is not on the new form.
+- *Locks.* Each quarantine write of a farm takes the farm's ward lock (`lock_quarantine`) after its
+  goats and before any batch or duty row (a tick recheck of the quarantine pen or of a batch: before the check);
+  the sweep only tries it. The settle step never waits for
+  a row it does not hold, a goat's, a duty's or a breeding record's: a duty, case, bar or pregnancy it
+  could not write is written by the next one.
+
+**The chains it reads.**
+
+- *Brucellosis case* (`services/brucellosis_case`). Each goat's case is replayed in date order
+  from her live serum results, her live orchitis findings and her departure. An RBPT positive or
+  inconclusive (or an inconclusive iELISA or CFT) makes her a test reactor; on one serum the
+  iELISA or CFT decides over the RBPT; an unreadable test is no result. A reactor's case closes NEGATIVE on two negative iELISA or
+  CFT results 30 or more days apart, both on or after her first reactor result and after any
+  inconclusive confirmation; a later RBPT positive never restarts the count. A reactor that shared
+  the shed with a goat the LABORATORY confirmed positive is not cleared so: her case closes
+  POSITIVE (one named switch, `REACTOR_BESIDE_A_CONFIRMED_CASE_IS_POSITIVE`; a register contradiction, see
+  [Clinical sign-off](clinical-signoff.md)). An orchitis case
+  (a hard, swollen or uneven testicle, male only) is a suspect: it closes on two negative serum
+  tests 30 or more days apart, the later one an iELISA or CFT, and the vet's clearance of the
+  finding is still needed. A positive confirmation closes it POSITIVE and ends the replay; a goat that leaves with it
+  open closes it LEFT_HERD. A known false-positive reactor's next case closes on one negative
+  confirmation. The case asks one test at a time (RBPT now for a suspect, the confirmation on or
+  after the trigger, the second one 30 days after the first), her keep-apart duty, and for a
+  positive the DVO report and home-herd test, once per positive sample. A suspect's second blood names
+  the RBPT and, on the same serum, one of iELISA and CFT (422 without either; an RBPT read with its row
+  may stand alone, and the case then asks the confirmation). Blood of hers from that day on that is still at the
+  laboratory is waited for, whichever duty took it. `is_reactor_case` is the only reactor test
+  (the batch page's label, never the investigation's kind).
+- *Cohort and home herd.* A goat confirmed positive, or that left the herd with her case open, has
+  every goat of the cohort that shared the shed with her retested, 30 or more days after the last
+  day they shared it, whichever load each came with, in the shed or released since (her duty is
+  then her own, `herd_test_sample`). A kid born in the shed, or a herd goat isolated there, too young
+  on that day is bled at 6 months: no purchase asks its first test, and it may not be bred before
+  it. The home-herd test (`services/home_herd`) lists on the sampling
+  day the active females of 6 months or more (or of unknown age) and breeding males of the herd
+  pens; there is at most one open per farm, a doe that kidded or lost her kids within 30 days is
+  asked on her own day 30, and on a farm with nobody to bleed the next sweep closes it for every
+  positive it names, and no sweep makes another.
+- *Worm-count story* (`services/quarantine_counts`). The story reads every batch the farm bought
+  on the same day, whether or not a goat of it is still in the ward (repair 2): a batch that
+  emptied keeps its goats' counts, so its failing count still re-drenches the others and a goat's
+  count after the re-drench still decides her bar. A count is valid 14 days or more after her
+  latest count-moving drench (a flukicide-only drench moves no floor); a sample before that floor
+  is refused (422 `SAMPLE_NOT_DUE` with the day it is due). A valid positive count fails only a
+  goat that had her four-drug quarantine drench before it: one never drenched is owed that drench,
+  not a re-drench. Her re-drench is her first such drench on or after the failing sample's day, never
+  her first four drugs whenever they were given (the re-drench step's list reads the same rule); her
+  first valid count 14 days after it, if positive, makes her meat only
+  (`EGGS_AFTER_REDRENCH`), also when it is resulted or corrected after she left the ward. Every
+  goat owed a count has exactly one count ask
+  (the after-re-drench count, else a catch-up, or the day-18 step while it is open), moved when a
+  later drench moves her floor; the day-18 step itself falls on the first day a goat of the batch can be counted. A goat marked 'no
+  sample today' is asked again the next day on an ask of her own, also while the first one waits
+  for the others. Only a person's skip of a count ask stands in for her count (never for one whose
+  pot was taken through it), and a
+  bare Done of the day-18 step with no row ever saved through it decides the first counts of the
+  goats due by the day it was tapped
+  (never the counts after a re-drench); a Done after part of the form, or the form's own close, is
+  no decision about a goat with no sample through it.
+- *Drench chains* (`services/quarantine_drench_chains`). The fluke drench (triclabendazole only)
+  stands while a pre-drench pooled baseline found Fasciola eggs, or as a presumptive fluke drench
+  when no pooled sample from before the first drench has its liver fluke count: none was taken,
+  it was spoiled, or it was resulted without the sedimentation's Fasciola eggs per gram, since a
+  strongyle count alone says nothing about fluke (owner-skippable; the pooled sample is accepted
+  only until the first drench, 422 `SAMPLE_TOO_LATE` after it; on the drench day the form asks
+  whether the dung was taken before it, 422 `POOL_BEFORE_DRENCH_REQUIRED`). A Bakrid sale male is left out of the
+  presumptive drench and owed it once eggs are found. A pooled re-sample still open
+  never holds that drench back; a day-1 duty nobody has answered counts as missed 14 days after
+  the first drench (day 18), when a pooled re-sample still open is closed. The re-drench falls on
+  the latest of day 25, the result's day and the first day a goat of the batch that is still owed it is
+  21 days past her last closantel or oxyclozanide; a goat whose first four drugs are under 14 days old
+  is left out of it (`FIRST_DRENCH_RECENT`) and her own count decides. Once every goat it could list had
+  the drench on her own page, the batch's duty closes by itself ("Given since", on the day of the last of
+  those doses) or is never made, and a goat only her last closantel kept off it gets a duty of her own on
+  the day she is clear. Amphistome eggs on the
+  baseline swap closantel for
+  oxyclozanide on the re-drench (never both). A goat still owed one of these once the batch's duty is done (not
+  drinking, voided, a failing count of her own) is on one catch-up per drench and day, never on
+  the other conditional drench's day.
+- *Drugs a mark keeps from a goat* (`services/drench_exclusions`). A drug left out for a mark of the
+  app counts as given, so she is not asked the drench again. The marks are the medicine check's own
+  (`services/medicines`): there is no second list. The groups withheld are stored on the record
+  (`health_events.withheld_classes`), so a later scan or a corrected age never takes a correct
+  drench back.
+- *Treatment evidence* (`services/quarantine_treatments`). A treatment step's Done needs, for
+  every goat it lists, a live farm record of its evidence: an
+  acaricide or lousicide for the skin steps, the vet's ivermectin injection for mange (a drench
+  by mouth does not count; a record with no route is voided and recorded again), a tick-fever
+  drug matching the smear's organism; a repeat counts only a dose 14 or more days after her own
+  last one that worked. The refusal names each goat's need. Only the owner leaves a goat out of a mange or
+  tick-fever step. The same kind of drug again within 14 days is refused until the vet's order is
+  ticked (409 `RECENT_DOSE`, with the next good day).
+- *The shed's skin treatment* (`WARD_STEP_KEYS`). Each goat's course is her own: every goat that
+  shared the shed with the parasites is treated twice, 14 or more days apart, counted from her own
+  live doses; a dose whose tick recheck FAILED never counts. Goats first treated within a week of each
+  other are one round and have their second together, 14 days after the last of them; one treated later
+  is a round of her own and never moves theirs. A leave-out answers one treatment: a goat left out of the
+  first is asked about again at the shed's repeat. The duty names her (`title_args.left_out_before`, with
+  the day and the reason), her form starts without her tick, and Done waits until she is treated or left out there
+  too (need `LEFT_OUT_BEFORE`), which ends her course. A duty for every goat in the shed says whom to leave out. One open duty for
+  the whole shed names them, linked to a batch with goats there; a second load found with parasites
+  is treated at once while the goats already treated wait for their own 14 days, and a kid born in
+  the shed joins the next round. While it or its repeat is
+  open no batch is released, and it shows on every batch's page. A herd goat isolated in the shed is
+  treated with it, on a duty of her own when she is the only one left. A cause the vet cleared, or that was
+  corrected, asks nothing more.
+- *A treatment the ticks survived* (repair 7). A FAILED recheck of the quarantine pen or of a batch has the shed's own
+  duty ask that treatment again: one dip owed is one duty. It names the goats of the failed treatment (the test dip of
+  the day before and a second set of the next day included, when no recheck of their own judges them), those that
+  came since and had none, and never one left out of it. It is due the day the ticks were found alive, never
+  within 14 days of a dose that worked, and says which drug failed and which to use (`title_args` `failed`,
+  `failed_on`, `next`, `retreat`; the shed's other skin duties name the next drug too). Where no skin course reaches
+  those goats (the arrival check found no parasite, or its finding was voided), one `tick_retreat` duty asks the shed
+  (`services/shed_retreat`), carries the leave-outs on, and gives way to the shed's own duty.
+- *Her pregnancy* (`services/quarantine_pregnancy`). A scan in quarantine replaces a seller's or an
+  estimated date of the same pregnancy (a difference of 8 days or less moves nothing), and its void
+  gives back what a person had recorded. One that puts her more than 8 days EARLIER than the record,
+  the arrival look or another scan changes no date until it is confirmed ("Is 35 days right?"); two
+  scans that disagree, or a date her records refuse, go to the vet. The vet corrects an estimate, or
+  closes it as wrong with no loss recorded, from the batch page
+  (`POST /api/breeding/{record_id}/correct-estimate`). Her pre-kidding duties and pen follow the
+  date.
+- *Weights* (`services/weights`). No writer stores a weight over 150 kg. A quarantine goat's
+  weight 3 times or a third of her reference (her earlier weight, the batch average, else the
+  Osmanabadi weight for her age) is refused until she is weighed again and it is confirmed (422
+  `WEIGHT_CONFIRM_REQUIRED`); every dose line names where its weight came from.
+- *Floors and windows.* A day-30 OPEN scan certifies only from quarantine day 30; a meat-only
+  goat's slaughter or meat sale follows the PCA (Slaughter House) Rules 2001 r. 3(2) by her known
+  facts (never pregnant, with a kid under 3 months or under 3 months old) and needs the vet's
+  certificate where her age or pregnancy is unknown (409 `SLAUGHTER_ONLY`).
+
+**One exit rule** (`services/exits`). Every path that releases, sells, culls, breeds or suggests a
+goat reads one table, by the days two goats shared the shed, never by the purchase date:
+
+| Code | Meaning | Release | Leaves alive for money | Bred |
+| --- | --- | --- | --- | --- |
+| a bar's own reason | a live breeding bar | as the bar says | slaughter-only refused; meat-only when slaughter is lawful | refused |
+| `INVESTIGATION_OPEN` | her own brucellosis case is open | refused | refused | refused |
+| `BRUCELLOSIS_PENDING` | her blood is at the laboratory, or a test is asked of her for a finding, a case, a shed mate or a failed sample | refused | refused | refused |
+| `GROUP_BRUCELLOSIS` | a goat of the cohort that shared the shed with one whose case is open or confirmed, or whose brucellosis blood is unread | refused while that goat is in the shed, or left with her blood unread | refused from the shed | refused until that goat is cleared, or her own test 30 or more days after the last shared day is negative |
+| `JOHNES_PENDING` | a Johne's result at the laboratory, or a Johne's retest asked | refused | refused | refused |
+| `SIRE_RBPT_REQUIRED` | a goat of a purchase batch, male or female, with no negative brucellosis test since the purchase | allowed | allowed | refused |
+
+A cull is no way round a refused sale: a goat the table refuses, with a price typed or not, leaves
+only to a licensed slaughterhouse with its reference, or is recorded dead or put down (409
+`SLAUGHTER_ONLY`, problem `DESTINATION_REQUIRED`). A plain cull stays possible for a goat only the
+45-day fence holds, and no price can be put on it afterwards (409 `CULL_NOT_PRICED`). A refused
+service says what to do: test first, then enter a mating that already happened with its real date. The
+owner alone records one with a goat nobody will test (`already_happened`): it changes no bar, and
+both goats are then asked their blood test. A doe refused for breeding gets no re-breeding prompt until
+the refusal ends.
+
+**Who may skip a quarantine duty** (`services/tasks.skip_rule`, mirrored in
+`frontend/src/lib/task-action-access.ts`). Nobody skips a scheduled step while the batch has a goat
+in quarantine, a brucellosis or Johne's test (the herd goat's own and the home herd's included), the
+vet's look a release waits for, or a report to the veterinary officer (409 `SKIP_NEVER`, saying what
+to do instead). Every other step the arrival check, the counts or the laboratory made is the
+owner's to skip, with a reason (409 `SKIP_OWNER_ONLY` for anyone else).
+
 **Three ways in.** The Add animal dialog has three entry modes:
 
 - **New purchase (arrives into quarantine)**: a goat bought now. It gets a one-head
   purchase batch, the 45-day protocol from its purchase date and, when priced, an
   `ANIMAL_PURCHASE` expense; it starts in `QUARANTINE`. A goat bought in the last 45 days
-  belongs here with its real purchase date, so its quarantine is tracked.
+  belongs here with its real purchase date, so its quarantine is tracked. A male bought to breed
+  with is marked so here: his brucellosis and Johne's tests then start with his quarantine.
 - **Already on the farm – bought earlier** (owner only): an owner-attested historical
   import, `PURCHASED` with a required reason, into the production bucket the owner
   chooses. No batch and no quarantine protocol; an optional price books an
@@ -93,7 +366,7 @@ had started" when something had, and the departure reasons when the batch has no
 left in the herd. Kids born in quarantine keep the day-45 release pending: it still moves
 them on. The mirror correction, moving one of the batch's animals back into `QUARANTINE`,
 reopens the duties closed while nothing had been worked, in the same request; a duty
-closed after work had started, or skipped by a user, keeps the animal out. A batch duty
+closed after work had started, or skipped by a user, keeps the animal out. A scheduled batch duty
 can be skipped by hand only once nobody of the batch is left in quarantine. Batches
 stranded by a correction before this rule are closed once by
 `backend/scripts/close_stranded_quarantine_protocols.py` (see
@@ -476,11 +749,15 @@ vaccination or deworming duty chooses it.
   trimmed from it while it stays open. The catch-up planner (`services/quarantine_plan`)
   books a goat left out of a step on the first handling day the one deferral rule allows
   her, judged on the facts that day will have (a pending drench or ET-containing ask, a
-  hold, her age); an owed drench (a goat not drinking) is booked for the next day, and
+  hold, her age). The planner and every record form read a goat's coming drench from one
+  place (`coming_drenches` in `services/quarantine_steps`): a fluke drench or a re-drench whose
+  day has passed still counts, as due today, until it is given or the owner skips it, and a goat only her last
+  closantel keeps off the shed's re-drench counts the day of her own. An owed drench (a goat not drinking) is booked for the next day, and
   that booking keeps its day (due on it, shown overdue once missed, never moved on by a
   later sweep, repair 2), and
   when the owner skips that catch-up the vet gets a duty to decide her doses ("Vet: … owes
-  … decide her doses") and no drench is booked for her again; one row has one owner, so a
+  … decide her doses"; its Done, or the owner's skip of it, answers for those programmes once and
+  for all) and no drench is booked for her again; one row has one owner, so a
   goat ticked "Not drinking" twice running reaches the vet. FMD waits 7 days after an ET,
   ET + TT, tetanus or Black Quarter dose, and for an ET-containing dose listed for her (an
   ET follow-up, an ET + TT step still owed), but never for a tetanus follow-up
@@ -825,9 +1102,12 @@ pen. A quarantine batch's tick treatment is checked the same way. Its tick dutie
 batch but are not duties of its quarantine protocol, so they never hold its release as the
 protocol's own duties do, nor the owner's correction out of quarantine, and the manager can
 skip a recheck whose days have passed; whether ticks hold a batch's release is the quarantine
-protocol's own rule. A batch's failure re-treats the batch while its treated goats are in
-quarantine, and the pens they are in once they have left it, never a late-pregnant or kidding
-pen, whose does are spot-treated; a batch re-treat still open when the batch leaves quarantine
+protocol's own rule. A failure of the quarantine pen's or a batch's treatment re-treats its goats where they
+are: in the quarantine shed by the shed's own skin treatment, which holds the release like any other
+(see 'A treatment the ticks survived' above), and the pens they are in once they have left it by those pens'
+own re-treat duties, which name who was left out of the failed treatment, never a late-pregnant or kidding
+pen, whose does are spot-treated (with all of them in such pens, the duty names their batch, never the
+quarantine pen another load may stand in by then); a batch re-treat still open when the batch leaves quarantine
 is done on the pens its goats went to. Each goat's dose basis is stored with the product it
 came from. The values are the checked tables of [Clinical sign-off](clinical-signoff.md).
 

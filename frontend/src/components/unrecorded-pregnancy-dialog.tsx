@@ -35,6 +35,7 @@ import {
   BreedingCandidatePicker,
   departedOnOf,
   effectiveDobOf,
+  looksLatePregnantOf,
   pregnancyFactsOf,
   tagNumberOf,
 } from "@/components/breeding-candidate-picker";
@@ -83,6 +84,12 @@ export interface PregnancyDoePrefill {
 
 type SireMode = "offFarm" | "herd";
 
+/** quarantine-v2 round B, repair 5 (IR39): whose word the stage rests on. Only
+ * the vet's own look or a scan ends the arrival check's "late in pregnancy"
+ * look (no PPR vaccine, no levamisole); the seller's word never does. */
+const CONFIRMED_BY = ["SELLER_WORD", "VET", "SCAN"] as const;
+type ConfirmedBy = (typeof CONFIRMED_BY)[number];
+
 export function UnrecordedPregnancyDialog({
   open,
   onOpenChange,
@@ -114,6 +121,7 @@ export function UnrecordedPregnancyDialog({
   const [foetalAge, setFoetalAge] = useState("");
   const [confirmedOn, setConfirmedOn] = useState(today);
   const [kidCount, setKidCount] = useState("");
+  const [confirmedBy, setConfirmedBy] = useState<ConfirmedBy | null>(null);
   const [sireMode, setSireMode] = useState<SireMode>("offFarm");
   const [sireNote, setSireNote] = useState("");
   const [sireBreed, setSireBreed] = useState("");
@@ -151,6 +159,7 @@ export function UnrecordedPregnancyDialog({
           purchaseDate: prefillCandidate.purchase_date ?? null,
           currentBucket: prefillCandidate.current_bucket ?? null,
           effectiveDob: prefillCandidate.effective_dob ?? null,
+          looksLatePregnant: prefillCandidate.looks_late_pregnant === true,
         } as RemotePickerOption)
       : null;
   const effectiveDoeId = doeId || (prefillOption?.value ?? "");
@@ -232,8 +241,14 @@ export function UnrecordedPregnancyDialog({
   const youngDoeKey = youngDoeMonths !== null ? `${effectiveDoeId}:${estimate}` : null;
   const youngDoeChecked = youngDoeKey !== null && youngDoeCheckedFor === youngDoeKey;
   const youngDoeUnchecked = youngDoeKey !== null && !youngDoeChecked;
+  // Repair 5 (IR39): while her arrival look stands, whose word her stage is
+  // decides whether the look ends, so it is never left unsaid.
+  const wordError =
+    looksLatePregnantOf(effectiveDoeOption) && confirmedBy === null
+      ? t("breeding.pregnancy.validation.confirmedBy")
+      : null;
   const hasErrors = Boolean(
-    doeError || modeInputError || estimateError || confirmedError || buckError || youngDoeUnchecked,
+    doeError || modeInputError || estimateError || confirmedError || buckError || wordError || youngDoeUnchecked,
   );
 
   const preview =
@@ -259,6 +274,7 @@ export function UnrecordedPregnancyDialog({
     setFoetalAge("");
     setConfirmedOn(farmToday());
     setKidCount("");
+    setConfirmedBy(null);
     setSireMode("offFarm");
     setSireNote("");
     setSireBreed("");
@@ -282,6 +298,7 @@ export function UnrecordedPregnancyDialog({
             estimated_service_date: estimate,
             confirmed_on: confirmedOn,
             ...(kidCount ? { kid_count: Number(kidCount) } : {}),
+            ...(confirmedBy !== null ? { confirmed_by: confirmedBy } : {}),
             ...(namesHerdBuck
               ? { buck_id: Number(buckId) }
               : {
@@ -389,6 +406,42 @@ export function UnrecordedPregnancyDialog({
               {shown(confirmedError) && (
                 <p role="alert" className="text-sm text-destructive">
                   {confirmedError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>{t("breeding.pregnancy.confirmedByLabel")}</Label>
+              <div
+                role="radiogroup"
+                aria-label={t("breeding.pregnancy.confirmedByLabel")}
+                aria-describedby="pregnancy-confirmed-by-hint"
+                className="grid gap-2 sm:grid-cols-3"
+              >
+                {CONFIRMED_BY.map((value) => (
+                  <label
+                    key={value}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg border p-2.5 text-sm transition has-[input:checked]:border-primary"
+                  >
+                    <input
+                      type="radio"
+                      name="pregnancy-confirmed-by"
+                      value={value}
+                      data-testid={`pregnancy-confirmed-by-${value}`}
+                      checked={confirmedBy === value}
+                      onChange={() => setConfirmedBy(value)}
+                      className="accent-primary"
+                    />
+                    {t(`breeding.pregnancy.confirmedBy.${value}`)}
+                  </label>
+                ))}
+              </div>
+              <p id="pregnancy-confirmed-by-hint" className="text-xs text-muted-foreground">
+                {t("breeding.pregnancy.confirmedByHint")}
+              </p>
+              {shown(wordError) && (
+                <p role="alert" data-testid="pregnancy-confirmed-by-error" className="text-sm text-destructive">
+                  {wordError}
                 </p>
               )}
             </div>

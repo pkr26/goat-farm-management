@@ -53,6 +53,15 @@ A guard on the walk's way makes an item EXCUSED before an overdue
 ET-containing ask holds FMD undated (repair 2, I11): as of the latest plan
 run, the dose cannot be given in quarantine.
 
+Round B (R20), repair 1 (IR12): a stored row of a possible-pregnancy guard
+(REJUDGED_GUARDS) stays a guard verdict (EXCUSED, owed after release, I11)
+unless she has a certifying OPEN scan (test_results.certifying_open_scans:
+the only in-quarantine exception, R20 (3)), or, under her current facts, the
+row's own reason no longer held on the row's own day (her age corrected):
+only then does the walk judge the guard live and book her goat pox (or PPR)
+catch-up on a later handling day. A kidding or any later end of the guard
+leaves the dose owed after release.
+
 ``ensure_catch_ups`` writes the plan: first the goat-list steps' own closure
 rule (quarantine_steps.settle_goat_list_steps), then one goat-list step per
 catch-up key and day, merging goats, re-dating or closing the untouched steps
@@ -74,14 +83,12 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
     MAX_TASK_TITLE_LENGTH,
     Animal,
-    AnimalStatus,
-    Bucket,
     DeferralReason,
     Farm,
     PurchaseBatch,
@@ -111,10 +118,12 @@ from .quarantine_steps import (
     ET_BOOSTER_MIN_DAYS,
     add_goat_list_step,
     batch_duty_list,
+    coming_drenches,
     drench_age_from,
     farm_drench_doses,
-    full_combination,
     listed_animal_ids,
+    lock_quarantine,
+    protocol_drench,
     quarantine_dob,
     quarantine_goats,
     set_step_goats,
@@ -173,6 +182,17 @@ GUARD_REASONS: frozenset[DeferralReason] = frozenset(
         DeferralReason.BAKRID_FMD,
         DeferralReason.BAKRID_VACCINE,
         DeferralReason.PPR_LATE_PREGNANCY,
+        DeferralReason.PPR_POSSIBLE_PREGNANCY,
+        DeferralReason.LIVE_VACCINE_POSSIBLE_PREGNANCY,
+    }
+)
+# quarantine-v2 round B (R20): the possible-pregnancy guards end in
+# quarantine when a day-30 OPEN scan certifies her open
+# (test_results.certifying_open_scans lifts the purchase clause), so a
+# stored row with one of them is no verdict: the walk re-judges it on each
+# handling day, and finds the guard again while it still holds.
+REJUDGED_GUARDS: frozenset[DeferralReason] = frozenset(
+    {
         DeferralReason.PPR_POSSIBLE_PREGNANCY,
         DeferralReason.LIVE_VACCINE_POSSIBLE_PREGNANCY,
     }
@@ -257,11 +277,13 @@ class GoatPlanFacts:
     protocol drench given; ``pending_clostridial``: the clostridial asks the
     one rule reads for her, to the plan's horizon (her own duties, the
     batch's steps that list her other than the planner's own untouched
-    bookings, open rounds); ``pending_drench``: the due dates of the PENDING
-    drench steps listing her (the planner's own untouched bookings left
-    out: the run books them again); ``drench_booked``: the due date of the
-    planner's own untouched drench booking naming her (INV7, repair 2: her
-    owed drench's day is reckoned once, so that booking keeps its day);
+    bookings, open rounds); ``pending_drench``: the days she is still to be
+    drenched by the PENDING drench steps (quarantine_steps.coming_drenches:
+    today at the earliest for one that is overdue, and her own re-drench after
+    the shed's; the planner's own untouched bookings left out: the run books
+    them again); ``drench_booked``: the due date of the planner's own untouched
+    drench booking naming her (INV7, repair 2: her owed drench's day is
+    reckoned once, so that booking keeps its day);
     ``covered_off_schedule``: the items of ``covered`` a step other than a
     scheduled one lists her for (a follow-up, a catch-up something was
     recorded on): that step is the dose's duty, which the R26 pull-forward
@@ -392,6 +414,10 @@ def _walk(
         if day < floor or (last is not None and day > last):
             continue
         if item == DEWORMING:
+            if day in goat.pending_drench:
+                # Repair 5: never on the day of another drench of hers (the
+                # fluke drench): two drenches on two days (Q18).
+                continue
             return _Walk(day)
         if item in _FMD_ITEMS and day == batch.et_day:
             continue
@@ -481,6 +507,27 @@ def _drench_owed_now(goat: GoatPlanFacts, business_day: date) -> bool:
     )
 
 
+def _rejudged(goat: GoatPlanFacts, item: str, row: RowFacts) -> bool:
+    """IR12: whether a stored guard's row is re-judged live: under her current
+    facts its own reason did not hold on its own day (repair 5, every guard: a
+    quiet period reckoned from a wrong date, a late-pregnancy look the vet
+    cleared, a Bakrid male whose age was corrected), or, for a
+    possible-pregnancy guard, she has a certifying OPEN scan (R20 (3)).
+    Otherwise the row is the guard's verdict (EXCUSED, owed after release): an
+    open scan after a kidding or loss reopens nothing (I11)."""
+    reason = DeferralReason(row.reason)
+    if reason not in GUARD_REASONS:
+        return False
+    if reason in REJUDGED_GUARDS and goat.facts.certified_open_scans:
+        return True
+    programme = _RULE_PROGRAMME.get(item)
+    day = row.deferred_on
+    found = vaccine_deferrals.all_deferrals(
+        replace(goat.facts, today=day), programme, day, ListKind.BATCH
+    )
+    return not any(deferral.reason.value == row.reason for deferral in found)
+
+
 def goat_dose_plan(goat: GoatPlanFacts, batch: BatchPlanFacts) -> dict[str, PlanItem]:
     """The goat's plan, {item: PlanItem}, in PLAN_ORDER (pure)."""
     plan: dict[str, PlanItem] = {}
@@ -564,10 +611,7 @@ def goat_dose_plan(goat: GoatPlanFacts, batch: BatchPlanFacts) -> dict[str, Plan
             else:
                 item_of(item, PlanState.OWED, reason=walk.waits.value)
         elif walk.day is None:
-            if item == DEWORMING:
-                item_of(item, PlanState.NOT_APPLICABLE, reason="AFTER_DAY_25")
-            else:
-                item_of(item, PlanState.OWED, earliest=earliest, reason="UNPLANNABLE")
+            item_of(item, PlanState.OWED, earliest=earliest, reason="UNPLANNABLE")
         else:
             item_of(item, PlanState.OWED, earliest=earliest, planned_on=walk.day, reason=reason)
             if item == DEWORMING:
@@ -578,20 +622,44 @@ def goat_dose_plan(goat: GoatPlanFacts, batch: BatchPlanFacts) -> dict[str, Plan
     def from_rows(item: str, fallback: date | None, fallback_reason: str | None) -> None:
         """An item a step left her out of: by its rows (a guard: EXCUSED;
         otherwise booked from the latest of their give_from, or their day
-        when undated, INV9: re-judged live), else from ``fallback``."""
+        when undated, INV9: re-judged live), else from ``fallback``. A
+        guard's row that did not hold (``_rejudged``) counts by its day only:
+        the walk judges her live."""
         if item in goat.skipped:
             item_of(item, PlanState.OWED, reason="OWNER_SKIPPED")
             return
         rows = goat.rows.get(item, ())
         if rows:
-            guard = next((row for row in rows if DeferralReason(row.reason) in GUARD_REASONS), None)
+            guard = next(
+                (
+                    row
+                    for row in rows
+                    if DeferralReason(row.reason) in GUARD_REASONS
+                    and not _rejudged(goat, item, row)
+                ),
+                None,
+            )
             if guard is not None:
                 item_of(item, PlanState.EXCUSED, earliest=guard.give_from, reason=guard.reason)
                 return
-            start = max(row.give_from or row.deferred_on for row in rows)
-            latest = max(rows, key=lambda row: (row.give_from or row.deferred_on, row.deferred_on))
+
+            def row_day(row: RowFacts) -> date:
+                if _rejudged(goat, item, row):
+                    return row.deferred_on
+                return row.give_from or row.deferred_on
+
+            start = max(row_day(row) for row in rows)
+            latest = max(rows, key=lambda row: (row_day(row), row.deferred_on))
             if fallback is not None:
                 start = max(start, fallback)
+            rejudged = [row for row in rows if _rejudged(goat, item, row)]
+            floor = max(start, batch.today)
+            if rejudged and not any(day >= floor for day in batch.handling_days()):
+                # No handling day left to re-judge it on: the guard's stored
+                # verdict stands (owed after release).
+                stored = max(rejudged, key=lambda row: row.deferred_on)
+                item_of(item, PlanState.EXCUSED, earliest=stored.give_from, reason=stored.reason)
+                return
             book(item, start, latest.reason)
             return
         if fallback is not None:
@@ -607,14 +675,27 @@ def goat_dose_plan(goat: GoatPlanFacts, batch: BatchPlanFacts) -> dict[str, Plan
     elif DEWORMING in goat.skipped:
         item_of(DEWORMING, PlanState.OWED, reason="OWNER_SKIPPED")
     elif goat.drench_from is not None and goat.drench_from > batch.day(QUARANTINE_DRENCH_DAY):
-        # R7: a goat under 2 months on day 4, on the first handling day after
-        # she turns 2 months, by day 25.
-        book(
-            DEWORMING,
-            goat.drench_from,
-            "BELOW_DRENCH_AGE",
-            last=batch.day(QUARANTINE_LATE_DRENCH_LAST_DAY),
-        )
+        # R7: a goat under 2 months on day 4 that turns 2 months by day 25, on
+        # the first handling day after. Repair 5: from then on it is owed until
+        # it is given: her booked day stands, overdue once missed, and only
+        # another drench of hers on that day moves it.
+        if goat.drench_from > batch.day(QUARANTINE_LATE_DRENCH_LAST_DAY):
+            item_of(DEWORMING, PlanState.NOT_APPLICABLE, reason="AFTER_DAY_25")
+        elif (
+            goat.drench_booked is not None
+            and goat.drench_booked >= goat.drench_from
+            and goat.drench_booked not in goat.pending_drench
+        ):
+            item_of(
+                DEWORMING,
+                PlanState.OWED,
+                earliest=goat.drench_from,
+                planned_on=goat.drench_booked,
+                reason="BELOW_DRENCH_AGE",
+            )
+            booked_drench.append(goat.drench_booked)
+        else:
+            book(DEWORMING, goat.drench_from, "BELOW_DRENCH_AGE")
     elif _drench_owed_now(goat, batch.today):
         # Owed now with no step listing her: tomorrow, a calendar day (the
         # register's day-4 row: drenched 'once it drinks'), reckoned once
@@ -735,6 +816,7 @@ _FAMILY_OF: Mapping[str, str] = {
 
 
 ET_FOLLOW_UP_KEY = "quarantine_et_follow_up"
+FLUKE_DRENCH_KEY = "quarantine_fluke_drench"
 
 
 def _step_items(task: Task) -> tuple[str, ...]:
@@ -744,6 +826,10 @@ def _step_items(task: Task) -> tuple[str, ...]:
     if step is None:
         return ()
     if task.category == TaskCategory.DEWORMING.value:
+        # Triclabendazole treats liver fluke only: a fluke duty never stands for
+        # her four drugs (repair 5).
+        if task.title_key == FLUKE_DRENCH_KEY or (task.title_args or {}).get("fluke"):
+            return ()
         return (DEWORMING,)
     if step.booster_of == ET_TEMPLATE:
         return (ET_BOOSTER,)
@@ -898,11 +984,13 @@ async def _batch_facts(
         dose_day = max(business_day, task.due_date)
         duty = await batch_duty_list(db, task, goats, dose_day)
         deferred_here = {row.animal_id for row in rows_by_task.get(task.id, [])}
+        if task.category == TaskCategory.DEWORMING.value:
+            for animal_id, due in coming_drenches(task, duty, business_day).items():
+                # An overdue one is given today at the earliest.
+                drench_due.setdefault(animal_id, []).append(max(business_day, due))
         for animal_id in duty.listed_ids:
             if animal_id in deferred_here:
                 continue
-            if task.category == TaskCategory.DEWORMING.value:
-                drench_due.setdefault(animal_id, []).append(task.due_date)
             given = _goat_items(task, items, et_doses_of(animal_id), dose_day)
             covered.setdefault(animal_id, set()).update(given)
             if step.kind != QuarantineStepKind.SCHEDULED:
@@ -957,9 +1045,8 @@ async def _batch_facts(
             if (day := vaccine_valid_from(family, ages.get(family), dob)) is not None
         }
         drench_from = drench_age_from(dob)
-        protocol_drench = any(
-            dose.day > batch.date
-            and (dose.purchase_batch_id == batch.id or full_combination("quarantine_deworm", dose))
+        drench_done = any(
+            dose.day > batch.date and protocol_drench(dose, batch.id)
             for dose in drenches.get(goat.id, [])
         )
         goats_facts[goat.id] = GoatPlanFacts(
@@ -972,7 +1059,7 @@ async def _batch_facts(
             skipped=frozenset(skipped.get(goat.id, ())),
             valid_from=valid,
             drench_from=drench_from,
-            drench_done=protocol_drench,
+            drench_done=drench_done,
             pending_clostridial=tuple(sorted(asks.get(goat.id, ()), key=lambda ask: ask.due)),
             pending_drench=tuple(sorted(set(drench_due.get(goat.id, ())))),
             closed=frozenset(closed_items),
@@ -1008,8 +1095,9 @@ async def _first_dose_ages(db: AsyncSession) -> dict[str, float | None]:
 class PlanResult:
     """What ensure_catch_ups wrote: the steps booked or merged, re-dated and
     closed, the vet duties added, the goat-list steps the closure rule
-    settled (closed or trimmed), and ``changed``: how many rows it changed
-    (a booking that already matches the plan does not count)."""
+    settled (closed or trimmed), ``changed``: how many rows it changed (a
+    booking that already matches the plan does not count), and ``barred``: how
+    many goats' meat-only bars are among them."""
 
     plans: Mapping[int, Mapping[str, PlanItem]]
     booked: tuple[int, ...] = ()
@@ -1017,6 +1105,52 @@ class PlanResult:
     vet_duties: tuple[int, ...] = ()
     settled: tuple[int, ...] = ()
     changed: int = 0
+    barred: int = 0
+
+
+@dataclass(frozen=True)
+class DerivedSteps:
+    """What ``settle_derived_steps`` wrote: the steps, how many goats' meat-only
+    bars, and the batch's goats in the shed."""
+
+    steps: tuple[int, ...]
+    barred: int
+    goats: list[Animal]
+
+    @property
+    def changed(self) -> int:
+        return len(self.steps) + self.barred
+
+
+async def settle_derived_steps(db: AsyncSession, batch: PurchaseBatch, day: date) -> DerivedSteps:
+    """The batch's steps its live evidence alone decides: the goat-list steps'
+    closure rule (settle_goat_list_steps) first, then the conditional drenches
+    and each goat's worm counts (and her meat-only bar). No missed dose is
+    planned here (``ensure_catch_ups``)."""
+    from .quarantine_counts import settle_count_bars, settle_counts
+    from .quarantine_drench_chains import settle_drench_chains
+
+    await lock_quarantine(db, batch.farm_id, batch.id)
+    await db.flush()
+    settled = tuple(await settle_goat_list_steps(db, batch, business_day=day))
+    goats = await quarantine_goats(db, batch.farm_id, batch.id)
+    if not goats:
+        # quarantine-v2 round B, repair 2 (IR2, IR16): no goat of the batch
+        # is left to dose or count, yet a count resulted or corrected since
+        # (or a change in her arrival group's story) still decides each of
+        # its goats' meat-only bar (R35).
+        return DerivedSteps(settled, await settle_count_bars(db, batch), goats)
+    # quarantine-v2 round B, repair 1 (IR16): the derived chains, then the
+    # round-A planner: the fluke drench, the arrival group's re-drench and
+    # its goats' own catch-ups, the oxyclozanide flag, each goat's owed
+    # worm count (and her meat-only bar).
+    derived = await settle_drench_chains(db, batch, day)
+    asked, barred = await settle_counts(db, batch, day)
+    derived += asked
+    if derived:
+        settled = tuple(dict.fromkeys((*settled, *derived)))
+        goats = await quarantine_goats(db, batch.farm_id, batch.id)
+    return DerivedSteps(settled, barred, goats)
 
 
 async def ensure_catch_ups(
@@ -1024,20 +1158,14 @@ async def ensure_catch_ups(
 ) -> PlanResult:
     """Write the batch's plan (see the module docstring). The caller holds the
     batch's animals (a record or mark route) or has skip-locked them (the
-    sweep); the batch row is locked here, then its steps. The goat-list
-    steps' closure rule (settle_goat_list_steps) runs first."""
+    sweep); the batch row is locked here, then its steps. What the evidence
+    decides on its own runs first (``settle_derived_steps``)."""
     farm = await db.get(Farm, batch.farm_id)
     day = business_day or today(farm.timezone if farm is not None else "Asia/Kolkata")
-    await db.execute(
-        select(PurchaseBatch.id)
-        .where(PurchaseBatch.id == batch.id, PurchaseBatch.farm_id == batch.farm_id)
-        .with_for_update()
-    )
-    await db.flush()
-    settled = tuple(await settle_goat_list_steps(db, batch, business_day=day))
-    goats = await quarantine_goats(db, batch.farm_id, batch.id)
+    derived = await settle_derived_steps(db, batch, day)
+    settled, goats = derived.steps, derived.goats
     if not goats:
-        return PlanResult({}, settled=settled, changed=len(settled))
+        return PlanResult({}, settled=settled, changed=derived.changed, barred=derived.barred)
     plan_batch, goat_facts, steps = await _batch_facts(db, batch, goats, day)
     plans = {
         animal_id: goat_dose_plan(facts, plan_batch) for animal_id, facts in goat_facts.items()
@@ -1058,7 +1186,7 @@ async def ensure_catch_ups(
     late_drench_args = {"late_drench": True}
     booked: list[int] = []
     closed: list[int] = []
-    changed = len(settled)
+    changed = derived.changed
     bookings = [
         task
         for task in steps
@@ -1107,7 +1235,33 @@ async def ensure_catch_ups(
     vet = await _unplanned_dose_vet_duties(db, batch, unplannable, tags, plan_batch, day)
     changed += len(vet)
     await db.flush()
-    return PlanResult(plans, tuple(booked), tuple(closed), tuple(vet), settled, changed)
+    return PlanResult(
+        plans, tuple(booked), tuple(closed), tuple(vet), settled, changed, derived.barred
+    )
+
+
+async def _doses_decided(
+    db: AsyncSession, farm_id: int, animal_ids: Sequence[int]
+) -> dict[int, set[str]]:
+    """{goat: the programmes of an unplanned-dose duty a person answered}."""
+    if not animal_ids:
+        return {}
+    found: dict[int, set[str]] = {}
+    for animal_id, args in (
+        await db.execute(
+            select(Task.animal_id, Task.title_args).where(
+                Task.farm_id == farm_id,
+                Task.animal_id.in_(animal_ids),
+                Task.title_key == UNPLANNED_DOSE_VET_KEY,
+                or_(Task.completed_by_id.is_not(None), Task.skipped_by_id.is_not(None)),
+                Task.status != TaskStatus.PENDING.value,
+            )
+        )
+    ).all():
+        named = (args or {}).get("programmes")
+        if isinstance(named, list):
+            found.setdefault(int(animal_id or 0), set()).update(str(item) for item in named)
+    return found
 
 
 async def _unplanned_dose_vet_duties(
@@ -1122,9 +1276,15 @@ async def _unplanned_dose_vet_duties(
     a HEALTH_CHECK on the goat for the VET role, never a batch link. A goat's
     PENDING duty names every such programme: one that becomes unplannable
     later (repair 1: each day-11 step's record decides its own) is added to
-    it. Returns the duties created or widened."""
+    it. What the vet's Done, or the owner's skip, of an earlier one named is
+    decided, never asked again (repair 5, IR34). Returns the duties created or
+    widened."""
     created: list[int] = []
-    for animal_id, items in sorted(unplannable.items()):
+    decided = await _doses_decided(db, batch.farm_id, sorted(unplannable))
+    for animal_id, owed in sorted(unplannable.items()):
+        items = [item for item in owed if item not in decided.get(animal_id, set())]
+        if not items:
+            continue
         tag = tags[animal_id][:_TAG_MAX]
         existing = (
             await db.execute(
@@ -1180,67 +1340,12 @@ async def _unplanned_dose_vet_duties(
 
 
 async def refresh_quarantine_plans(db: AsyncSession, farm_id: int, business_day: date) -> int:
-    """The cadence sweep's safety net: re-plan every batch of the farm with a
-    goat in quarantine. Each batch's goats are taken FOR KEY SHARE SKIP LOCKED
-    (a batch a writer holds waits for the next sweep), then its row; returns
-    how many steps changed."""
-    batch_ids = list(
-        (
-            await db.execute(
-                select(Animal.purchase_batch_id)
-                .where(
-                    Animal.farm_id == farm_id,
-                    Animal.status == AnimalStatus.ACTIVE.value,
-                    Animal.current_bucket == Bucket.QUARANTINE.value,
-                    Animal.purchase_batch_id.is_not(None),
-                )
-                .distinct()
-                .order_by(Animal.purchase_batch_id)
-            )
-        ).scalars()
-    )
-    changed = 0
-    for batch_id in batch_ids:
-        if batch_id is None:
-            continue
-        goats = list(
-            (
-                await db.execute(
-                    select(Animal.id)
-                    .where(
-                        Animal.farm_id == farm_id,
-                        Animal.purchase_batch_id == batch_id,
-                        Animal.status == AnimalStatus.ACTIVE.value,
-                    )
-                    .order_by(Animal.id)
-                )
-            ).scalars()
-        )
-        locked = list(
-            (
-                await db.execute(
-                    select(Animal.id)
-                    .where(Animal.farm_id == farm_id, Animal.id.in_(goats))
-                    .order_by(Animal.id)
-                    .with_for_update(read=True, key_share=True, skip_locked=True, of=Animal)
-                )
-            ).scalars()
-        )
-        if len(locked) != len(goats):
-            continue
-        batch = (
-            await db.execute(
-                select(PurchaseBatch)
-                .where(PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm_id)
-                .with_for_update(skip_locked=True)
-            )
-        ).scalar_one_or_none()
-        if batch is None:
-            continue
-        result = await ensure_catch_ups(db, batch, business_day=business_day)
-        # Only a real change counts: the sweep commits only then (repair 1).
-        changed += result.changed
-    return changed
+    """One sweep of the farm's quarantine (services/quarantine_settle, which
+    plans every batch in the shed by ``ensure_catch_ups``): how many duties it
+    booked, closed or changed. A batch a writer holds waits for the next."""
+    from .quarantine_settle import settle_quarantine
+
+    return (await settle_quarantine(db, farm_id, day=business_day, sweep=True)).total
 
 
 __all__ = [
@@ -1250,6 +1355,7 @@ __all__ = [
     "PLAN_CLOSED_SKIP_REASON",
     "UNPLANNED_DOSE_VET_KEY",
     "BatchPlanFacts",
+    "DerivedSteps",
     "GoatPlanFacts",
     "PlanItem",
     "PlanResult",
@@ -1260,4 +1366,5 @@ __all__ = [
     "goat_dose_plan",
     "project",
     "refresh_quarantine_plans",
+    "settle_derived_steps",
 ]

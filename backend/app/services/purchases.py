@@ -28,6 +28,7 @@ from ..models import (
     WeightRecord,
     quarantine_schedule,
 )
+from ..models.species import credible_weight_problem
 from ..utils import add_months, allocate_money, money
 from ._common import _add_protocol_task
 from .animals import BATCH_TAG_SHAPE, TAG_RESERVED_DETAIL, is_reserved_batch_tag
@@ -341,6 +342,12 @@ async def create_purchase_batch(
                 for animal in animals
             ]
         )
+        # quarantine-v2 round B, repair 1 (IR11): every weight writer applies
+        # the one species cap (the route refuses it first, with its words).
+        for weight in (*(individual_weights_kg or ()), avg_weight_kg or 0.0):
+            problem = credible_weight_problem(weight)
+            if problem is not None:
+                raise ValueError(problem)
         if individual_weights_kg is not None:
             # Positional pairing: the i-th weight belongs to the i-th animal,
             # i.e. the i-th ear tag given, or the generated tag's i-th number

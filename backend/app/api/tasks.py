@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import CurrentFarm, CurrentMembership, CurrentUser, DbSession, require_perm
 from ..models import (
-    QUARANTINE_STEP_BY_KEY,
     VERIFICATION_REQUIRED_CATEGORIES,
     Animal,
     AnimalStatus,
@@ -39,8 +38,6 @@ from ..models import (
     Bucket,
     Farm,
     FarmMembership,
-    PurchaseBatch,
-    QuarantineStepKind,
     Role,
     Task,
     TaskCategory,
@@ -54,6 +51,9 @@ from ..schemas.common import (
     COMMON_ERROR_RESPONSES,
     MAX_INT32_ID,
     MAX_PAGE_OFFSET,
+    SKIP_NEVER_REASON,
+    SKIP_OWNER_ONLY_REASON,
+    TREATMENT_RECORD_REQUIRED_REASON,
     lifecycle_conflict,
     stale_state_conflict,
     standing_quota,
@@ -95,6 +95,15 @@ from ..services.animals import (
     quarantine_occupancy_clause,
 )
 from ..services.kidding import DEPENDENT_KID_BUCKETS
+from ..services.quarantine_steps import ANSWERED_CLOSURE, LEFT_OUT_CLOSURE, lock_quarantine
+from ..services.tasks import (
+    SKIP_INSTEAD_CLEARANCE,
+    SKIP_INSTEAD_REPORT,
+    SKIP_INSTEAD_SCHEDULED,
+    SKIP_INSTEAD_TEST,
+    SkipRule,
+    skip_rule,
+)
 from ..utils import today
 from ._shared import (
     TASK_LOADS,
@@ -108,6 +117,19 @@ from ._shared import (
 )
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"], responses=COMMON_ERROR_RESPONSES)
+
+# What to do instead of skipping a duty nobody may skip (SKIP_NEVER).
+SKIP_NEVER_DETAILS = {
+    SKIP_INSTEAD_TEST: (
+        "A brucellosis or Johne's test is never skipped: take the sample, or mark the goat 'no "
+        "sample today' on its form with the reason"
+    ),
+    SKIP_INSTEAD_CLEARANCE: (
+        "The vet's look at this finding is never skipped: the vet clears the finding with a "
+        "reference on the goat's quarantine page"
+    ),
+    SKIP_INSTEAD_REPORT: ("This written report is never skipped: send it, then mark the duty done"),
+}
 
 VIEW = Annotated[set[str], Depends(require_perm("tasks.view"))]
 CREATE = Annotated[set[str], Depends(require_perm("tasks.create"))]
@@ -271,6 +293,7 @@ async def _lock_completion_animals(
                 Task.category,
                 Task.animal_id,
                 Task.purchase_batch_id,
+                Task.title_key,
             ).where(Task.id == task_id, Task.farm_id == farm.id)
         )
     ).one_or_none()
@@ -278,7 +301,13 @@ async def _lock_completion_animals(
         return []
 
     batch_lock_id: int | None = None
-    if target.category == TaskCategory.BUCKET_MOVE.value and target.purchase_batch_id is not None:
+    # quarantine-v2 round B, repair 5 (R89, IR36): the settle step runs after
+    # a write to one of its own duties, and the release settles the shed first:
+    # their goats and the farm's ward are held before the duty's own row.
+    of_the_ward = _is_settled_duty(target.title_key) or (
+        target.purchase_batch_id is not None and target.category == TaskCategory.BUCKET_MOVE.value
+    )
+    if of_the_ward and target.purchase_batch_id is not None:
         batch_lock_id = int(target.purchase_batch_id)
         # The batch's ACTIVE animals and, in the same ordered statement, the
         # kids born in quarantine to them (breeding-01): the release moves
@@ -317,6 +346,8 @@ async def _lock_completion_animals(
     elif target.animal_id is not None:
         animal_filter = Animal.id == target.animal_id
     else:
+        if of_the_ward:
+            await lock_quarantine(db, farm.id, target.purchase_batch_id)
         return []
 
     locked_animals = list(
@@ -366,17 +397,68 @@ async def _lock_completion_animals(
     # (or in the herd), so no animal row can order the pair. Taking the batch
     # row here supplies the stable shared animal -> batch -> task order even
     # at zero occupancy.
-    if batch_lock_id is not None:
-        await db.execute(
-            select(PurchaseBatch.id)
-            .where(PurchaseBatch.id == batch_lock_id, PurchaseBatch.farm_id == farm.id)
-            .with_for_update()
-        )
+    if of_the_ward:
+        await lock_quarantine(db, farm.id, target.purchase_batch_id)
 
     return locked_animals
 
 
-async def _share_lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> int | None:
+def _is_settled_duty(title_key: str | None) -> bool:
+    """A duty the settle step keeps: what a person decided on it is read back
+    (services/quarantine_wants.read_decisions). A scheduled step of a batch's
+    protocol decides nothing there, so its Done waits for no one."""
+    from ..services.quarantine_wants import OWNED_KEYS
+    from ..services.test_results import BRUCELLOSIS_HOME_HERD_TEST_KEY, HERD_TEST_SAMPLE_KEY
+
+    return title_key in {
+        *OWNED_KEYS,
+        HERD_TEST_SAMPLE_KEY,
+        BRUCELLOSIS_HOME_HERD_TEST_KEY,
+    }
+
+
+async def _settle_after(db: AsyncSession, farm: Farm, user: User, task: Task) -> None:
+    """The one settle step, after a write to a quarantine duty (IR22): what a
+    person's Done, skip or 'sent back' decided is read back from the duty. None
+    of the three gives a dose or a count (their forms record those), so the
+    batches' dose plans wait for the next record or sweep, as they always
+    have."""
+    from ..services.quarantine_facts import named_goats
+    from ..services.quarantine_settle import settle_quarantine
+
+    if not _is_settled_duty(task.title_key):
+        return
+    await settle_quarantine(
+        db,
+        farm.id,
+        day=today(farm.timezone),
+        actor_id=user.id,
+        animal_ids=named_goats(task),
+        plan="NOTHING",
+    )
+    # The settle step read the duties again: load what the response shows.
+    await db.execute(
+        select(Task)
+        .options(*TASK_LOADS)
+        .where(Task.id == task.id, Task.farm_id == farm.id)
+        .execution_options(populate_existing=True)
+    )
+
+
+def _closed_as_answered(task: Task) -> bool:
+    """The system closed this duty because every goat it names was seen to, or was
+    left out of it with a reason (services/quarantine_settle)."""
+    closure = (task.title_args or {}).get("closure")
+    if task.status == TaskStatus.SKIPPED.value:
+        return task.skipped_by_id is None and closure == LEFT_OUT_CLOSURE
+    return (
+        task.status == TaskStatus.DONE.value
+        and task.completed_by_id is None
+        and closure == ANSWERED_CLOSURE
+    )
+
+
+async def _lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> int | None:
     """Hold a batch duty's purchase batch row before the duty's own row.
 
     health-09: whether a batch's protocol can be skipped depends on who is in
@@ -387,11 +469,12 @@ async def _share_lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> 
     unoccupied) holds this row FOR UPDATE, so the skip guard reads occupancy
     under it, taken before the Task as Animal -> Batch -> Task orders it.
 
-    FOR SHARE, not FOR UPDATE: a linked dose holds its duty, then inserts its
-    record against this row, and the foreign key check takes FOR KEY SHARE on
-    it. A share lock does not block that insert, so a skip waiting for the
-    duty cannot deadlock the dose. The batch link is immutable, so the
-    lock-free discovery read is safe. Returns the locked batch's id.
+    Repair 5 (IR36): the batch row is taken after the farm's ward lock, like
+    every quarantine write's (services/quarantine_steps.lock_quarantine), so a
+    linked dose (which holds its duty, then inserts its record against this
+    row) and a skip queue on the ward instead of crossing. The batch link is
+    immutable, so the lock-free discovery read is safe. Returns the locked
+    batch's id.
     """
     if not 1 <= task_id <= MAX_INT32_ID:
         return None
@@ -402,13 +485,8 @@ async def _share_lock_task_batch(db: AsyncSession, farm: Farm, task_id: int) -> 
     ).scalar_one_or_none()
     if batch_id is None:
         return None
-    return (
-        await db.execute(
-            select(PurchaseBatch.id)
-            .where(PurchaseBatch.id == batch_id, PurchaseBatch.farm_id == farm.id)
-            .with_for_update(read=True)
-        )
-    ).scalar_one_or_none()
+    await lock_quarantine(db, farm.id, int(batch_id))
+    return int(batch_id)
 
 
 async def _batch_quarantine_occupied(db: AsyncSession, farm: Farm, purchase_batch_id: int) -> bool:
@@ -416,7 +494,7 @@ async def _batch_quarantine_occupied(db: AsyncSession, farm: Farm, purchase_batc
     ACTIVE animals in QUARANTINE, or a kid born there to one of them that
     only the batch's release can move on (breeding-01)? health-09: a batch
     animal the owner's correction took out of quarantine no longer counts.
-    The caller holds the batch row (_share_lock_task_batch)."""
+    The caller holds the batch row (_lock_task_batch)."""
     remaining = (
         await db.execute(
             select(Animal.id)
@@ -1023,6 +1101,11 @@ async def complete(
         locked_animals = await _lock_completion_animals(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:
+            if _closed_as_answered(task):
+                # quarantine-v2 round B, repair 5: a tablet's Done, tapped while
+                # it was offline, of a duty the system closed meanwhile because
+                # every goat it names was seen to: it is done, not an error.
+                return task_out(task)
             raise lifecycle_conflict(detail="Task is not pending")
         _require_locked_linked_animal_active(task, locked_animals)
         try:
@@ -1043,12 +1126,27 @@ async def complete(
         # completion would silently close a data-capture duty with no data.
         if task_requires_form(task):
             raise lifecycle_conflict(detail="Use the linked form to complete this duty")
+        # quarantine-v2 round B, repair 5: a treatment step names the goats its
+        # evidence asks today, so it is settled before its Done is judged; its
+        # coverage says from which day each goat's next dose is good, so it
+        # replaces the due-date check below.
+        from ..services.test_results import TREATMENT_STEP_SUBSTANCES
+
+        treatment_step = (task.title_key or "") in TREATMENT_STEP_SUBSTANCES
+        if treatment_step:
+            await _settle_after(db, farm, user, task)
+            if _closed_as_answered(task):
+                return task_out(task)
+            if task.status != TaskStatus.PENDING.value:
+                raise lifecycle_conflict(detail="Task is not pending")
         # Auto-generated duties (quarantine release, weaning, ...) and every
         # recurring occurrence unlock on their due date. A one-off manual duty may
         # still be closed early, but completing a freshly spawned recurrence early
         # must not manufacture another future PENDING row.
-        if (task.auto_generated or task.recur_days is not None) and task.due_date > today(
-            farm.timezone
+        if (
+            not treatment_step
+            and (task.auto_generated or task.recur_days is not None)
+            and task.due_date > today(farm.timezone)
         ):
             raise lifecycle_conflict(detail="This duty is not due yet")
         # A herd weighing duty records weights: a bare Done with none
@@ -1059,6 +1157,45 @@ async def complete(
         # weigh sheet to the manager), since it has no animal pages.
         if _is_herd_weighing_round(task) and not await _farm_has_round_weights(db, farm, task):
             raise lifecycle_conflict(detail=WEIGHING_NEEDS_WEIGHTS_DETAIL)
+        # quarantine-v2 round B (R58, R59, R61): a treatment step's Done needs
+        # a live treatment of its drug class for every goat it lists (or her
+        # recorded leave-out), so the withdrawal is set by the record.
+        if treatment_step:
+            from ..services.quarantine_treatments import coverage
+
+            covered = await coverage(db, task)
+            if covered.missing:
+                tags = [goat.tag_number for goat in covered.missing]
+                by_goat = {need.animal_id: need for need in covered.needs}
+                shown = covered.missing[:10]
+                raise lifecycle_conflict(
+                    detail=(
+                        "Record the treatment first for every goat this duty lists: "
+                        + ", ".join(tags[:10])
+                        + (f" +{len(tags) - 10} more" if len(tags) > 10 else "")
+                    ),
+                    reason=TREATMENT_RECORD_REQUIRED_REASON,
+                    params={
+                        "tags": tags[:10],
+                        "more": max(0, len(tags) - 10),
+                        # Repair 1 (IR9): each listed goat's need, aligned
+                        # with tags (CLASS, INJECTION, ROUTE_UNKNOWN,
+                        # REPEAT_GAP, ORGANISM), and the day doses count from.
+                        "needs": [
+                            by_goat[goat.id].need if goat.id in by_goat else "CLASS"
+                            for goat in shown
+                        ],
+                        "need_from": [
+                            (
+                                earliest.isoformat()
+                                if goat.id in by_goat
+                                and (earliest := by_goat[goat.id].earliest) is not None
+                                else ""
+                            )
+                            for goat in shown
+                        ],
+                    },
+                )
         try:
             await complete_task(
                 db,
@@ -1068,6 +1205,7 @@ async def complete(
                 reference_date=today(farm.timezone),
                 performed_at=performed_at,
             )
+            await _settle_after(db, farm, user, task)
         except AwaitsQuarantineReleaseError as exc:
             # breeding-fu-02: the dam's weaning waits for her batch's release;
             # the reason lets the board and the tablet say so in the worker's
@@ -1121,7 +1259,7 @@ async def skip(
         # this request holds Task while waiting to insert against Animal.
         await _lock_farm_for_recurring_transition(db, farm, task_id)
         locked_animals = await _lock_completion_animals(db, farm, task_id)
-        locked_batch_id = await _share_lock_task_batch(db, farm, task_id)
+        locked_batch_id = await _lock_task_batch(db, farm, task_id)
         task = await _get_task(db, farm, task_id, for_update=True)
         if task.status != TaskStatus.PENDING.value:
             raise lifecycle_conflict(detail="Task is not pending")
@@ -1149,29 +1287,37 @@ async def skip(
         # permanently overdue. health-09: occupancy is ACTIVE *in QUARANTINE*,
         # which an owner's correction can raise again, so it is read under the
         # batch row taken above (never lock-free).
-        if (
-            task.auto_generated
-            and task.purchase_batch_id is not None
-            and not (
-                # quarantine-v2 (R38 (2)): the owner may skip a conditional
-                # or goat-list step (a catch-up booked in error, a follow-up
-                # she decides against) with a reason; the release accepts it
-                # and its doses stay owed. Scheduled steps and the release
-                # never.
-                farm.owner_id == user.id
-                and (step := QUARANTINE_STEP_BY_KEY.get(task.title_key or "")) is not None
-                and step.kind != QuarantineStepKind.SCHEDULED
+        # Repair 5 (design 8): services/tasks.skip_rule says who may skip what,
+        # by the test a duty asks: never a brucellosis or Johne's test, the
+        # vet's clearance or a report to the veterinary officer; the owner
+        # alone any other duty the quarantine's evidence made (R38 (2): the
+        # release accepts it and its doses stay owed).
+        rule, instead = skip_rule(task.title_key, task.title_args or {})
+        if task.auto_generated and rule is SkipRule.NEVER:
+            scheduled = instead == SKIP_INSTEAD_SCHEDULED
+            emptied = (
+                scheduled
+                and task.purchase_batch_id is not None
                 and locked_batch_id == task.purchase_batch_id
+                and not await _batch_quarantine_occupied(db, farm, task.purchase_batch_id)
             )
-            and (
-                locked_batch_id != task.purchase_batch_id
-                or await _batch_quarantine_occupied(db, farm, task.purchase_batch_id)
-            )
-        ):
+            if scheduled and not emptied:
+                raise lifecycle_conflict(
+                    detail=(
+                        "Quarantine protocol duties cannot be skipped; complete the required "
+                        "workflow"
+                    ),
+                )
+            if not scheduled:
+                raise lifecycle_conflict(
+                    detail=SKIP_NEVER_DETAILS[instead],
+                    reason=SKIP_NEVER_REASON,
+                    params={"instead": instead},
+                )
+        if task.auto_generated and rule is SkipRule.OWNER and farm.owner_id != user.id:
             raise lifecycle_conflict(
-                detail=(
-                    "Quarantine protocol duties cannot be skipped; complete the required workflow"
-                ),
+                detail="Only the owner skips a quarantine duty, with a reason",
+                reason=SKIP_OWNER_ONLY_REASON,
             )
         linked_dam = next(
             (animal for animal in locked_animals if animal.id == task.animal_id),
@@ -1250,6 +1396,7 @@ async def skip(
             # anchors on the farm's business date when no date is passed, or
             # on the day the device skipped it (duties-02, bounded there).
             await skip_task(db, task, user, payload.reason, performed_at=payload.performed_at)
+            await _settle_after(db, farm, user, task)
         except ValueError as exc:
             await db.rollback()
             raise lifecycle_conflict(detail=str(exc)) from None
@@ -1391,6 +1538,7 @@ async def reject(
         if not task.auto_generated:
             await _guard_manual_task_capacity_locked(db, farm)
         await reject_task(db, task, user, payload.note)
+        await _settle_after(db, farm, user, task)
         return task_out(task, None, await display_tick_drug(db, farm, [task]))
 
     return await execute_idempotent(

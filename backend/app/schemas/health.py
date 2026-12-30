@@ -628,6 +628,16 @@ class HealthBulkTargetIn(StrictInputModel):
     # dose day and lists them in ``deferred`` (R22). Omitted (an old client):
     # nobody is left out, and the writer refuses a deferred goat (409).
     vaccine: "VaccineReviewIn | None" = None
+    # quarantine-v2 round B: the open quarantine treatment duty, or tick
+    # re-treat, the record is for (the pen form opened from it, ``duty=<id>``).
+    # The review lists its goats still in the pen, less those left out of it
+    # (``treats_left_out``) and those already treated.
+    # The duty closes with its own Done; the record is not linked to it.
+    treats_task_id: BoundedId | None = None
+    # quarantine-v2 round B, repair 7: the TREATMENT an unlinked batch review is
+    # for (a pen's says it with repeat_check), so whoever somebody left out of
+    # it in quarantine is named (``treats_left_out_before``).
+    treatment_check: HealthRepeatCheckIn | None = None
 
     @model_validator(mode="after")
     def _one_target(self) -> "HealthBulkTargetIn":
@@ -643,6 +653,14 @@ class HealthBulkTargetIn(StrictInputModel):
                 raise ValueError("bucket only applies to bucket scope")
         if self.round_component is not None and self.task_id is None:
             raise ValueError("round_component requires a linked herd duty")
+        if self.treats_task_id is not None and (self.scope != "bucket" or self.task_id is not None):
+            raise ValueError("treats_task_id applies only to a pen review with no linked duty")
+        if self.treatment_check is not None and (
+            self.scope != "batch"
+            or self.task_id is not None
+            or self.treatment_check.type != "TREATMENT"
+        ):
+            raise ValueError("treatment_check applies only to a batch's treatment, no linked duty")
         if (self.repeat_check is not None or self.include_same_day_repeats) and (
             self.scope != "bucket" or self.task_id is not None
         ):
@@ -754,6 +772,18 @@ class RecentDoseOut(BaseModel):
     # The latest such dose, and the product name as it was recorded.
     date: dt.date
     product_name: str
+
+
+class EarlyRepeatOut(BaseModel):
+    """quarantine-v2 round B: a goat in the quarantine shed whose last dose of
+    the same kind is under 14 days from the review's date, and the next good
+    day."""
+
+    animal_id: int
+    animal_tag: str
+    kind: Literal["ACARICIDE", "IVERMECTIN_INJECTION", "DIMINAZENE", "IMIDOCARB"]
+    last_on: dt.date
+    next_on: dt.date
 
 
 class SameDayOtherProductOut(BaseModel):
@@ -908,6 +938,18 @@ class EtRepeatCheckOut(BaseModel):
     live_doses_near: list[LiveDoseNearOut] = []
 
 
+class TreatmentLeftOutOut(BaseModel):
+    """A goat left out of the quarantine treatment duty under review, the
+    reason, and the day she alone is asked again (None: not again by this
+    duty). ``on``: the day somebody left her out."""
+
+    animal_id: int
+    animal_tag: str
+    reason: str
+    again_on: dt.date | None = None
+    on: dt.date | None = None
+
+
 class HealthBulkTargetPreviewOut(BaseModel):
     scope: Literal["bucket", "batch"]
     bucket: "BucketStr | None"
@@ -973,6 +1015,24 @@ class HealthBulkTargetPreviewOut(BaseModel):
     # only reported.
     recent_doses: list[RecentDoseOut] = []
     same_day_other_products: list[SameDayOtherProductOut] = []
+    # quarantine-v2 round B: listed goats of the quarantine shed the record
+    # would treat again under 14 days after their last dose of the same kind:
+    # the write needs recent_dose_acknowledged for them too.
+    early_repeats: list[EarlyRepeatOut] = []
+    # quarantine-v2 round B, set by a review with treats_task_id: the goats
+    # that duty leaves out. Its goats already treated are not listed again.
+    treats_left_out: list[TreatmentLeftOutOut] = []
+    # Repair 6: the listed goats somebody left out of an earlier treatment
+    # (``on``, with the reason): this one asks about them again. A form starts
+    # without their tick: they are treated, or left out of this one too. Repair 7:
+    # a review for no duty names here whoever is left out of the treatment its
+    # ``repeat_check`` or ``treatment_check`` gives, or put off to a day
+    # (``again_on``).
+    treats_left_out_before: list[TreatmentLeftOutOut] = []
+    # Repair 7: an unlinked batch review that does not say what it gives:
+    # somebody left one of these goats out of a quarantine treatment. For a
+    # TREATMENT the client asks again with ``treatment_check``.
+    leave_outs_stand: bool = False
     # health-fu-03, set by a linked batch protocol duty's review and a herd
     # deworming or ET round's pen review: the listed does with an open pregnancy
     # on the dose day that the list's doses concern (PregnancyNoteOut), in
@@ -1388,7 +1448,9 @@ class HealthEventIn(StrictInputModel):
     # health-fu-02: an unlinked bucket write naming a product is refused (409)
     # when a target animal has that product recorded for the same type within
     # 7 days of the event date (before or after it), unless this says the vet
-    # ordered the repeat (or the next dose of a course).
+    # ordered the repeat (or the next dose of a course). quarantine-v2 round B:
+    # so is any write treating a goat in the quarantine shed under 14 days from
+    # her last dose of the same kind (EarlyRepeatOut), one goat's own included.
     # same_day_repeat_acknowledged (a vet-ordered second dose the same day)
     # covers it too.
     recent_dose_acknowledged: StrictBool = False
@@ -1767,6 +1829,19 @@ class HealthVoidClosedDutyOut(BaseModel):
     animal_tag: str
 
 
+class HealthVoidQuarantineDutyOut(BaseModel):
+    """A quarantine duty that asks for these goats because of the void
+    (task_id None in a preview): what it asks, on which day and for whom."""
+
+    task_id: int | None
+    title: str
+    title_key: str | None = None
+    title_args: dict[str, Any] | None = None
+    due_date: dt.date
+    animal_ids: list[int]
+    animal_tags: list[str]
+
+
 class HealthEventVoidOut(BaseModel):
     """The voided records and what the void left on the duty board."""
 
@@ -1791,6 +1866,9 @@ class HealthEventVoidOut(BaseModel):
     prescription_reviews_closed: list[int] = Field(default_factory=list)
     tick_drug_before: "TickDrugStr | None" = None
     tick_drug_after: "TickDrugStr | None" = None
+    # quarantine-v2 round B: the quarantine duties that ask for its goats
+    # again because of the void.
+    quarantine_duties: list[HealthVoidQuarantineDutyOut] = Field(default_factory=list)
 
 
 class HealthEventVoidPreviewOut(BaseModel):
@@ -1800,6 +1878,9 @@ class HealthEventVoidPreviewOut(BaseModel):
     record with no entry). withdrawal_until: the latest withdrawal through
     today or later the void would lift (the confirmation is then required).
     unasked assumes ask_again ticked; unasked_without_ask_again unticked.
+    quarantine_duties: the quarantine duties that would ask for its goats
+    again, ticked; quarantine_duties_without_ask_again those that would even
+    unticked (a step of the batch's protocol).
     """
 
     scope: Literal["event", "entry"]
@@ -1817,3 +1898,7 @@ class HealthEventVoidPreviewOut(BaseModel):
     prescription_reviews_closed: list[int] = Field(default_factory=list)
     tick_drug_before: "TickDrugStr | None" = None
     tick_drug_after: "TickDrugStr | None" = None
+    quarantine_duties: list[HealthVoidQuarantineDutyOut] = Field(default_factory=list)
+    quarantine_duties_without_ask_again: list[HealthVoidQuarantineDutyOut] = Field(
+        default_factory=list
+    )

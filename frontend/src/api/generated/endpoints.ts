@@ -33,6 +33,9 @@ import type {
   AnimalProfileOut,
   AnimalSaleCheckOut,
   AnimalUpdateIn,
+  ArrivalInspectionIn,
+  ArrivalInspectionOut,
+  ArrivalVoidOut,
   BackwardPlanIn,
   BackwardPlanReport,
   BatchDetailApiPurchasesBatchIdGetParams,
@@ -48,6 +51,7 @@ import type {
   ChangePasswordIn,
   CoccidiosisConfirmationIn,
   CompareScenariosApiSimulationScenariosCompareGetParams,
+  CorrectEstimateIn,
   DailyOpsRunIn,
   DailyOpsRunOut,
   DashboardOut,
@@ -76,6 +80,8 @@ import type {
   FeedingVoidIn,
   FeedingVoidOut,
   FinanceOut,
+  FindingClearIn,
+  FindingClearOut,
   FindingReviewHistoryApiScreeningFindingsFindingIdReviewsGetParams,
   FinishedFeedStockOut,
   FitnessMarkIn,
@@ -115,6 +121,9 @@ import type {
   KiddingPregnanciesApiKiddingPregnanciesGetParams,
   KiddingPregnancyListOut,
   KiddingRecordOut,
+  LabResultsPageOut,
+  LabSampleOut,
+  LeaveOutIn,
   LifetimePnlOut,
   ListAnimalsApiAnimalsGetParams,
   ListBatchesApiPurchasesGetParams,
@@ -159,6 +168,8 @@ import type {
   PurchaseBatchIn,
   PurchaseBatchListOut,
   PurchaseBatchOut,
+  QuarantineBatchOut,
+  QuarantineStepOut,
   ReadinessStatusOut,
   ReadinessUnavailableOut,
   RecheckIn,
@@ -166,6 +177,9 @@ import type {
   RegisterIn,
   ReportsOut,
   RequestValidationErrorOut,
+  ResultVoidOut,
+  ResultsIn,
+  ResultsOut,
   RoleChangeIn,
   RoleIn,
   RoleOut,
@@ -173,6 +187,8 @@ import type {
   RunIn,
   RunScenarioApiSimulationScenariosScenarioIdRunPostParams,
   SaleCheckApiAnimalsAnimalIdSaleCheckGetParams,
+  SamplesIn,
+  SamplesOut,
   ScenarioCompareOut,
   ScenarioCreateIn,
   ScenarioListOut,
@@ -207,6 +223,7 @@ import type {
   TaskSkipIn,
   TaskTabsOut,
   TeamOut,
+  TestResultsPageApiHealthTestResultsGetParams,
   TickCheckListOut,
   TickCheckOut,
   TickRecheckIn,
@@ -227,6 +244,8 @@ import type {
   UserOut,
   VaccineDeferralCheckIn,
   VaccineDeferralCheckOut,
+  VoidIn,
+  VoidReasonIn,
   WeightIn,
   WeightRecordOut,
   WorkerCreateIn,
@@ -5242,6 +5261,14 @@ export const getCreateBreedingApiBreedingPostUrl = () => {
 }
 
 /**
+ * Record a service.
+ *
+ * A goat with a breeding bar or an open brucellosis case, a bought goat with
+ * no negative brucellosis test, or one waiting for a test, is refused with 409
+ * BREEDING_BARRED and what to do instead: test first, then enter a mating that
+ * already happened with its real date (quarantine-v2 round B, IR42).
+ * ``already_happened`` records one nobody chose, with a goat that will not be
+ * tested first: the owner only (403 otherwise).
  * @summary Create Breeding
  */
 export const createBreedingApiBreedingPost = async (breedingCreateIn: BreedingCreateIn, options?: Parameters<typeof customInstance>[1]): Promise<createBreedingApiBreedingPostResponse> => {
@@ -6271,6 +6298,155 @@ export const useAbortPregnancyApiBreedingRecordIdAbortPost = <TError = ErrorType
         TContext
       > => {
       return useMutation(getAbortPregnancyApiBreedingRecordIdAbortPostMutationOptions(options), queryClient);
+    }
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse200 = {
+  data: BreedingRecordOut
+  status: 200
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponseSuccess = (correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse200) & {
+  headers: Headers;
+};
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponseError = (correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse400 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse401 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse403 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse404 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse409 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse413 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse414 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse422 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse429 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse500 | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse503) & {
+  headers: Headers;
+};
+
+export type correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse = (correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponseSuccess | correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponseError)
+
+export const getCorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostUrl = (recordId: number,) => {
+
+
+
+
+  return `/api/breeding/${recordId}/correct-estimate`
+}
+
+/**
+ * The vet's correction of an estimated pregnancy (quarantine-v2 round B).
+ *
+ * ``gestation_day`` on ``seen_on`` re-dates it: the expected kidding, the
+ * pre-kidding duties still owed and her pen follow. ``not_pregnant``: the
+ * estimate was wrong; the record closes UNASSESSED and no loss is recorded.
+ * Both write an audit row with the vet's name and the reason. 409 for a
+ * service whose day was seen on the farm, or a pregnancy already closed; 422
+ * for a day the recorder's own rules refuse.
+ * @summary Correct Estimated Pregnancy
+ */
+export const correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost = async (recordId: number,
+    correctEstimateIn: CorrectEstimateIn, options?: Parameters<typeof customInstance>[1]): Promise<correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse> => {
+
+  return customInstance<correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostResponse>(getCorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostUrl(recordId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(correctEstimateIn)
+  }
+);}
+
+
+
+
+
+export const getCorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>, TError,{recordId: number;data: CorrectEstimateIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>, TError,{recordId: number;data: CorrectEstimateIn}, TContext> => {
+
+const mutationKey = ['correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>, {recordId: number;data: CorrectEstimateIn}> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostMutationResult = NonNullable<Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>>
+    export type CorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostMutationBody = CorrectEstimateIn
+    export type CorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Correct Estimated Pregnancy
+ */
+export const useCorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>, TError,{recordId: number;data: CorrectEstimateIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePost>>,
+        TError,
+        {recordId: number;data: CorrectEstimateIn},
+        TContext
+      > => {
+      return useMutation(getCorrectEstimatedPregnancyApiBreedingRecordIdCorrectEstimatePostMutationOptions(options), queryClient);
     }
 
 export type kiddingListApiKiddingGetResponse200 = {
@@ -10553,7 +10729,10 @@ export const getPreviewVoidEventApiHealthEventsEventIdVoidPreviewPostUrl = (even
  * says what the void would report with ``ask_again`` unticked instead of
  * putting it on ``catch_ups``. ``withdrawal_until`` is set when the void
  * lifts a medicine withdrawal (POST /void then needs
- * ``lift_withdrawal_acknowledged``).
+ * ``lift_withdrawal_acknowledged``). ``quarantine_duties`` names the
+ * quarantine duties the void puts back for its goats, with their days, and
+ * ``quarantine_duties_without_ask_again`` those it puts back even with
+ * ``ask_again`` unticked (a step of the batch's protocol).
  * @summary Preview Void Event
  */
 export const previewVoidEventApiHealthEventsEventIdVoidPreviewPost = async (eventId: number,
@@ -11441,6 +11620,1664 @@ export const useVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPost = 
       > => {
       return useMutation(getVoidTickRecheckRouteApiHealthTickChecksCheckIdRecheckVoidPostMutationOptions(options), queryClient);
     }
+
+export type testResultsPageApiHealthTestResultsGetResponse200 = {
+  data: LabResultsPageOut
+  status: 200
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type testResultsPageApiHealthTestResultsGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type testResultsPageApiHealthTestResultsGetResponseSuccess = (testResultsPageApiHealthTestResultsGetResponse200) & {
+  headers: Headers;
+};
+export type testResultsPageApiHealthTestResultsGetResponseError = (testResultsPageApiHealthTestResultsGetResponse400 | testResultsPageApiHealthTestResultsGetResponse401 | testResultsPageApiHealthTestResultsGetResponse403 | testResultsPageApiHealthTestResultsGetResponse404 | testResultsPageApiHealthTestResultsGetResponse409 | testResultsPageApiHealthTestResultsGetResponse413 | testResultsPageApiHealthTestResultsGetResponse414 | testResultsPageApiHealthTestResultsGetResponse422 | testResultsPageApiHealthTestResultsGetResponse429 | testResultsPageApiHealthTestResultsGetResponse500 | testResultsPageApiHealthTestResultsGetResponse503) & {
+  headers: Headers;
+};
+
+export type testResultsPageApiHealthTestResultsGetResponse = (testResultsPageApiHealthTestResultsGetResponseSuccess | testResultsPageApiHealthTestResultsGetResponseError)
+
+export const getTestResultsPageApiHealthTestResultsGetUrl = (params?: TestResultsPageApiHealthTestResultsGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/health/test-results?${stringifiedParams}` : `/api/health/test-results`
+}
+
+/**
+ * What a sample duty asks for (its open asks) and its samples, for a
+ * sample taken on ``on`` (a goat that left since is offered, never waited
+ * for); one goat's live samples; or, ``waiting``, every sample of the farm
+ * still at the laboratory, whatever became of its duty, goat or batch.
+ * Another farm's or an unknown id: 404.
+ * @summary Test Results Page
+ */
+export const testResultsPageApiHealthTestResultsGet = async (params?: TestResultsPageApiHealthTestResultsGetParams, options?: Parameters<typeof customInstance>[1]): Promise<testResultsPageApiHealthTestResultsGetResponse> => {
+
+  return customInstance<testResultsPageApiHealthTestResultsGetResponse>(getTestResultsPageApiHealthTestResultsGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getTestResultsPageApiHealthTestResultsGetQueryKey = (params?: TestResultsPageApiHealthTestResultsGetParams,) => {
+    return [
+    `/api/health/test-results`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getTestResultsPageApiHealthTestResultsGetQueryOptions = <TData = Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(params?: TestResultsPageApiHealthTestResultsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getTestResultsPageApiHealthTestResultsGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>> = ({ signal }) => testResultsPageApiHealthTestResultsGet(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type TestResultsPageApiHealthTestResultsGetQueryResult = NonNullable<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>>
+export type TestResultsPageApiHealthTestResultsGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useTestResultsPageApiHealthTestResultsGet<TData = Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params: undefined |  TestResultsPageApiHealthTestResultsGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>,
+          TError,
+          Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTestResultsPageApiHealthTestResultsGet<TData = Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: TestResultsPageApiHealthTestResultsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>,
+          TError,
+          Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useTestResultsPageApiHealthTestResultsGet<TData = Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: TestResultsPageApiHealthTestResultsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Test Results Page
+ */
+
+export function useTestResultsPageApiHealthTestResultsGet<TData = Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ params?: TestResultsPageApiHealthTestResultsGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof testResultsPageApiHealthTestResultsGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getTestResultsPageApiHealthTestResultsGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse200 = {
+  data: SamplesOut
+  status: 200
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponseSuccess = (recordSamplesRouteApiHealthTestResultsSamplesPostResponse200) & {
+  headers: Headers;
+};
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponseError = (recordSamplesRouteApiHealthTestResultsSamplesPostResponse400 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse401 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse403 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse404 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse409 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse413 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse414 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse422 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse429 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse500 | recordSamplesRouteApiHealthTestResultsSamplesPostResponse503) & {
+  headers: Headers;
+};
+
+export type recordSamplesRouteApiHealthTestResultsSamplesPostResponse = (recordSamplesRouteApiHealthTestResultsSamplesPostResponseSuccess | recordSamplesRouteApiHealthTestResultsSamplesPostResponseError)
+
+export const getRecordSamplesRouteApiHealthTestResultsSamplesPostUrl = () => {
+
+
+
+
+  return `/api/health/test-results/samples`
+}
+
+/**
+ * The samples form of one sample duty (see the module docstring). Every
+ * row is saved; one that conflicts with the goat's records is saved with
+ * its note (``notes``) and a duty. The duty closes once every goat it asks
+ * is sampled or marked 'no sample today'.
+ * @summary Record Samples Route
+ */
+export const recordSamplesRouteApiHealthTestResultsSamplesPost = async (samplesIn: SamplesIn, options?: Parameters<typeof customInstance>[1]): Promise<recordSamplesRouteApiHealthTestResultsSamplesPostResponse> => {
+
+  return customInstance<recordSamplesRouteApiHealthTestResultsSamplesPostResponse>(getRecordSamplesRouteApiHealthTestResultsSamplesPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(samplesIn)
+  }
+);}
+
+
+
+
+
+export const getRecordSamplesRouteApiHealthTestResultsSamplesPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>, TError,{data: SamplesIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>, TError,{data: SamplesIn}, TContext> => {
+
+const mutationKey = ['recordSamplesRouteApiHealthTestResultsSamplesPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>, {data: SamplesIn}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordSamplesRouteApiHealthTestResultsSamplesPost(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordSamplesRouteApiHealthTestResultsSamplesPostMutationResult = NonNullable<Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>>
+    export type RecordSamplesRouteApiHealthTestResultsSamplesPostMutationBody = SamplesIn
+    export type RecordSamplesRouteApiHealthTestResultsSamplesPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Record Samples Route
+ */
+export const useRecordSamplesRouteApiHealthTestResultsSamplesPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>, TError,{data: SamplesIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordSamplesRouteApiHealthTestResultsSamplesPost>>,
+        TError,
+        {data: SamplesIn},
+        TContext
+      > => {
+      return useMutation(getRecordSamplesRouteApiHealthTestResultsSamplesPostMutationOptions(options), queryClient);
+    }
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse200 = {
+  data: ResultsOut
+  status: 200
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponseSuccess = (recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse200) & {
+  headers: Headers;
+};
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponseError = (recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse400 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse401 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse403 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse404 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse409 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse413 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse414 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse422 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse429 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse500 | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse503) & {
+  headers: Headers;
+};
+
+export type recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse = (recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponseSuccess | recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponseError)
+
+export const getRecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostUrl = (sampleId: number,) => {
+
+
+
+
+  return `/api/health/test-results/samples/${sampleId}/results`
+}
+
+/**
+ * Results entered on a live sample.
+ * @summary Record Results Route
+ */
+export const recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost = async (sampleId: number,
+    resultsIn: ResultsIn, options?: Parameters<typeof customInstance>[1]): Promise<recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse> => {
+
+  return customInstance<recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostResponse>(getRecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostUrl(sampleId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(resultsIn)
+  }
+);}
+
+
+
+
+
+export const getRecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>, TError,{sampleId: number;data: ResultsIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>, TError,{sampleId: number;data: ResultsIn}, TContext> => {
+
+const mutationKey = ['recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>, {sampleId: number;data: ResultsIn}> = (props) => {
+          const {sampleId,data} = props ?? {};
+
+          return  recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost(sampleId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostMutationResult = NonNullable<Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>>
+    export type RecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostMutationBody = ResultsIn
+    export type RecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Record Results Route
+ */
+export const useRecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>, TError,{sampleId: number;data: ResultsIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof recordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPost>>,
+        TError,
+        {sampleId: number;data: ResultsIn},
+        TContext
+      > => {
+      return useMutation(getRecordResultsRouteApiHealthTestResultsSamplesSampleIdResultsPostMutationOptions(options), queryClient);
+    }
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse200 = {
+  data: ResultVoidOut
+  status: 200
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponseSuccess = (voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponseError = (voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse400 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse401 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse403 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse404 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse409 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse413 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse414 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse422 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse429 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse500 | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse = (voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponseSuccess | voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponseError)
+
+export const getVoidResultRouteApiHealthTestResultsResultsResultIdVoidPostUrl = (resultId: number,) => {
+
+
+
+
+  return `/api/health/test-results/results/${resultId}/void`
+}
+
+/**
+ * A result corrected: the owner, or whoever entered it on the same farm
+ * day (403 otherwise). What it alone set going is undone.
+ * @summary Void Result Route
+ */
+export const voidResultRouteApiHealthTestResultsResultsResultIdVoidPost = async (resultId: number,
+    voidIn: VoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse> => {
+
+  return customInstance<voidResultRouteApiHealthTestResultsResultsResultIdVoidPostResponse>(getVoidResultRouteApiHealthTestResultsResultsResultIdVoidPostUrl(resultId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(voidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidResultRouteApiHealthTestResultsResultsResultIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>, TError,{resultId: number;data: VoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>, TError,{resultId: number;data: VoidIn}, TContext> => {
+
+const mutationKey = ['voidResultRouteApiHealthTestResultsResultsResultIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>, {resultId: number;data: VoidIn}> = (props) => {
+          const {resultId,data} = props ?? {};
+
+          return  voidResultRouteApiHealthTestResultsResultsResultIdVoidPost(resultId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidResultRouteApiHealthTestResultsResultsResultIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>>
+    export type VoidResultRouteApiHealthTestResultsResultsResultIdVoidPostMutationBody = VoidIn
+    export type VoidResultRouteApiHealthTestResultsResultsResultIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Result Route
+ */
+export const useVoidResultRouteApiHealthTestResultsResultsResultIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>, TError,{resultId: number;data: VoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidResultRouteApiHealthTestResultsResultsResultIdVoidPost>>,
+        TError,
+        {resultId: number;data: VoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidResultRouteApiHealthTestResultsResultsResultIdVoidPostMutationOptions(options), queryClient);
+    }
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse200 = {
+  data: LabSampleOut
+  status: 200
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponseSuccess = (voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponseError = (voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse400 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse401 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse403 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse404 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse409 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse413 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse414 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse422 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse429 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse500 | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse = (voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponseSuccess | voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponseError)
+
+export const getVoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostUrl = (sampleId: number,) => {
+
+
+
+
+  return `/api/health/test-results/samples/${sampleId}/void`
+}
+
+/**
+ * A sample with no live result voided (the owner, or its recorder the
+ * same farm day; 403 otherwise). The ask it answered stands again: on its own
+ * duty while that is still open, else by a 'sample again' of the settle step
+ * (unless the goat was sampled since, or nothing asks for it any more).
+ * @summary Void Sample Route
+ */
+export const voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost = async (sampleId: number,
+    voidIn: VoidIn, options?: Parameters<typeof customInstance>[1]): Promise<voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse> => {
+
+  return customInstance<voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostResponse>(getVoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostUrl(sampleId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(voidIn)
+  }
+);}
+
+
+
+
+
+export const getVoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>, TError,{sampleId: number;data: VoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>, TError,{sampleId: number;data: VoidIn}, TContext> => {
+
+const mutationKey = ['voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>, {sampleId: number;data: VoidIn}> = (props) => {
+          const {sampleId,data} = props ?? {};
+
+          return  voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost(sampleId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>>
+    export type VoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostMutationBody = VoidIn
+    export type VoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Sample Route
+ */
+export const useVoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>, TError,{sampleId: number;data: VoidIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPost>>,
+        TError,
+        {sampleId: number;data: VoidIn},
+        TContext
+      > => {
+      return useMutation(getVoidSampleRouteApiHealthTestResultsSamplesSampleIdVoidPostMutationOptions(options), queryClient);
+    }
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse200 = {
+  data: ArrivalInspectionOut
+  status: 200
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponseSuccess = (arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse200) & {
+  headers: Headers;
+};
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponseError = (arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse400 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse401 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse403 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse404 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse409 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse413 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse414 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse422 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse429 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse500 | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse503) & {
+  headers: Headers;
+};
+
+export type arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse = (arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponseSuccess | arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponseError)
+
+export const getArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostUrl = (batchId: number,) => {
+
+
+
+
+  return `/api/quarantine/batches/${batchId}/arrival-inspection`
+}
+
+/**
+ * The day-1 arrival check (services/quarantine_arrival). 409 when the
+ * goats named are not exactly the batch's goats in quarantine, or a live
+ * check exists; 422 for a check that does not fit.
+ * @summary Arrival Inspection
+ */
+export const arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost = async (batchId: number,
+    arrivalInspectionIn: ArrivalInspectionIn, options?: Parameters<typeof customInstance>[1]): Promise<arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse> => {
+
+  return customInstance<arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostResponse>(getArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostUrl(batchId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(arrivalInspectionIn)
+  }
+);}
+
+
+
+
+
+export const getArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>, TError,{batchId: number;data: ArrivalInspectionIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>, TError,{batchId: number;data: ArrivalInspectionIn}, TContext> => {
+
+const mutationKey = ['arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>, {batchId: number;data: ArrivalInspectionIn}> = (props) => {
+          const {batchId,data} = props ?? {};
+
+          return  arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost(batchId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostMutationResult = NonNullable<Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>>
+    export type ArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostMutationBody = ArrivalInspectionIn
+    export type ArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Arrival Inspection
+ */
+export const useArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>, TError,{batchId: number;data: ArrivalInspectionIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof arrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPost>>,
+        TError,
+        {batchId: number;data: ArrivalInspectionIn},
+        TContext
+      > => {
+      return useMutation(getArrivalInspectionApiQuarantineBatchesBatchIdArrivalInspectionPostMutationOptions(options), queryClient);
+    }
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse200 = {
+  data: ArrivalVoidOut
+  status: 200
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponseSuccess = (voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponseError = (voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse400 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse401 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse403 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse404 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse409 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse413 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse414 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse422 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse429 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse500 | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse = (voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponseSuccess | voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponseError)
+
+export const getVoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostUrl = (inspectionId: number,) => {
+
+
+
+
+  return `/api/quarantine/arrival-inspections/${inspectionId}/void`
+}
+
+/**
+ * R38 (1): the owner, or whoever recorded it on the same farm day (403
+ * otherwise), voids a wrong arrival check; the steps and duties it alone
+ * asked for are skipped and a corrected check can be recorded.
+ * @summary Void Arrival
+ */
+export const voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost = async (inspectionId: number,
+    voidReasonIn: VoidReasonIn, options?: Parameters<typeof customInstance>[1]): Promise<voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse> => {
+
+  return customInstance<voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostResponse>(getVoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostUrl(inspectionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(voidReasonIn)
+  }
+);}
+
+
+
+
+
+export const getVoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext> => {
+
+const mutationKey = ['voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>, {inspectionId: number;data: VoidReasonIn}> = (props) => {
+          const {inspectionId,data} = props ?? {};
+
+          return  voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost(inspectionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>>
+    export type VoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostMutationBody = VoidReasonIn
+    export type VoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Arrival
+ */
+export const useVoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPost>>,
+        TError,
+        {inspectionId: number;data: VoidReasonIn},
+        TContext
+      > => {
+      return useMutation(getVoidArrivalApiQuarantineArrivalInspectionsInspectionIdVoidPostMutationOptions(options), queryClient);
+    }
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse200 = {
+  data: ArrivalVoidOut
+  status: 200
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponseSuccess = (voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse200) & {
+  headers: Headers;
+};
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponseError = (voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse400 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse401 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse403 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse404 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse409 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse413 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse414 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse422 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse429 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse500 | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse503) & {
+  headers: Headers;
+};
+
+export type voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse = (voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponseSuccess | voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponseError)
+
+export const getVoidInspectionApiQuarantineInspectionsInspectionIdVoidPostUrl = (inspectionId: number,) => {
+
+
+
+
+  return `/api/quarantine/inspections/${inspectionId}/void`
+}
+
+/**
+ * Repair 1 (D8): the owner, or whoever recorded it on the same farm day
+ * (403 otherwise), voids an arrival check (as the arrival route does) or a
+ * day-30 visit's answer: it stops certifying open scans, the batch is planned
+ * again (an untouched goat pox catch-up it booked closes), and the visit goes
+ * back to be answered again on its own day (repair 5). 409 once no goat of
+ * the batch is in quarantine.
+ * @summary Void Inspection
+ */
+export const voidInspectionApiQuarantineInspectionsInspectionIdVoidPost = async (inspectionId: number,
+    voidReasonIn: VoidReasonIn, options?: Parameters<typeof customInstance>[1]): Promise<voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse> => {
+
+  return customInstance<voidInspectionApiQuarantineInspectionsInspectionIdVoidPostResponse>(getVoidInspectionApiQuarantineInspectionsInspectionIdVoidPostUrl(inspectionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(voidReasonIn)
+  }
+);}
+
+
+
+
+
+export const getVoidInspectionApiQuarantineInspectionsInspectionIdVoidPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext> => {
+
+const mutationKey = ['voidInspectionApiQuarantineInspectionsInspectionIdVoidPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>, {inspectionId: number;data: VoidReasonIn}> = (props) => {
+          const {inspectionId,data} = props ?? {};
+
+          return  voidInspectionApiQuarantineInspectionsInspectionIdVoidPost(inspectionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VoidInspectionApiQuarantineInspectionsInspectionIdVoidPostMutationResult = NonNullable<Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>>
+    export type VoidInspectionApiQuarantineInspectionsInspectionIdVoidPostMutationBody = VoidReasonIn
+    export type VoidInspectionApiQuarantineInspectionsInspectionIdVoidPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Void Inspection
+ */
+export const useVoidInspectionApiQuarantineInspectionsInspectionIdVoidPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>, TError,{inspectionId: number;data: VoidReasonIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof voidInspectionApiQuarantineInspectionsInspectionIdVoidPost>>,
+        TError,
+        {inspectionId: number;data: VoidReasonIn},
+        TContext
+      > => {
+      return useMutation(getVoidInspectionApiQuarantineInspectionsInspectionIdVoidPostMutationOptions(options), queryClient);
+    }
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse200 = {
+  data: FindingClearOut
+  status: 200
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponseSuccess = (clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse200) & {
+  headers: Headers;
+};
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponseError = (clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse400 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse401 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse403 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse404 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse409 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse413 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse414 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse422 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse429 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse500 | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse503) & {
+  headers: Headers;
+};
+
+export type clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse = (clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponseSuccess | clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponseError)
+
+export const getClearFindingRouteApiQuarantineFindingsFindingIdClearPostUrl = (findingId: number,) => {
+
+
+
+
+  return `/api/quarantine/findings/${findingId}/clear`
+}
+
+/**
+ * R62: the vet clears one finding with a reference and the vet's name;
+ * the goat's vet duty closes once none of her findings is open.
+ * @summary Clear Finding Route
+ */
+export const clearFindingRouteApiQuarantineFindingsFindingIdClearPost = async (findingId: number,
+    findingClearIn: FindingClearIn, options?: Parameters<typeof customInstance>[1]): Promise<clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse> => {
+
+  return customInstance<clearFindingRouteApiQuarantineFindingsFindingIdClearPostResponse>(getClearFindingRouteApiQuarantineFindingsFindingIdClearPostUrl(findingId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(findingClearIn)
+  }
+);}
+
+
+
+
+
+export const getClearFindingRouteApiQuarantineFindingsFindingIdClearPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>, TError,{findingId: number;data: FindingClearIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>, TError,{findingId: number;data: FindingClearIn}, TContext> => {
+
+const mutationKey = ['clearFindingRouteApiQuarantineFindingsFindingIdClearPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>, {findingId: number;data: FindingClearIn}> = (props) => {
+          const {findingId,data} = props ?? {};
+
+          return  clearFindingRouteApiQuarantineFindingsFindingIdClearPost(findingId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClearFindingRouteApiQuarantineFindingsFindingIdClearPostMutationResult = NonNullable<Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>>
+    export type ClearFindingRouteApiQuarantineFindingsFindingIdClearPostMutationBody = FindingClearIn
+    export type ClearFindingRouteApiQuarantineFindingsFindingIdClearPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Clear Finding Route
+ */
+export const useClearFindingRouteApiQuarantineFindingsFindingIdClearPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>, TError,{findingId: number;data: FindingClearIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof clearFindingRouteApiQuarantineFindingsFindingIdClearPost>>,
+        TError,
+        {findingId: number;data: FindingClearIn},
+        TContext
+      > => {
+      return useMutation(getClearFindingRouteApiQuarantineFindingsFindingIdClearPostMutationOptions(options), queryClient);
+    }
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse200 = {
+  data: QuarantineStepOut
+  status: 200
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponseSuccess = (leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse200) & {
+  headers: Headers;
+};
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponseError = (leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse400 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse401 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse403 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse404 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse409 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse413 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse414 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse422 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse429 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse500 | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse503) & {
+  headers: Headers;
+};
+
+export type leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse = (leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponseSuccess | leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponseError)
+
+export const getLeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostUrl = (taskId: number,) => {
+
+
+
+
+  return `/api/quarantine/steps/${taskId}/leave-out`
+}
+
+/**
+ * R58: a PENDING treatment step leaves these goats out, with the reason
+ * recorded (a kid under the drug label's minimum age, the vet's word). For
+ * the manager or the vet; for the owner alone on a mange or tick-fever
+ * treatment, and when nobody of the shed would have been treated. The shed's
+ * repeat asks again about a goat left out of its first treatment, naming this
+ * reason (R58 (3): two treatments for every goat; services/quarantine_wants).
+ * ``again_on``: they are only put off, and are asked again on that day on a
+ * duty of their own. For goats already left out of it, that day (today at the
+ * earliest) takes the leave-out back, also once the step is finished: it closes
+ * at once when its every goat was left out.
+ * @summary Leave Out Route
+ */
+export const leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost = async (taskId: number,
+    leaveOutIn: LeaveOutIn, options?: Parameters<typeof customInstance>[1]): Promise<leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse> => {
+
+  return customInstance<leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostResponse>(getLeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostUrl(taskId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(leaveOutIn)
+  }
+);}
+
+
+
+
+
+export const getLeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostMutationOptions = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>, TError,{taskId: number;data: LeaveOutIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>, TError,{taskId: number;data: LeaveOutIn}, TContext> => {
+
+const mutationKey = ['leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>, {taskId: number;data: LeaveOutIn}> = (props) => {
+          const {taskId,data} = props ?? {};
+
+          return  leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost(taskId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostMutationResult = NonNullable<Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>>
+    export type LeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostMutationBody = LeaveOutIn
+    export type LeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostMutationError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+    /**
+ * @summary Leave Out Route
+ */
+export const useLeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost = <TError = ErrorType<ErrorOut | RequestValidationErrorOut>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>, TError,{taskId: number;data: LeaveOutIn}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof leaveOutRouteApiQuarantineStepsTaskIdLeaveOutPost>>,
+        TError,
+        {taskId: number;data: LeaveOutIn},
+        TContext
+      > => {
+      return useMutation(getLeaveOutRouteApiQuarantineStepsTaskIdLeaveOutPostMutationOptions(options), queryClient);
+    }
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse200 = {
+  data: QuarantineBatchOut
+  status: 200
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse400 = {
+  data: ErrorOut
+  status: 400
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse401 = {
+  data: ErrorOut
+  status: 401
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse403 = {
+  data: ErrorOut
+  status: 403
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse404 = {
+  data: ErrorOut
+  status: 404
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse409 = {
+  data: ErrorOut
+  status: 409
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse413 = {
+  data: ErrorOut
+  status: 413
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse414 = {
+  data: ErrorOut
+  status: 414
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse422 = {
+  data: ErrorOut | RequestValidationErrorOut
+  status: 422
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse429 = {
+  data: ErrorOut
+  status: 429
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse500 = {
+  data: ErrorOut
+  status: 500
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse503 = {
+  data: ErrorOut
+  status: 503
+}
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponseSuccess = (quarantineBatchApiQuarantineBatchesBatchIdGetResponse200) & {
+  headers: Headers;
+};
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponseError = (quarantineBatchApiQuarantineBatchesBatchIdGetResponse400 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse401 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse403 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse404 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse409 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse413 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse414 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse422 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse429 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse500 | quarantineBatchApiQuarantineBatchesBatchIdGetResponse503) & {
+  headers: Headers;
+};
+
+export type quarantineBatchApiQuarantineBatchesBatchIdGetResponse = (quarantineBatchApiQuarantineBatchesBatchIdGetResponseSuccess | quarantineBatchApiQuarantineBatchesBatchIdGetResponseError)
+
+export const getQuarantineBatchApiQuarantineBatchesBatchIdGetUrl = (batchId: number,) => {
+
+
+
+
+  return `/api/quarantine/batches/${batchId}`
+}
+
+/**
+ * The batch's goats (in QUARANTINE and released), its live checks,
+ * findings, samples (the pooled ones apart), bars, open investigations, PENDING
+ * protocol steps, and the goats somebody left out of a treatment.
+ * @summary Quarantine Batch
+ */
+export const quarantineBatchApiQuarantineBatchesBatchIdGet = async (batchId: number, options?: Parameters<typeof customInstance>[1]): Promise<quarantineBatchApiQuarantineBatchesBatchIdGetResponse> => {
+
+  return customInstance<quarantineBatchApiQuarantineBatchesBatchIdGetResponse>(getQuarantineBatchApiQuarantineBatchesBatchIdGetUrl(batchId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getQuarantineBatchApiQuarantineBatchesBatchIdGetQueryKey = (batchId: number,) => {
+    return [
+    `/api/quarantine/batches/${batchId}`
+    ] as const;
+    }
+
+
+export const getQuarantineBatchApiQuarantineBatchesBatchIdGetQueryOptions = <TData = Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(batchId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getQuarantineBatchApiQuarantineBatchesBatchIdGetQueryKey(batchId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>> = ({ signal }) => quarantineBatchApiQuarantineBatchesBatchIdGet(batchId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: batchId !== null && batchId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type QuarantineBatchApiQuarantineBatchesBatchIdGetQueryResult = NonNullable<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>>
+export type QuarantineBatchApiQuarantineBatchesBatchIdGetQueryError = ErrorType<ErrorOut | RequestValidationErrorOut>
+
+
+export function useQuarantineBatchApiQuarantineBatchesBatchIdGet<TData = Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ batchId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useQuarantineBatchApiQuarantineBatchesBatchIdGet<TData = Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ batchId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useQuarantineBatchApiQuarantineBatchesBatchIdGet<TData = Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ batchId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Quarantine Batch
+ */
+
+export function useQuarantineBatchApiQuarantineBatchesBatchIdGet<TData = Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError = ErrorType<ErrorOut | RequestValidationErrorOut>>(
+ batchId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof quarantineBatchApiQuarantineBatchesBatchIdGet>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getQuarantineBatchApiQuarantineBatchesBatchIdGetQueryOptions(batchId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type medicineRegisterApiHealthMedicinesGetResponse200 = {
   data: MedicineRegisterOut

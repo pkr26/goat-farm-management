@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
@@ -242,6 +243,10 @@ class Animal(Base):
     purchase_date: Mapped[date | None]
     purchase_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     seller_name: Mapped[str | None] = mapped_column(String(120))
+    # quarantine-v2 round B (R45 (3), R65 (1); OD-19 part 1): the flock she was
+    # bought from (none recorded: her batch's supplier). A Johne's positive
+    # marks her source flock infected, and its other goats are listed.
+    source_flock: Mapped[str | None] = mapped_column(String(120))
     purchase_batch_id: Mapped[int | None] = mapped_column(
         ForeignKey("purchase_batches.id"), index=True
     )
@@ -549,6 +554,18 @@ class WeightRecord(Base):
             "weight_kg <= 1000 AND weight_kg::text NOT IN ('NaN', 'Infinity', '-Infinity')",
             name="ck_weight_records_weight_bounded",
         ),
+        # quarantine-v2 round B, repair 1 (IR11): an arrival check's weight
+        # names its goat-check row (that check's void removes the weight).
+        ForeignKeyConstraint(
+            ["farm_id", "quarantine_goat_check_id"],
+            ["quarantine_goat_checks.farm_id", "quarantine_goat_checks.id"],
+            name="fk_weight_records_quarantine_goat_check",
+        ),
+        Index(
+            "ix_weight_records_farm_quarantine_goat_check",
+            "farm_id",
+            "quarantine_goat_check_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -566,6 +583,12 @@ class WeightRecord(Base):
     bcs: Mapped[int | None]  # body condition score 1–5
     notes: Mapped[str | None] = mapped_column(String(255))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # The quarantine arrival check row this weight was taken at (repair 1).
+    quarantine_goat_check_id: Mapped[int | None] = mapped_column(Integer)
+    # Re-weighed and confirmed: 3x or a third of her reference (repair 1).
+    weight_confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
 
     # foreign_keys disambiguates the single-column animal_id FK from the
     # (farm_id, animal_id) tenant composite on the same table.

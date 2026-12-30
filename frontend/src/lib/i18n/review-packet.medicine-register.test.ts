@@ -17,6 +17,7 @@ import {
   NATIVE_REVIEW_EXTRA_KEYS,
   NATIVE_REVIEW_FLAGS,
   NATIVE_REVIEW_REFUSAL_KEYS,
+  QV2B_R4_NEW_KEYS,
 } from "./review-packet";
 import te from "./te";
 
@@ -77,8 +78,9 @@ const REFUSALS: readonly MessageKey[] = [
   "serverErrors.solidStrength",
 ];
 // medicine-fu-01 added keys to these families; review-packet.medicine-fu-01.test.ts
-// holds them to their own rows and flags.
-const LATER = new Set<string>(MEDICINE_FU_01_NEW_KEYS);
+// holds them to their own rows and flags. So did quarantine-v2 round B's repair 4
+// (review-packet.quarantine-v2-b-repair4.test.ts).
+const LATER = new Set<string>([...MEDICINE_FU_01_NEW_KEYS, ...QV2B_R4_NEW_KEYS]);
 const OWN: readonly MessageKey[] = [
   ...CATALOG.filter((key) => FAMILIES.some((family) => key.startsWith(family)) && !LATER.has(key)),
   ...SINGLES,
